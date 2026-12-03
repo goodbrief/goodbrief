@@ -17,6 +17,6 @@ claude mcp add --transport http goodbrief 'https://api-app.goodbrief.co/mcp'
 
 Start Claude Code, open `/mcp`, select GoodBrief and authenticate. For an entry shared by your local projects use `--scope user` when adding it. Its loopback `/callback` is supported. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
 
-**Compatibility.** This should work per the server code and client documentation. Live-tested status is pending for this setup.
+**Compatibility.** Checked against the hosted server on 3 December 2026: discovery metadata and dynamic registration of this client's redirect URI succeed. A signed-in end-to-end run (consent, a tool call and revocation) is still pending for this client.
 
 With article reads granted, ask for one item from `list_tags`. If discovery fails, [check the connection](/mcp/troubleshooting/). **Server implementation** `api/src/lib/mcpAuth.ts` and `api/src/routes/mcp.ts`. [Claude remote connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)

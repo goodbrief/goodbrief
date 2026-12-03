@@ -20,6 +20,6 @@ Merge this entry into `.vscode/mcp.json`, or use **MCP: Open User Configuration*
 
 Start the server from the editor, complete browser authentication and select GoodBrief tools in agent chat. The code accepts the loopback root used by desktop and the exact web redirects `https://vscode.dev/redirect` and `https://insiders.vscode.dev/redirect`.
 
-**Compatibility.** This should work per the server code and client documentation. Live-tested status is pending for this setup.
+**Compatibility.** Checked against the hosted server on 3 December 2026: discovery metadata and dynamic registration of this client's redirect URI succeed. A signed-in end-to-end run (consent, a tool call and revocation) is still pending for this client.
 
 With article reads granted, ask for one item from `list_tags`. If discovery fails, [check the connection](/mcp/troubleshooting/). **Server implementation** `api/src/lib/mcpAuth.ts` and `api/src/routes/mcp.ts`. [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)

@@ -19,6 +19,6 @@ Merge this entry into `~/.gemini/settings.json`:
 
 Restart the CLI and use `/mcp auth goodbrief` when prompted. The `httpUrl` key selects the HTTP transport. The API accepts the CLI’s loopback `/oauth/callback` and compares the literal registered host and suffix when matching a changed loopback port.
 
-**Compatibility.** This should work per the server code and client documentation. Live-tested status is pending for this setup.
+**Compatibility.** Checked against the hosted server on 3 December 2026: discovery metadata and dynamic registration of this client's redirect URI succeed. A signed-in end-to-end run (consent, a tool call and revocation) is still pending for this client.
 
 With article reads granted, ask for one item from `list_tags`. If discovery fails, [check the connection](/mcp/troubleshooting/). **Server implementation** `api/src/lib/mcpAuth.ts` and `api/src/routes/mcp.ts`. [Gemini CLI configuration and OAuth](https://geminicli.com/docs/tools/mcp-server/)

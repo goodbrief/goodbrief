@@ -1,2 +1,3 @@
 User-agent: *
+Allow: /open-source/
 Disallow: /

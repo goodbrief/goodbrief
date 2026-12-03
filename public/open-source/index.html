@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoodBrief is open source</title>
+  <meta name="description" content="GoodBrief is an MIT-licensed data pipeline for the sources you follow, with MCP access for agents and customizable workflows." />
+  <link rel="canonical" href="https://goodbrief.co/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="GoodBrief is open source" />
+  <meta property="og:description" content="A data pipeline for the sources you follow, with MCP access for agents and customizable workflows. MIT licensed." />
+  <meta property="og:url" content="https://goodbrief.co/" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
+  <style>
+    :root { color-scheme: light dark; --fg: #0f172a; --muted: #475569; --bg: #ffffff; --line: #e2e8f0; --link: #2563eb; }
+    @media (prefers-color-scheme: dark) { :root { --fg: #e2e8f0; --muted: #94a3b8; --bg: #0f172a; --line: #1e293b; --link: #60a5fa; } }
+    body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+    main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+    h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .75rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .4rem; }
+    p, li { color: var(--muted); }
+    a { color: var(--link); }
+    .lead { font-size: 1.15rem; color: var(--fg); }
+    .links { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+    .links a { display: inline-block; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: .5rem; text-decoration: none; font-weight: 600; }
+    footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>GoodBrief is open source</h1>
+    <p class="lead">A data pipeline for the sources you follow. Agents operate it through MCP, and workflows are pre-built but customizable.</p>
+    <ul class="links">
+      <li><a href="https://github.com/goodbrief/goodbrief">Source on GitHub</a></li>
+      <li><a href="https://docs.goodbrief.co/">Documentation</a></li>
+      <li><a href="https://docs.goodbrief.co/mcp/tools/">MCP tool reference</a></li>
+    </ul>
+
+    <h2>Data pipeline</h2>
+    <p>Feed entries, incoming newsletters, video summaries and research reports become saved articles in a searchable library. Briefings cite those articles, so a reader or an authorized agent can return to the evidence.</p>
+
+    <h2>MCP access for agents</h2>
+    <p>Connect a remote MCP client to page through the library, fetch a passage, deliver a report or configure a schedule. Each connection gets the grants you choose in a browser consent step. The generated reference documents every tool and its schema.</p>
+
+    <h2>Customizable workflows</h2>
+    <p>Start from pre-built workflows such as a weekly topic briefing, a followed story that publishes only material changes, or a daily report delivered by an external agent. Prompts, sources and schedules are yours to change. Adapters add your own source types without touching the core.</p>
+
+    <h2>License and status</h2>
+    <p>MIT licensed. The hosted app is invite-only. Self-hosting is planned, starting with Docker Compose. Bugs and feature requests go to <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a>. Report security issues privately as described in the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p>
+
+    <footer><a href="https://app.goodbrief.co/">Sign in to the hosted app</a> · <a href="https://docs.goodbrief.co/workflows/catalog/">Workflow catalog</a> · <a href="https://docs.goodbrief.co/adapters/">Adapters</a></footer>
+  </main>
+</body>
+</html>
