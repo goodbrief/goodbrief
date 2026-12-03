@@ -1,0 +1,67 @@
+# Working on GoodBrief: sessions, branches and handoffs
+
+GitHub is the exchange point for code, decisions and handoffs. No machine's
+processes, terminal history, credentials or ignored local state are a handoff.
+`AGENTS.md` is the shared instruction entry point; `CLAUDE.md` imports it.
+
+## Pick up a task
+
+1. Read `AGENTS.md`, all of `HANDOFF.md` and the docs for the subsystem.
+2. Check what is checked out:
+
+   ```sh
+   git status --short
+   git branch --show-current
+   git log -1 --oneline
+   git remote -v
+   git fetch origin --prune
+   ```
+
+   Preserve edits, untracked files and local-only commits. Do not reset, clean,
+   overwrite or blindly stash unfinished work. The only remote of this clone is
+   `origin` (`goodbrief/goodbrief`).
+3. Continuing: inspect the existing PR and switch to its branch only when the
+   checkout is safe; use `git pull --ff-only`. If it diverges, inspect both
+   histories and preserve both; never force-push to hide a mismatch.
+4. New work: start a branch from clean, current `main`, linked to an issue.
+5. Run `bash scripts/hooks/install.sh` once per clone (pre-push privacy scan).
+
+## One writer per branch
+
+One active writer per branch. Hand off through a pushed checkpoint. Concurrent
+tasks use different branches and coordinate shared interfaces. Before merging,
+fetch `main`, reconcile code and docs, and wait for CI on the reconciled head. A
+clean local `main` does not mean every PR is merged: check open work before
+calling the project up to date.
+
+## Pull requests and CI
+
+- Open a PR from a branch of this repo for every change; squash-merge after the
+  required checks pass. The PR text says what changed, why, how it was verified
+  (commands and counts) and what is not done. Keep it free of private data.
+- If the change touches a layer-sensitive file (see AGENTS.md), say so in the title.
+- If the change alters the adapter interface, the schema baseline or sender
+  placeholders, the maintainer can run the private overlay check against your
+  branch before merge (a manual workflow in the private repo).
+- A green PR and a merge are not a release. Only the maintainer's private
+  deployment releases anything; the public repo contains no deployment
+  automation and no credentials.
+
+## Leave a useful checkpoint
+
+- Inspect the whole diff and the untracked files. Stage exact paths. Never stage
+  `.env*`, auth caches, local databases, logs, dumps or unrelated work.
+- **Rewrite** `HANDOFF.md` (never append): under 40 lines, about 1,500
+  characters, plain sentences: branch and source checkpoint, what changed,
+  validation that actually ran, open issues, next step and blockers. Land it in
+  the same PR or a follow-up. It never contains production state, accounts,
+  people, credentials or hostnames of a real deployment.
+- State whether work is committed, pushed, merged. A merged change is not
+  deployed. If blocked before pushing, report the local checkpoint and the exact
+  failure.
+
+## What is public
+
+Everything: code, commits, issues, PRs, CI logs and artifacts. Use synthetic data
+and example.com. If something sensitive was pushed, stop and tell the maintainer
+without repeating it; do not try to fix it by force-pushing `main`.

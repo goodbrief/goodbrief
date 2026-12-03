@@ -55,3 +55,11 @@ parser-verified-image.txt
 api-built-image.txt
 parser-built-image.txt
 scripts/scanner/managed-runtimes.json
+
+# Personal adapters, scripts, deployment configuration and internal docs
+api/src/adapters/personal/
+src/adapters/personal/
+scripts/personal/
+infra/edge-worker/deployment.json
+docs/internal/
+.private/

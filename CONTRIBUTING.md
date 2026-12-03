@@ -2,6 +2,7 @@
 
 We welcome bug reports and feature requests through GitHub Issues. External pull
 requests are closed for now. Search existing issues first.
+Development happens in this repository, and the maintainer makes fixes on branches here.
 
 For a bug, include the commit, environment, steps using synthetic data, expected
 behavior and actual result. For a feature, describe the workflow you want to
