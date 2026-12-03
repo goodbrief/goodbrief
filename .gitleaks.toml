@@ -12,3 +12,9 @@ condition = "AND"
 paths = ['''^security/dependency-policy\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"(?:\.|api)": "[a-f0-9]{64}",?\s*$''']
+
+[[rules.allowlists]]
+description = "Comment describing omitted editor fields"
+condition = "AND"
+paths = ['''^api/src/routes/auth\.ts$''']
+regexes = ['''^omitted/blank$''']
