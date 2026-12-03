@@ -29,7 +29,10 @@ jobs:
           node-version: '24.22.3'
       - run: node scripts/check-toolchain.mjs
       - run: bash scripts/scan-secrets.sh dir .
-      - run: node scripts/dependency-policy.mjs . && node scripts/dependency-policy.mjs api
+      - run: |
+          node scripts/dependency-policy.mjs .
+          node scripts/dependency-policy.mjs api
+          node scripts/dependency-policy.mjs tools/pages-deploy
       - run: npm ci --ignore-scripts && npm audit signatures --json
       - run: npm ci --ignore-scripts && npm audit signatures --json
         working-directory: api
