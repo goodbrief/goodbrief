@@ -1,0 +1,8 @@
+node_modules
+dist
+*.md
+.git
+.env*
+gha-creds*.json
+*.pem
+*.key

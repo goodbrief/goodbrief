@@ -1,0 +1,13 @@
+# Cloudflare Pages routing.
+#
+# Default Pages behaviour: missing routes fall back to /index.html (200 HTML).
+# That's fine for app navigation, but it poisons iOS PWA reloads — the stale
+# home-screen shell references an old fingerprinted bundle hash, the bundle is
+# gone, /assets/index-OLDHASH.js falls back to index.html, and the browser
+# refuses to execute HTML as a JS module → blank screen.
+#
+# Static assets that DO exist on disk are served before _redirects is consulted,
+# so this only catches genuinely missing /assets/* requests and returns a real
+# 404 instead of fall-through HTML.
+/assets/*  /404.html  404
+/*         /index.html  200

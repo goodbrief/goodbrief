@@ -1,0 +1,505 @@
+import type { FeedRow } from "../feeds/types.js";
+import { adapters } from "../adapters/registered.js";
+import { newsletterFor } from "../adapters/registry.js";
+import { sanitizeEmailHtml } from "../lib/emailHtml.js";
+import { isSourceStopped } from "../feeds/following.js";
+import { Hono } from "hono";
+import { requireAuth, requireCron } from "../middleware/auth.js";
+import { query, queryOne, queryRows } from "../lib/db.js";
+import { logError } from "../lib/errorLogger.js";
+import { getSecret } from "../lib/secrets.js";
+import { getUserPrefs } from "../lib/gemini.js";
+import { asLLMErrorResponse } from "../lib/llmErrors.js";
+import { callLLM } from "../lib/llm.js";
+import { randomUUID } from "crypto";
+import { DEFAULT_FEATURE_PROMPTS } from "../lib/featurePrompts.js";
+import { getModelPreference } from "../lib/aiModels.js";
+import { newsletterPreview } from "../lib/htmlPreview.js";
+import { normalizePreviewText, truncatePreview } from "../lib/previewText.js";
+import { decryptProviderKey } from "../lib/providerKeyEncryption.js";
+
+export const contentRoutes = new Hono();
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROCESS NEWSLETTER — Resend webhook, verified by Svix signature
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function extractImageFromHtml(html: string): string | null {
+  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match?.[1] || null;
+}
+
+contentRoutes.post("/newsletter", async (c) => {
+  try {
+    const rawBody = await c.req.text();
+    const svixHeaders = {
+      "svix-id": c.req.header("svix-id") ?? "",
+      "svix-timestamp": c.req.header("svix-timestamp") ?? "",
+      "svix-signature": c.req.header("svix-signature") ?? "",
+    };
+
+    // Svix webhook signature verification
+    const { Webhook } = await import("svix");
+    const webhookSecret = await getSecret("RESEND_WEBHOOK_SECRET");
+    try {
+      new Webhook(webhookSecret).verify(rawBody, svixHeaders);
+    } catch {
+      console.error("Webhook signature verification failed");
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+
+    const payload = JSON.parse(rawBody);
+    const emailData = payload.data || payload;
+
+    const {
+      email_id: emailId,
+      from: fromEmail,
+      to: toAddresses,
+      subject,
+      created_at: emailDate,
+    } = emailData;
+
+    console.log(`Newsletter: From=${fromEmail}, To=${JSON.stringify(toAddresses)}, Subject=${subject}`);
+
+    const toList: string[] = Array.isArray(toAddresses)
+      ? toAddresses
+      : typeof toAddresses === "string"
+        ? [toAddresses]
+        : [];
+
+    if (toList.length === 0) {
+      return c.json({ error: "No recipient" }, 400);
+    }
+
+    let feed: FeedRow | null = null;
+    for (const addr of toList) {
+      const cleanAddr = addr.toLowerCase().trim();
+      const emailMatch = cleanAddr.match(/<([^>]+)>/)?.[1] || cleanAddr;
+      // Try exact match first, then match by slug (local part) to handle domain migration
+      let row = await queryOne<FeedRow>(
+        `SELECT * FROM feeds WHERE newsletter_address = $1`,
+        [emailMatch],
+      );
+      if (!row) {
+        const localPart = emailMatch.split("@")[0];
+        if (localPart) {
+          row = await queryOne<FeedRow>(
+            `SELECT * FROM feeds WHERE newsletter_address LIKE $1`,
+            [`${localPart}@%`],
+          );
+        }
+      }
+      if (row) { feed = row; break; }
+    }
+
+    if (!feed) {
+      console.error("No matching newsletter feed found for:", toList);
+      return c.json({ error: "No matching feed" }, 404);
+    }
+
+    // ACK without downloading/storing new mail; the publisher subscription is unchanged.
+    if (isSourceStopped(feed)) return c.json({ success: true, skipped: true, reason: "Source stopped" });
+
+    console.log(`Matched feed: ${feed.id} (${feed.title}) for user ${feed.user_id}, subtype: ${feed.feed_subtype}`);
+
+    // Fetch email content from Resend API
+    let htmlBody = "";
+    let textBody = "";
+
+    const profile = await queryOne(
+      `SELECT preferences FROM profiles WHERE user_id = $1`,
+      [feed.user_id],
+    );
+    const savedResendKey = (profile?.preferences)?.newsletter_config?.resend_api_key;
+    const customResendKey = typeof savedResendKey === "string" ? await decryptProviderKey(feed.user_id, "newsletter_config.resend_api_key", savedResendKey) : undefined;
+    const resendApiKey = customResendKey || await getSecret("RESEND_API_KEY");
+
+    let emailHeaders: Record<string, string> | null = null;
+    let messageId: string | null = null;
+
+    if (emailId && resendApiKey) {
+      try {
+        const contentRes = await fetch(`https://api.resend.com/emails/receiving/${emailId}`, {
+          headers: { Authorization: `Bearer ${resendApiKey}` },
+        });
+        if (contentRes.ok) {
+          const emailContent = (await contentRes.json());
+          htmlBody = emailContent.html || "";
+          textBody = emailContent.text || "";
+          // Extract headers if available
+          if (emailContent.headers && typeof emailContent.headers === "object") {
+            emailHeaders = emailContent.headers;
+            messageId = emailContent.headers["message-id"] || emailContent.headers["Message-ID"] || emailContent.headers["Message-Id"] || null;
+          }
+          // Resend also provides message_id at top level sometimes
+          if (!messageId && emailContent.message_id) messageId = emailContent.message_id;
+          console.log(`Fetched email: html=${htmlBody.length}, text=${textBody.length} chars, message_id=${messageId || "none"}`);
+        } else {
+          console.error(`Resend API error: ${contentRes.status}`);
+        }
+      } catch (fetchErr: unknown) {
+        console.error("Failed to fetch email from Resend:", (fetchErr as Error).message);
+      }
+    } else {
+      htmlBody = emailData.html || "";
+      textBody = emailData.text || "";
+    }
+
+    let publishedAt: string;
+    try {
+      const d = new Date(emailDate || new Date());
+      publishedAt = isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    } catch {
+      publishedAt = new Date().toISOString();
+    }
+
+    // Structured newsletter workers claim the queued row after webhook acknowledgement.
+    if (newsletterFor(feed.feed_subtype)) {
+      await query(
+        `INSERT INTO newsletter_raw_emails (feed_id, user_id, subject, html_body, text_body, email_date, status, listing_count, message_id, headers, from_email, resend_email_id)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, $7, $8, $9, $10)
+         ON CONFLICT DO NOTHING`,
+        [feed.id, feed.user_id, subject, htmlBody, textBody, publishedAt, messageId,
+         emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
+      );
+      console.log(`Structured newsletter queued (pending) for async processing: feed=${feed.id}`);
+      return c.json({ success: true, queued: true });
+    }
+
+    const articleUrl = `newsletter://${feed.id}/${Date.now()}`;
+
+    const content = htmlBody
+      ? await sanitizeEmailHtml(htmlBody)
+      : textBody
+        ? `<div style="white-space: pre-wrap;">${textBody.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>`
+        : "<p>Empty email</p>";
+
+    const articleTitle = subject || "Untitled Newsletter";
+    const excerpt = htmlBody ? newsletterPreview(htmlBody) : truncatePreview(normalizePreviewText(textBody || ""));
+    const imageUrl = htmlBody ? extractImageFromHtml(htmlBody) : null;
+
+    const insertedArticle = await queryOne(
+      `INSERT INTO articles (feed_id, user_id, title, excerpt, content, url, image_url, published_at, content_source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'newsletter')
+       ON CONFLICT (user_id, url) DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content
+       RETURNING id`,
+      [feed.id, feed.user_id, articleTitle, excerpt, content, articleUrl, imageUrl, publishedAt],
+    );
+
+    // Store raw email for all newsletters (for future reprocessing / deduplication)
+    try {
+      await query(
+        `INSERT INTO newsletter_raw_emails (feed_id, article_id, user_id, subject, html_body, text_body, email_date, status, listing_count, message_id, headers, from_email, resend_email_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'done', $8, $9, $10, $11, $12)
+         ON CONFLICT DO NOTHING`,
+        [feed.id, insertedArticle?.id, feed.user_id, subject, htmlBody, textBody, publishedAt, 0,
+         messageId, emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
+      );
+    } catch (rawErr) {
+      console.error("Failed to store raw email:", rawErr);
+    }
+
+    console.log(`Newsletter article created: "${articleTitle}"`);
+    return c.json({ success: true, title: articleTitle });
+  } catch (err: unknown) {
+    console.error("process-newsletter error:", err);
+    await logError("process-newsletter", err);
+    return c.json({ error: "An unexpected error occurred." }, 500);
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROCESS NOTES IMPORT (authenticated)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const MIME_MAP: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf",
+};
+
+function isAttachment(filename: string): boolean {
+  if (filename.startsWith("._") || filename === ".DS_Store") return false;
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  return ext in MIME_MAP;
+}
+
+function isNote(filename: string): boolean {
+  if (filename.startsWith("._") || filename.startsWith(".")) return false;
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  return ext === "md" || ext === "markdown" || ext === "txt";
+}
+
+function sanitizeText(text: string): string {
+  return text.replaceAll("\0", "").replace(/[\uD800-\uDFFF]/g, "").replace(/\\u0000/g, "");
+}
+
+function stripBase64Images(text: string): string {
+  return text.replace(/!\[([^\]]*)\]\(data:[^;]+;base64,[^)]{0,2000000}\)/g, "![$1]([embedded image removed])");
+}
+
+function rewriteAttachmentRefs(text: string, pathMap: Map<string, string>): string {
+  return text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (match, alt, src) => {
+    const basename = src.split("/").pop() ?? src;
+    const storagePath = pathMap.get(basename) ?? pathMap.get(src);
+    return storagePath ? `![${alt}](attachment://note-attachments/${storagePath})` : match;
+  });
+}
+
+function extractTitle(filename: string, text: string): string {
+  const lines = text.trim().split("\n");
+  const firstLine = lines[0].replace(/^#+\s*/, "").trim();
+  return firstLine || filename.replace(/\.[^.]+$/, "");
+}
+
+const MAX_CONTENT = 200_000;
+
+async function flushNoteBatch(batch: unknown[][]): Promise<number> {
+  if (batch.length === 0) return 0;
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let idx = 1;
+  for (const row of batch) {
+    placeholders.push(`($${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++})`);
+    values.push(...row);
+  }
+  await query(
+    `INSERT INTO articles (user_id, feed_id, title, content, excerpt, url, content_source, is_read, is_starred, note_folder)
+     VALUES ${placeholders.join(", ")}`,
+    values,
+  );
+  return batch.length;
+}
+
+contentRoutes.post("/notes", requireAuth, async (c) => {
+  try {
+    const userId = c.get("userId");
+    const { storagePath, feedId, folder = null } = await c.req.json();
+
+    if (!storagePath || !feedId) {
+      return c.json({ error: "Missing storagePath or feedId" }, 400);
+    }
+
+    if (!storagePath.startsWith(`${userId}/`)) {
+      return c.json({ error: "Unauthorized" }, 403);
+    }
+
+    const feedCheck = await queryOne(
+      `SELECT id FROM feeds WHERE id = $1 AND user_id = $2`,
+      [feedId, userId],
+    );
+    if (!feedCheck) return c.json({ error: "Unauthorized" }, 403);
+
+    // Download from GCS
+    const { Storage } = await import("@google-cloud/storage");
+    const storage = new Storage();
+    const bucket = storage.bucket(process.env.GCS_IMPORTS_BUCKET || "goodbrief-imports");
+    const [fileBuffer] = await bucket.file(storagePath).download();
+
+    const ext = storagePath.split(".").pop()?.toLowerCase();
+    let imported = 0;
+    let total = 0;
+
+    if (ext === "zip") {
+      const JSZip = (await import("jszip")).default;
+      const zip = await JSZip.loadAsync(fileBuffer);
+
+      const sessionId = randomUUID();
+      const attachmentPrefix = `${userId}/${sessionId}`;
+      const pathMap = new Map<string, string>();
+
+      const attachmentBucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+
+      for (const [path, entry] of Object.entries(zip.files)) {
+        if (entry.dir) continue;
+        const filename = path.split("/").pop() ?? path;
+        if (!isAttachment(filename)) continue;
+
+        const fileExt = filename.split(".").pop()!.toLowerCase();
+        const mimeType = MIME_MAP[fileExt] ?? "application/octet-stream";
+        const destPath = `${attachmentPrefix}/${filename}`;
+
+        try {
+          const bytes = await entry.async("nodebuffer") as Buffer;
+          await attachmentBucket.file(destPath).save(bytes, { contentType: mimeType });
+          pathMap.set(filename, destPath);
+        } catch (e: unknown) {
+          console.error(`Failed to upload attachment ${filename}:`, (e as Error).message);
+        }
+      }
+
+      console.log(`Uploaded ${pathMap.size} attachments, processing notes\u2026`);
+
+      const BATCH_SIZE = 10;
+      let batch: unknown[][] = [];
+
+      for (const [path, entry] of Object.entries(zip.files)) {
+        if (entry.dir) continue;
+        const filename = path.split("/").pop() ?? path;
+        if (!isNote(filename)) continue;
+
+        const rawText = await entry.async("text") as string;
+        if (!rawText.trim()) continue;
+
+        let text = rewriteAttachmentRefs(rawText, pathMap);
+        text = stripBase64Images(text);
+        text = sanitizeText(text);
+
+        const title = extractTitle(filename, text);
+        const truncated = text.slice(0, MAX_CONTENT);
+
+        batch.push([
+          userId, feedId, title.slice(0, 500), truncated,
+          truncatePreview(normalizePreviewText(truncated.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/#+\s*/g, ""))),
+          `note://${randomUUID()}`, "note", false, false, folder,
+        ]);
+        total++;
+
+        if (batch.length >= BATCH_SIZE) {
+          imported += await flushNoteBatch(batch);
+          batch = [];
+        }
+      }
+
+      imported += await flushNoteBatch(batch);
+    } else if (isNote(storagePath)) {
+      let text = fileBuffer.toString("utf-8");
+      text = stripBase64Images(text);
+      text = sanitizeText(text);
+
+      if (text.trim()) {
+        const filename = storagePath.split("/").pop() ?? storagePath;
+        const title = extractTitle(filename, text);
+        const truncated = text.slice(0, MAX_CONTENT);
+        total = 1;
+        imported = await flushNoteBatch([[
+          userId, feedId, title.slice(0, 500), truncated,
+          truncatePreview(normalizePreviewText(truncated.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/#+\s*/g, ""))),
+          `note://${randomUUID()}`, "note", false, false, folder,
+        ]]);
+      }
+    } else {
+      return c.json({ error: "Unsupported file type: " + ext }, 400);
+    }
+
+    // Clean up import file
+    await bucket.file(storagePath).delete().catch(() => {});
+
+    return c.json({ imported, total });
+  } catch (err: unknown) {
+    console.error("process-notes-import error:", err);
+    return c.json({ error: (err as Error).message || "Unknown error" }, 500);
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROCESS PDF IMPORT (authenticated)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+contentRoutes.post("/pdf", requireAuth, async (c) => {
+  try {
+    const userId = c.get("userId");
+    const { storagePath, feedId, folder } = await c.req.json();
+
+    if (!storagePath || !feedId) {
+      return c.json({ error: "storagePath and feedId required" }, 400);
+    }
+
+    if (!storagePath.startsWith(`${userId}/`)) {
+      return c.json({ error: "Unauthorized" }, 403);
+    }
+
+    const feedCheck = await queryOne(
+      `SELECT id FROM feeds WHERE id = $1 AND user_id = $2`,
+      [feedId, userId],
+    );
+    if (!feedCheck) return c.json({ error: "Unauthorized" }, 403);
+
+    // Download PDF from GCS
+    const { Storage } = await import("@google-cloud/storage");
+    const storage = new Storage();
+    const bucket = storage.bucket(process.env.GCS_IMPORTS_BUCKET || "goodbrief-imports");
+    const [fileBuffer] = await bucket.file(storagePath).download();
+
+    const base64 = fileBuffer.toString("base64");
+    const rawFileName = storagePath.split("/").pop() || "document.pdf";
+    const cleanFileName = rawFileName.replace(/^\d{13}-/, "");
+    const noteTitle = cleanFileName.replace(/\.pdf$/i, "");
+    const noteId = randomUUID();
+
+    // Load user's custom prompt + model
+    const prefs = await getUserPrefs(userId);
+    const model = getModelPreference(prefs, "pdf_import");
+    const prompt = prefs.custom_prompts?.pdf_import?.trim() || DEFAULT_FEATURE_PROMPTS.pdf_import;
+
+    // Provider-agnostic: callLLM attaches the PDF as an inlineData part on
+    // Gemini or a `file` content part on OpenRouter (verified 2026-08-02 —
+    // even a text-only model read the document correctly), and owns key
+    // resolution, the tripwire, caps and usage recording.
+    let markdown = "";
+    try {
+      const r = await callLLM({
+        model,
+        userId,
+        feature: "pdf-import",
+        files: [{ filename: cleanFileName, mimeType: "application/pdf", dataBase64: base64 }],
+        messages: [{ role: "user", content: prompt }],
+      });
+      markdown = r.text;
+    } catch (e: unknown) {
+      const mapped = asLLMErrorResponse(e);
+      if (mapped) return c.json({ error: mapped.error }, mapped.status);
+      console.error("pdf-import LLM error:", (e as Error)?.message || e);
+      await logError("pdf-import", e);
+      return c.json({ error: "The AI could not read this PDF. Please try again." }, 500);
+    }
+    if (!markdown) {
+      console.error(`pdf-import EMPTY (model ${model}) for ${storagePath}`);
+      await logError("pdf-import", new Error(`Empty PDF import result on ${model}`));
+      return c.json({ error: "The AI returned no content for this PDF." }, 500);
+    }
+
+    // Save original PDF to attachments bucket
+    const attachmentBucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+    const attachmentPath = `${userId}/${noteId}/${cleanFileName}`;
+    const attachments: Record<string, unknown>[] = [];
+
+    try {
+      await attachmentBucket.file(attachmentPath).save(fileBuffer, {
+        contentType: "application/pdf",
+      });
+      attachments.push({
+        name: cleanFileName,
+        path: attachmentPath,
+        size: fileBuffer.length,
+        mimeType: "application/pdf",
+      });
+    } catch (e: unknown) {
+      console.warn("PDF attachment upload failed:", (e as Error).message);
+    }
+
+    const attachmentBlock = attachments.length > 0
+      ? `\n<!--attachments:${JSON.stringify(attachments)}-->`
+      : "";
+    const fullContent = markdown + attachmentBlock;
+
+    await query(
+      `INSERT INTO articles (id, user_id, feed_id, title, content, excerpt, url, content_source, is_read, is_starred, note_folder)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'note', false, false, $8)`,
+      [
+        noteId, userId, feedId, noteTitle, fullContent,
+        truncatePreview(normalizePreviewText(markdown.replace(/[#*`>[\]]/g, ""))),
+        `note://${noteId}`, folder || null,
+      ],
+    );
+
+    // Clean up temp import file
+    await bucket.file(storagePath).delete().catch(() => {});
+
+    return c.json({ imported: 1, title: noteTitle });
+  } catch (err: unknown) {
+    console.error("process-pdf-import error:", err);
+    return c.json({ error: (err as Error).message || "Unknown error" }, 500);
+  }
+});
+
+for (const adapter of adapters) adapter.contentRoutes?.(contentRoutes, { requireAuth, requireCron });

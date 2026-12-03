@@ -1,0 +1,17 @@
+{
+  "name": "goodbrief-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate:adapter-snippets": "node scripts/adapter-snippets.mjs",
+    "prebuild": "node scripts/adapter-snippets.mjs --check",
+    "build": "astro build",
+    "check:links": "python3 scripts/check-links.py",
+    "generate:mcp-reference": "../api/node_modules/.bin/tsx --experimental-test-module-mocks scripts/generate-mcp-reference.mts",
+    "check:mcp-reference": "npm run generate:mcp-reference -- --check"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14"
+  }
+}

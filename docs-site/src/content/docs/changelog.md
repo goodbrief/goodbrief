@@ -1,0 +1,16 @@
+---
+title: "GoodBrief changelog"
+description: "Selected public-facing changes to client connectivity, local setup and workflow recovery."
+---
+
+## December 2026
+
+- MCP authorization responses identify the issuer with `iss`. The server accepts VS Code and Gemini CLI redirect forms, including the documented loopback paths. [Client guides](/mcp/connect/)
+- OAuth and MCP discovery use the configured application and API origins. Local development and database test fixtures share the PostgreSQL baseline in `tools/dev/schema.sql`. [Local development](/self-host/local/)
+
+## November 2026
+
+- Recap recovery retains paid-step progress and distinguishes an uncertain provider outcome from a safe retry. [Recap recovery](/operations/recap-recovery/)
+- Settings, notifications and usage gained a separate read grant for MCP connections. [Connection permissions](/mcp/scopes/)
+
+Entries describe the source distribution. Check a particular installation’s discovery response and available tools when connecting a client.

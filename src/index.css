@@ -1,0 +1,377 @@
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 40 33% 97%;
+    --foreground: 220 20% 12%;
+
+    --card: 40 30% 99%;
+    --card-foreground: 220 20% 12%;
+
+    --popover: 40 30% 99%;
+    --popover-foreground: 220 20% 12%;
+
+    --primary: 24 80% 50%;
+    --primary-foreground: 40 33% 97%;
+
+    --secondary: 40 20% 92%;
+    --secondary-foreground: 220 20% 20%;
+
+    --muted: 40 15% 94%;
+    --muted-foreground: 220 10% 50%;
+
+    --accent: 175 50% 38%;
+    --accent-foreground: 40 33% 97%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 40 33% 97%;
+
+    --border: 40 15% 88%;
+    --input: 40 15% 88%;
+    --ring: 24 80% 50%;
+
+    --radius: 0.625rem;
+
+    --sidebar-background: 40 20% 95%;
+    --sidebar-foreground: 220 20% 20%;
+    --sidebar-primary: 24 80% 50%;
+    --sidebar-primary-foreground: 40 33% 97%;
+    --sidebar-accent: 40 20% 90%;
+    --sidebar-accent-foreground: 220 20% 12%;
+    --sidebar-border: 40 15% 88%;
+    --sidebar-ring: 24 80% 50%;
+
+    /* Custom tokens */
+    --tag-bg: 175 45% 92%;
+    --tag-fg: 175 50% 28%;
+    --unread-dot: 24 80% 50%;
+    --surface-hover: 40 20% 94%;
+    --article-title: 220 25% 10%;
+    --article-meta: 220 10% 55%;
+    --article-excerpt: 220 12% 38%;
+    --market-up: 142 71% 35%;
+    --market-down: 0 72% 51%;
+    --weather-sun: 40 95% 52%;
+    --weather-rain: 210 80% 55%;
+  }
+
+  .dark {
+    --background: 225 20% 8%;
+    --foreground: 40 15% 90%;
+
+    --card: 225 18% 11%;
+    --card-foreground: 40 15% 90%;
+
+    --popover: 225 18% 11%;
+    --popover-foreground: 40 15% 90%;
+
+    --primary: 24 80% 55%;
+    --primary-foreground: 225 20% 8%;
+
+    --secondary: 225 15% 16%;
+    --secondary-foreground: 40 15% 85%;
+
+    --muted: 225 15% 14%;
+    --muted-foreground: 220 10% 55%;
+
+    --accent: 175 50% 42%;
+    --accent-foreground: 225 20% 8%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 40 33% 97%;
+
+    --border: 225 15% 18%;
+    --input: 225 15% 18%;
+    --ring: 24 80% 55%;
+
+    --sidebar-background: 225 18% 10%;
+    --sidebar-foreground: 40 15% 85%;
+    --sidebar-primary: 24 80% 55%;
+    --sidebar-primary-foreground: 225 20% 8%;
+    --sidebar-accent: 225 15% 15%;
+    --sidebar-accent-foreground: 40 15% 90%;
+    --sidebar-border: 225 15% 18%;
+    --sidebar-ring: 24 80% 55%;
+
+    --tag-bg: 175 40% 15%;
+    --tag-fg: 175 50% 65%;
+    --unread-dot: 24 80% 55%;
+    --surface-hover: 225 15% 14%;
+    --article-title: 40 15% 92%;
+    --article-meta: 220 10% 55%;
+    --article-excerpt: 40 10% 65%;
+    --market-up: 142 71% 45%;
+    --market-down: 0 72% 60%;
+    --weather-sun: 40 95% 58%;
+    --weather-rain: 210 80% 65%;
+  }
+}
+
+/* ── Bloomberg theme ─────────────────────────────────────────── */
+.theme-bloomberg {
+  --font-body: 'IBM Plex Mono', 'Courier New', monospace;
+  --font-heading: 'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif;
+  --background: 228 40% 7%;
+  --foreground: 38 20% 88%;
+  --card: 228 35% 10%;
+  --card-foreground: 38 20% 88%;
+  --popover: 228 35% 10%;
+  --popover-foreground: 38 20% 88%;
+  --primary: 42 95% 47%;
+  --primary-foreground: 228 40% 7%;
+  --secondary: 228 30% 14%;
+  --secondary-foreground: 38 15% 80%;
+  --muted: 228 30% 12%;
+  --muted-foreground: 220 12% 50%;
+  --accent: 42 95% 47%;
+  --accent-foreground: 228 40% 7%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 38 20% 88%;
+  --border: 228 25% 16%;
+  --input: 228 25% 16%;
+  --ring: 42 95% 47%;
+  --sidebar-background: 228 35% 9%;
+  --sidebar-foreground: 38 15% 80%;
+  --sidebar-primary: 42 95% 47%;
+  --sidebar-primary-foreground: 228 40% 7%;
+  --sidebar-accent: 228 28% 13%;
+  --sidebar-accent-foreground: 38 20% 88%;
+  --sidebar-border: 228 25% 16%;
+  --sidebar-ring: 42 95% 47%;
+  --surface-hover: 228 28% 13%;
+  --article-title: 38 20% 92%;
+  --article-meta: 220 10% 50%;
+  --article-excerpt: 38 12% 68%;
+  --tag-bg: 42 60% 15%;
+  --tag-fg: 42 90% 58%;
+  --unread-dot: 42 95% 47%;
+}
+
+/* ── Apple theme ──────────────────────────────────────────────── */
+.theme-apple {
+  --font-body: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --background: 0 0% 96%;
+  --foreground: 0 0% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 12%;
+  --primary: 211 100% 44%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 91%;
+  --secondary-foreground: 0 0% 20%;
+  --muted: 0 0% 93%;
+  --muted-foreground: 0 0% 48%;
+  --accent: 211 100% 44%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 86%;
+  --input: 0 0% 86%;
+  --ring: 211 100% 44%;
+  --sidebar-background: 0 0% 93%;
+  --sidebar-foreground: 0 0% 20%;
+  --sidebar-primary: 211 100% 44%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 0 0% 88%;
+  --sidebar-accent-foreground: 0 0% 12%;
+  --sidebar-border: 0 0% 86%;
+  --sidebar-ring: 211 100% 44%;
+  --surface-hover: 0 0% 90%;
+  --article-title: 0 0% 10%;
+  --article-meta: 0 0% 48%;
+  --article-excerpt: 0 0% 36%;
+  --tag-bg: 211 60% 92%;
+  --tag-fg: 211 80% 32%;
+  --unread-dot: 211 100% 44%;
+}
+
+/* ── Swiss theme ──────────────────────────────────────────────── */
+.theme-swiss {
+  --font-body: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-heading: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --background: 0 0% 100%;
+  --foreground: 0 0% 7%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 7%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 7%;
+  --primary: 0 100% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 95%;
+  --secondary-foreground: 0 0% 15%;
+  --muted: 0 0% 96%;
+  --muted-foreground: 0 0% 44%;
+  --accent: 0 100% 40%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 88%;
+  --input: 0 0% 88%;
+  --ring: 0 100% 40%;
+  --sidebar-background: 0 0% 97%;
+  --sidebar-foreground: 0 0% 15%;
+  --sidebar-primary: 0 100% 40%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 0 0% 92%;
+  --sidebar-accent-foreground: 0 0% 7%;
+  --sidebar-border: 0 0% 88%;
+  --sidebar-ring: 0 100% 40%;
+  --surface-hover: 0 0% 93%;
+  --article-title: 0 0% 5%;
+  --article-meta: 0 0% 44%;
+  --article-excerpt: 0 0% 30%;
+  --tag-bg: 0 40% 94%;
+  --tag-fg: 0 80% 30%;
+  --unread-dot: 0 100% 40%;
+}
+
+.theme-swiss.dark {
+  --background: 0 0% 7%;
+  --foreground: 0 0% 93%;
+  --card: 0 0% 10%;
+  --card-foreground: 0 0% 93%;
+  --popover: 0 0% 10%;
+  --popover-foreground: 0 0% 93%;
+  --primary: 0 85% 55%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 14%;
+  --secondary-foreground: 0 0% 85%;
+  --muted: 0 0% 12%;
+  --muted-foreground: 0 0% 50%;
+  --accent: 0 85% 55%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 18%;
+  --input: 0 0% 18%;
+  --ring: 0 85% 55%;
+  --sidebar-background: 0 0% 9%;
+  --sidebar-foreground: 0 0% 85%;
+  --sidebar-primary: 0 85% 55%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 0 0% 13%;
+  --sidebar-accent-foreground: 0 0% 93%;
+  --sidebar-border: 0 0% 18%;
+  --sidebar-ring: 0 85% 55%;
+  --surface-hover: 0 0% 13%;
+  --article-title: 0 0% 95%;
+  --article-meta: 0 0% 50%;
+  --article-excerpt: 0 0% 68%;
+  --tag-bg: 0 40% 14%;
+  --tag-fg: 0 80% 65%;
+  --unread-dot: 0 85% 55%;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html, body {
+    overflow-x: hidden;
+    max-width: 100vw;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-body, 'Inter', system-ui, -apple-system, sans-serif);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading, 'Source Serif 4', Georgia, 'Times New Roman', serif);
+  }
+}
+
+@layer utilities {
+  .font-serif {
+    font-family: var(--font-heading, 'Source Serif 4', Georgia, 'Times New Roman', serif);
+  }
+  .font-sans {
+    font-family: var(--font-body, 'Inter', system-ui, -apple-system, sans-serif);
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
+/* Installed iPhone portrait layout: reserve a plain strip for the OS top-edge
+   blur instead of putting the title inside it. Rebalance, don't add height:
+   old 12 + 32 + 12 = 56px; new 16 + 40 + 0 = 56px, plus the SAME safe inset
+   and border. Touch targets grow from 28/32px to 40px. No OS-version sniffing:
+   older installed iPhones get the same compact layout, desktop/browser/iPad
+   and landscape keep their existing geometry. This does not disable OS blur. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (max-width: 767px) and (orientation: portrait) {
+    .gb-main-header {
+      padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
+      padding-bottom: 0;
+      padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+      padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+      gap: 0.5rem;
+      background-color: hsl(var(--background));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .gb-main-header > h2 {
+      min-width: 0;
+      font-size: 1rem;
+      line-height: 1.25rem;
+    }
+
+    .gb-main-header-actions {
+      flex-shrink: 0;
+      gap: 0.125rem;
+    }
+
+    .gb-main-header > button,
+    .gb-main-header-actions > button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 2.5rem;
+      height: 2.5rem;
+      padding: 0;
+    }
+  }
+}
+
+/* Caption-bearing gallery figures (SRF "Bilder der Woche" + any caption feed).
+   Scoped to .gb-figure so caption-less galleries (NetCarShow) are untouched. */
+.gb-figure {
+  margin: 0 0 14px;
+}
+.gb-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.gb-caption {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: hsl(var(--muted-foreground));
+}
+.gb-caption-src {
+  opacity: 0.7;
+}

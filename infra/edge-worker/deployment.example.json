@@ -1,0 +1,13 @@
+{
+  "_purpose": "Example deployment configuration. Supply your own bindings.",
+  "account_id": "your-account-id",
+  "zone_id": "your-zone-id",
+  "script_name": "example-edge",
+  "route": "api.example.com/*",
+  "origin_host": "origin.example.com",
+  "compatibility_date": "2026-01-01",
+  "gcp_project": "your-project-id",
+  "gcp_project_number": "your-project-number",
+  "admin_alert_email": "alerts@example.com",
+  "approval_email": "approval@example.com"
+}

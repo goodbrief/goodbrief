@@ -1,0 +1,44 @@
+name: Documentation site
+
+on:
+  pull_request:
+    paths:
+      - 'docs-site/**'
+      - 'api/**'
+      - 'src/adapters/types.ts'
+      - 'src/adapters/examples/classifieds/**'
+      - 'scripts/check-toolchain.mjs'
+      - 'scripts/dependency-policy.mjs'
+      - 'security/dependency-policy.json'
+      - '.github/workflows/docs-site.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - run: node scripts/check-toolchain.mjs
+      - run: node scripts/dependency-policy.mjs api && node scripts/dependency-policy.mjs docs-site
+      - run: npm ci --ignore-scripts && npm audit signatures --json
+        working-directory: api
+      - run: node api/scripts/patch-storage-transport.mjs --apply
+      - run: npm ci --ignore-scripts && npm audit signatures --json
+        working-directory: docs-site
+      - run: npm run check:mcp-reference && npm run build && npm run check:links
+        working-directory: docs-site
+      - run: git diff --exit-code -- docs-site/package-lock.json api/package-lock.json

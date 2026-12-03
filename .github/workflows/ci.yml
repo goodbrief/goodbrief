@@ -1,0 +1,44 @@
+name: Application checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  application:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+        env:
+          POSTGRES_DB: mcp_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: integration-test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MCP_TEST_DATABASE_URL: postgresql://postgres:integration-test-only@localhost:5432/mcp_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+      - run: node scripts/check-toolchain.mjs
+      - run: bash scripts/scan-secrets.sh dir .
+      - run: node scripts/dependency-policy.mjs . && node scripts/dependency-policy.mjs api
+      - run: npm ci --ignore-scripts && npm audit signatures --json
+      - run: npm ci --ignore-scripts && npm audit signatures --json
+        working-directory: api
+      - run: node scripts/patch-braces.mjs --apply && node api/scripts/patch-storage-transport.mjs --apply
+      - run: node scripts/security-audit.mjs . && node scripts/security-audit.mjs api
+      - run: node --test scripts/npm-attestation.test.mjs
+      - run: node --test scripts/patch-braces.test.mjs scripts/edge-worker.test.mjs scripts/security-audit.test.mjs
+      - run: node --test scripts/storage-stream-regression.test.mjs
+        working-directory: api
+      - run: npm run typecheck && npm run lint && npm test && npm run build
+      - run: npm run typecheck && npm test && npm run build && node dist/scripts/startupImportSmoke.js
+        working-directory: api

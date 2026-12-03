@@ -1,0 +1,57 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+# Credentials belong in private environment settings, never in Git.
+.env
+.env.*
+*.env
+!.env.example
+!.env.template
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+application_default_credentials.json
+gha-creds-*.json
+/.local-dev/
+__pycache__/
+*.py[cod]
+api/security-inventory/
+*-verified-image.txt
+*-built-image.txt
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+# Local readbacks of cloud scanner evidence; never package or commit inventories.
+trial-results/
+api/security-scanner/
+scripts/scanner/exceptions.json
+api-verified-image.txt
+parser-verified-image.txt
+api-built-image.txt
+parser-built-image.txt
+scripts/scanner/managed-runtimes.json

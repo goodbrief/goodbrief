@@ -1,0 +1,20 @@
+---
+const { entry, head } = Astro.locals.starlightRoute;
+const missing = entry.id === '404';
+const tags = missing ? head.filter(tag => tag.attrs?.rel !== 'canonical') : head;
+const { title, description } = entry.data;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const schema = Astro.url.pathname === '/' ? {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', name: 'GoodBrief documentation', url, description },
+    { '@type': 'SoftwareApplication', name: 'GoodBrief', applicationCategory: 'ProductivityApplication',
+      operatingSystem: 'Web', description, softwareHelp: url },
+  ],
+} : { '@context': 'https://schema.org', '@type': 'TechArticle', headline: title, description, url };
+---
+{tags.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
+{!missing && <meta name="twitter:title" content={title} />}
+{!missing && <meta name="twitter:description" content={description} />}
+{missing ? <meta name="robots" content="noindex" /> :
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(schema).replaceAll('<', '\\u003c')} />}

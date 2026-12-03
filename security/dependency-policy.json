@@ -1,0 +1,9 @@
+{
+  "reviewed_on": "2026-12-03",
+  "notes": "Reviewed application locks. The API lock omits upstream contact metadata.",
+  "locks": {
+    "docs-site": "80ee2d8666b7dc70e9a34183b7e27e4aa9d7d04dc866d75eb1dfaacddb66098b",
+    ".": "5d9f2c9f813aa23be1f575a7a672fa8a0a5abd09a47f71e0c3693cbef5ade1c7",
+    "api": "c03dd79d4b3ca98d740a3b768ea3783eead6d98c6d8ef54e0aa5c6a862d0824f"
+  }
+}

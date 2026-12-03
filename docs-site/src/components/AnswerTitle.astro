@@ -1,0 +1,10 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+const { answer } = Astro.locals.starlightRoute.entry.data;
+---
+<PageTitle />
+{answer && <p class="answer">{answer}</p>}
+
+<style>
+  .answer { margin-block: 1rem 0; font-size: var(--sl-text-lg); line-height: 1.6; }
+</style>

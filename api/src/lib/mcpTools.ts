@@ -1,0 +1,59 @@
+import type { McpWritePermission } from "./mcpAuth.js";
+import { executeMcpWriteTool, writeToolDefinitions } from "./mcpWriteTools.js";
+import { executeReadTool, readToolDefinitions } from "./mcpReadTools.js";
+import { healthWriteTools, executeHealthWrite } from './mcpHealthTools.js';
+import {controlWriteTools,controlAllowed,executeControl} from './mcpControlTools.js';
+export { parseGoodBriefUri } from "./mcpReadTools.js";
+
+export type ToolDefinition = {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: Record<string, boolean>;
+  _meta?: Record<string, unknown>;
+};
+
+export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set()): ToolDefinition[] {
+  return [
+    ...readToolDefinitions
+      .filter(tool => tool.scopes.some(scope => scopes.has(scope))
+        && (tool.name !== "list_story_articles" || scopes.has("articles:read")))
+      .map(({ scopes: _scopes, ...tool }) => tool),
+    ...[...writeToolDefinitions,...healthWriteTools,...controlWriteTools]
+      .filter(tool => writePermissions.has(tool.permission)
+        && (!controlWriteTools.some(t=>t.name===tool.name)||controlAllowed(tool.name,writePermissions))
+        && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
+        && (!tool.annotations.destructiveHint || writePermissions.has("destructive")))
+      .map(({ permission: _permission, ...tool }) => tool),
+  ];
+}
+
+export function toolWritePermission(name: string): McpWritePermission | null {
+  return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools].find(tool => tool.name === name)?.permission || null;
+}
+
+export async function executeMcpTool(
+  userId: string,
+  scopes: Set<string>,
+  name: string,
+  args: Record<string, unknown> = {},
+  writePermissions: Set<string> = new Set(),
+): Promise<unknown> {
+  if(name==="import_agent_news_attachment")throw new Error("attachment is not supported: Native URL import was retired. Use upload_agent_news_attachment up to 128 KiB or signed HTTP PUT up to 100 MiB; no client-specific file hosts are accepted.");
+  const permission = toolWritePermission(name);
+  if (permission) {
+    if((name==='run_story' || (['create_story','update_story'].includes(name) && args.auto_enrich_schedule!=null)) && !writePermissions.has('ai_actions'))throw new Error('Missing write permission: ai_actions');
+    if (!writePermissions.has(permission)) throw new Error(`Missing write permission: ${permission}`);
+    if(controlWriteTools.some(t=>t.name===name))return executeControl(userId,name,args,writePermissions);
+    if(healthWriteTools.some(t=>t.name===name))return executeHealthWrite(userId,name,args,writePermissions);
+    if (writeToolDefinitions.find(tool => tool.name === name)?.annotations.destructiveHint && !writePermissions.has("destructive")) {
+      throw new Error("Missing write permission: destructive (enable Permanent deletion separately in GoodBrief Settings)");
+    }
+    if (["complete_agent_news_attachment","complete_article_attachment"].includes(name) && args.run_ocr === true && !writePermissions.has("ai_actions")) {
+      throw new Error("Missing write permission: ai_actions (required for attachment OCR)");
+    }
+    return executeMcpWriteTool(userId, name, args);
+  }
+  return executeReadTool(userId, scopes, name, args);
+}

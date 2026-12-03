@@ -1,0 +1,14 @@
+title = "GoodBrief secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Reviewed lock digests"
+condition = "AND"
+paths = ['''^security/dependency-policy\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"(?:\.|api)": "[a-f0-9]{64}",?\s*$''']
