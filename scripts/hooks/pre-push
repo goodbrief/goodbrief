@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Git supplies one local-ref/local-object/remote-ref/remote-object tuple per line.
+set -eu
+export GIT_NO_REPLACE_OBJECTS=1
+
+fail() {
+  echo "Pre-push scan incomplete or blocked." >&2
+  exit 1
+}
+
+cd "$(git rev-parse --show-toplevel 2>/dev/null)" || fail
+case "$(git rev-parse --show-object-format 2>/dev/null)" in
+  sha1) width=40 ;;
+  sha256) width=64 ;;
+  *) fail ;;
+esac
+oid_pattern="^[0-9a-f]{${width}}$"
+zero=$(printf '%0*d' "$width" 0)
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+  read -r source tip target old extra <<< "$line"
+  [[ -n "$source" && "$target" == refs/* && -z "$extra" ]] || fail
+  git check-ref-format "$target" >/dev/null 2>&1 || fail
+  [[ "$tip" =~ $oid_pattern && "$old" =~ $oid_pattern ]] || fail
+  if [[ "$tip" == "$zero" ]]; then
+    [[ "$source" == "(delete)" && "$old" != "$zero" ]] || fail
+    continue
+  fi
+  [[ "$source" != "(delete)" ]] || fail
+  range=$tip
+  if [[ "$old" != "$zero" ]]; then
+    range="$old..$tip"
+  fi
+  python3 -B scripts/scan/scan.py range "$range" --ref="$target" || fail
+  # The pinned binary can include raw paths, author data and ref names in errors.
+  if ! bash scripts/scan-secrets.sh git --log-opts="--full-history --root -m --no-renames $range" . \
+      </dev/null >/dev/null 2>&1; then
+    echo "Gitleaks blocked the push or could not complete." >&2
+    exit 1
+  fi
+done

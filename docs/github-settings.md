@@ -11,3 +11,9 @@
   collaborators’ fork workflow runs. Keep secrets out of fork jobs.
 - Restrict pull requests to collaborators where supported. In the interim,
   maintainers close external pull requests and direct contributors to Issues.
+
+Require the **Privacy checks** job from **Application checks** in the default
+branch ruleset. It scans the checkout and the full PR base-to-head commit
+range, including commit identities. Pushes to the default branch use the
+before-to-after range. The job runs with read-only access and uses the public
+rules. Keep optional local deny files outside GitHub.
