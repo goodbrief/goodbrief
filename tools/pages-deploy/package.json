@@ -1,0 +1,11 @@
+{
+  "name": "goodbrief-pages-deploy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated, lockfile-pinned deployment tool; never install application dependencies in the credentialed deployment job",
+  "dependencies": { "wrangler": "4.152.0" },
+  "overrides": {
+    "undici": "7.30.1",
+    "miniflare@5.20261019.2-beta": { "ws": "8.23.0" }
+  }
+}
