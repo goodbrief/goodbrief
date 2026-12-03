@@ -22,3 +22,35 @@ configuration. Optional extensions use the [adapter interface](adapters.md).
 Run `npm run typecheck`, `npm test` and `npm run build` in each application
 workspace. The API integration suites require `MCP_TEST_DATABASE_URL` for
 a disposable localhost database named `mcp_test` with database creation rights.
+
+## Privacy checks before pushing
+
+Run `scripts/hooks/install.sh` once per clone to set its local `core.hooksPath`.
+Use `GoodBrief` and `maintainer@example.com` as the Git name and address for
+new contributions. The reviewed pairs in `scripts/scan/neutral-identities.txt`
+use the exact name and a SHA-256 digest of the lowercase address.
+
+The hook scans commits reachable from the new tip and outside the old tip,
+including intermediate changes and merge resolutions. A new branch or tag
+scans its full ancestry. Annotated tags include their names, messages and
+taggers. Deleting a ref sends no new objects. Use a full clone and fetch the
+remote branch before retrying an update whose old tip is missing. Tags must
+resolve to commits. The pinned Gitleaks wrapper needs network access to its
+release archive and supports Linux and macOS on x86-64 and ARM64.
+
+To add local checks, point `GB_DENY_FILE` at a UTF-8 file outside the
+checkout with one literal per line. Matching ignores case. Diagnostics give
+the location and rule. Line zero refers to the filename. A sensitive filename
+appears as `<redacted-path>`.
+
+From a clean checkout, run the same privacy checks manually with
+
+```sh
+python3 -B -m unittest discover -s scripts/scan -p 'test_*.py'
+python3 -B scripts/scan/scan.py tree .
+python3 -B scripts/scan/scan.py range origin/main..HEAD
+```
+
+The tree command includes ignored and untracked files. Run it before
+installing dependencies. Exit codes are 0 for clean, 1 for findings and 2
+for an incomplete scan. Both nonzero codes block a push.

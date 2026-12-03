@@ -1,0 +1,4 @@
+# One exact neutral Git name, a tab, and SHA-256 of the lowercase role address.
+# Addresses in these pairs are also approved for public file content.
+GoodBrief	40202585f9ca1e09d59564462ee1d9289ba8704052055da4b3986f4081620a69
+GoodBrief	e8c3e2a92cbd536a94b30897825253b4f7223c8d2bc6c6aab45569d4d1da53ef

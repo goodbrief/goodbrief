@@ -6,8 +6,41 @@ on:
 permissions:
   contents: read
 jobs:
+  privacy:
+    name: Privacy checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: python3 -B -m unittest discover -s scripts/scan -p 'test_*.py'
+        env:
+          GB_TEST_PINNED_GITLEAKS: '1'
+      - run: python3 -B scripts/scan/scan.py tree .
+      - name: Scan checkout for secrets
+        run: |
+          if ! bash scripts/scan-secrets.sh dir . >/dev/null 2>&1; then
+            echo "Gitleaks blocked the tree or could not complete." >&2
+            exit 1
+          fi
+      - name: Scan outgoing history
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          REF: ${{ github.head_ref || github.ref }}
+        shell: bash
+        run: |
+          set -eu
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$TIP" =~ ^[0-9a-f]{40}$ ]]
+          range="$BASE..$TIP"
+          if [[ "$BASE" =~ ^0+$ ]]; then range="$TIP"; fi
+          python3 -B scripts/scan/scan.py range "$range" --ref="$REF"
+          if ! bash scripts/scan-secrets.sh git --log-opts="--full-history --root -m --no-renames $range" . >/dev/null 2>&1; then
+            echo "Gitleaks blocked the range or could not complete." >&2
+            exit 1
+          fi
   application:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: privacy
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -22,13 +55,16 @@ jobs:
     env:
       MCP_TEST_DATABASE_URL: postgresql://postgres:integration-test-only@localhost:5432/mcp_test
     steps:
+      - name: Require privacy checks
+        env:
+          PRIVACY_RESULT: ${{ needs.privacy.result }}
+        run: test "$PRIVACY_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.3'
       - run: node scripts/check-toolchain.mjs
-      - run: bash scripts/scan-secrets.sh dir .
       - run: |
           node scripts/dependency-policy.mjs .
           node scripts/dependency-policy.mjs api
