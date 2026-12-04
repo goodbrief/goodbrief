@@ -41,7 +41,7 @@ export function checkJson(root: unknown, pointer: string, maxDepth: number, maxN
       if (key.length > 128 || !safeName(key)) invalid(p, "invalid key");
       if (array && (!/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)) invalid(p, "invalid array index");
       const desc = Object.getOwnPropertyDescriptor(value, key)!;
-      if (!desc.enumerable || !Object.hasOwn(desc, "value")) invalid(p, "expected JSON property");
+      if (!desc.enumerable || !Object.prototype.hasOwnProperty.call(desc, "value")) invalid(p, "expected JSON property");
       visit(desc.value, p, depth + 1);
     }
     ancestors.delete(value);
@@ -53,7 +53,7 @@ function apply(rule: Schema, value: unknown, path: string): void {
   if (rule === false) invalid(path, "property not allowed here");
   if (rule === true) return;
   if (rule.$ref) apply(schema.$defs[rule.$ref.slice("#/$defs/".length)], value, path);
-  if ((Object.hasOwn(rule, "const") && value !== rule.const) || (rule.enum && !rule.enum.includes(value))) {
+  if ((Object.prototype.hasOwnProperty.call(rule, "const") && value !== rule.const) || (rule.enum && !rule.enum.includes(value))) {
     invalid(path, "unsupported value");
   }
   switch (rule.type) {
@@ -84,15 +84,15 @@ function apply(rule: Schema, value: unknown, path: string): void {
   if (rule.properties || rule.required) {
     const keys = Object.keys(value);
     for (const key of rule.required ?? []) {
-      if (!Object.hasOwn(value as object, key)) invalid(child(path, key), "required");
+      if (!Object.prototype.hasOwnProperty.call(value as object, key)) invalid(child(path, key), "required");
     }
     for (const key of keys) {
-      if (Object.hasOwn(rule.properties ?? {}, key)) apply(rule.properties[key], value[key], child(path, key));
+      if (Object.prototype.hasOwnProperty.call(rule.properties ?? {}, key)) apply(rule.properties[key], value[key], child(path, key));
       else if (rule.additionalProperties === false) invalid(child(path, key), "unknown property");
     }
     if (keys.length < rule.minProperties || keys.length > rule.maxProperties) invalid(path, "invalid property count");
   }
-  if (rule.oneOf && rule.oneOf.filter(choice => choice.required.every(key => Object.hasOwn(value as object, key))).length !== 1) {
+  if (rule.oneOf && rule.oneOf.filter(choice => choice.required.every(key => Object.prototype.hasOwnProperty.call(value as object, key))).length !== 1) {
     invalid(path, "expected exactly one alternative");
   }
   for (const condition of rule.allOf ?? []) {
