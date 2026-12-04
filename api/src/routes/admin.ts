@@ -413,6 +413,7 @@ adminRoutes.post("/migrate-admin-claims", requireScheduler, async (c) => {
 
 adminRoutes.post("/backup-users", requireScheduler, async (c) => {
   const BACKUPS_BUCKET = "goodbrief-backups";
+  let stage: "list-identities" | "write-directory" | "export-credentials" | "encrypt-credentials" | "write-encrypted-snapshot" = "list-identities";
   try {
     const users = [];
     let nextPageToken: string | undefined;
@@ -433,6 +434,7 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
       nextPageToken = result.pageToken;
     } while (nextPageToken);
 
+    stage = "write-directory";
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
     const date = new Date().toISOString().slice(0, 10);
@@ -457,7 +459,11 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
     // Credentials never enter the mutable 365-day identity export. This separate
     // seven-day recovery record includes the matching native SCRYPT config.
     const name = `auth-recovery/${date}/${crypto.randomUUID()}.json`;
-    const recovery = await encryptAuthRecovery(await collectAuthRecovery(), name);
+    stage = "export-credentials";
+    const snapshot = await collectAuthRecovery();
+    stage = "encrypt-credentials";
+    const recovery = await encryptAuthRecovery(snapshot, name);
+    stage = "write-encrypted-snapshot";
     await storage.bucket("goodbrief-recovery-vault").file(name).save(JSON.stringify(recovery), {
       contentType: "application/json", preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { cacheControl: "private, no-store" },
@@ -475,10 +481,10 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
     });
 
     return c.json({ user_count: users.length, path: `gs://${BACKUPS_BUCKET}/${path}` });
-  } catch (err: unknown) {
+  } catch {
     // Never propagate SDK/Gaxios exceptions containing credentials or records.
-    console.error("backup-users failed");
-    await logError("backup-users", new Error("Backup failed"));
+    console.error("backup-users failed", { stage });
+    await logError({ functionName: "backup-users", message: "Backup failed", details: { stage } });
     return c.json({ error: "Backup failed" }, 500);
   }
 });
