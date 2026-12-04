@@ -1,6 +1,6 @@
 // Closed dispatch on schema-checked names. All functions receive only bounded
 // preview rows and literal parameters. The sole dependency is a snapshot clock.
-import schema from "../definition.schema.json" with { type: "json" };
+import schema from "../definitionSchema.js";
 import { invalid } from "../limits.js";
 import type { Field } from "../types.js";
 import { inTimeWindow, periodGrouper } from "./dates.js";

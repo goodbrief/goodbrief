@@ -68,7 +68,7 @@ Keep API and client registrations aligned where both surfaces expose the same pr
 ## Declarative definitions (preview)
 
 Version 1 definitions run offline on recorded input. Ingestion still uses the build-time registries.
-The [JSON Schema](../api/src/adapterEngine/definition.schema.json) and
+The [JSON Schema](../api/src/adapterEngine/definitionSchema.ts) and
 [classifieds definition](../api/src/adapterEngine/examples/classifieds.definition.json) describe the format.
 
 Import `validateDefinition` and `runDefinitionPreview` from `api/src/adapterEngine/index.ts`.

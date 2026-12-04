@@ -4,7 +4,7 @@ import { DefinitionError } from "../limits.js";
 import type { Definition, Field, PreviewDeps } from "../types.js";
 import { registry } from "./registry.js";
 import type { Derive, Ref, Row, ViewStep } from "./types.js";
-import schema from "../definition.schema.json" with { type: "json" };
+import schema from "../definitionSchema.js";
 
 const fields: Field[] = [
   { name: "id", type: "integer" }, { name: "label", type: "text" }, { name: "n", type: "number" },

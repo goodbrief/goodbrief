@@ -1,7 +1,7 @@
 // This interpreter supports only the keywords in the checked-in schema.
 // Patterns and schemas are never supplied by a definition.
 import { isProxy } from "node:util/types";
-import schema from "./definition.schema.json" with { type: "json" };
+import schema from "./definitionSchema.js";
 import { child, invalid, safeName } from "./limits.js";
 
 type Schema = boolean | {

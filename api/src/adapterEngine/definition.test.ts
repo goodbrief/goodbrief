@@ -115,7 +115,7 @@ it("rejects mixed matchers, unsafe field paths and unknown extraction columns", 
 });
 
 it("closes every object in the versioned schema", async () => {
-  const { default: schema } = await import("./definition.schema.json", { with: { type: "json" } });
+  const { default: schema } = await import("./definitionSchema.js");
   function check(node: unknown) {
     if (!node || typeof node !== "object") return;
     if ("type" in node && node.type === "object") expect(node).toHaveProperty("additionalProperties", false);

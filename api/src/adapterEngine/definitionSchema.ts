@@ -1,4 +1,6 @@
-{
+// Closed JSON Schema (draft 2020-12) for adapter definitions. Kept as a TypeScript module so
+// it ships with the compiled API; images copy only TypeScript sources.
+const definitionSchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Offline adapter definition",
   "type": "object",
@@ -525,4 +527,6 @@
       "maxProperties": 2
     }
   }
-}
+};
+
+export default definitionSchema;
