@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptAuthRecovery } from "../authRecoveryEncryption.js";
-import type { AuthRecoverySnapshot } from "../firebaseBackup.js";
+import { collectAuthRecovery, type AuthRecoverySnapshot } from "../firebaseBackup.js";
 
 const project = "example-project";
 const key = "projects/example-project/locations/global/keyRings/recovery/cryptoKeys/auth-backup";
@@ -34,6 +34,33 @@ describe("auth recovery KMS protection", () => {
       chunks: ["Y2lwaGVydGV4dC0x", "Y2lwaGVydGV4dC0y"],
     });
     expect(JSON.stringify(result)).not.toContain("synthetic-marker");
+  });
+
+  it("recovers the native synthetic user records and SCRYPT settings using the original vault path", async () => {
+    const hashConfig = { algorithm: "SCRYPT", signerKey: "dGVzdA==", saltSeparator: "", rounds: 8, memoryCost: 14 };
+    const users = [
+      { localId: "reader", passwordHash: "dGVzdA==", salt: "dGVzdA==", emailVerified: false },
+      { localId: "blocked", disabled: true, providerUserInfo: [{ providerId: "password" }] },
+    ];
+    const exported = await collectAuthRecovery(async url => url.endsWith("/config")
+      ? { signIn: { hashConfig } } : { users });
+    // A local KMS double releases a chunk only with its original authenticated data.
+    const sealed = new Map<string, { data: string; aad: string }>();
+    const envelope = await encryptAuthRecovery(exported, object, async (_key, data, aad) => {
+      const ciphertext = Buffer.from(`synthetic-chunk-${sealed.size}`).toString("base64");
+      sealed.set(ciphertext, { data, aad });
+      return ciphertext;
+    });
+    const parts = envelope.chunks.map((ciphertext, index) => {
+      const chunk = sealed.get(ciphertext)!;
+      const aad = Buffer.from(JSON.stringify([envelope.format, project, object, envelope.chunks.length, index]));
+      expect(chunk.aad).toBe(aad.toString("base64"));
+      return Buffer.from(chunk.data, "base64");
+    });
+    expect(JSON.parse(Buffer.concat(parts).toString("utf8"))).toEqual({
+      format: "goodbrief-auth-recovery-v1", project, exported_at: exported.exported_at,
+      user_count: 2, hash_config: hashConfig, users,
+    });
   });
 
   it("fails closed without the separate key or for an unexpected snapshot object", async () => {

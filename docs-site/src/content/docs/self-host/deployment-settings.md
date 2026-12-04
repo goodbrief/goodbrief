@@ -57,3 +57,5 @@ Set the reader and API addresses on the API service and on jobs that generate li
 The standalone edge Worker's preflight allowlist is compiled into its script. Operators using that Worker must align its exact reader origins separately. Changing the API environment or the example JSON alone does not update a running Worker.
 
 See the [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39) for the remaining self-hosting work.
+
+See [Identity backups](/self-host/identity-backups/) for backup API route settings.

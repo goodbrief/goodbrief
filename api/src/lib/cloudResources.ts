@@ -51,3 +51,10 @@ export function isPdfWorkerUrl(endpoint: string): boolean {
     return false;
   }
 }
+
+export function backupApiEnabled(): boolean {
+  const value = process.env.BACKUP_API_ENABLED || "true";
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return invalidDeploymentSetting("BACKUP_API_ENABLED", "true or false");
+}

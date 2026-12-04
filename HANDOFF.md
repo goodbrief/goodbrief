@@ -7,12 +7,12 @@ defaults equal the previous values. The reader build reads VITE_API_URL as
 a strict origin and renders the CSP in _headers from it. All settings are
 listed in docs-site self-host/deployment-settings.md.
 
-Branch gcp/issue-34 (#34): tools/db/roles.sql lets an operator create a schema owner
-and a limited runtime role for a fresh install; the runtime role gets table
-DML, sequence use and function execution only. Integration tests prove the
-runtime role runs the app's queries and is denied DDL. Existing
-installations and the API's connection settings are unchanged; the schema
-baseline is not edited. Docs: self-host/database-roles.
+Branch gcp/issue-35 (#35): the identity backup can run as its own job,
+node dist/jobs/backup.js, sharing the exporter with the existing Scheduler
+route. BACKUP_API_ENABLED (default on) lets an installation turn the API
+route off once the job runs; unset, empty or true keep today's route,
+response and audit. Account-erasure scrubbing stays in the API. Docs:
+self-host/identity-backups.
 
 Next (#39): the remaining phase-2 issues (first admin, ingress, database
 roles, backup job, time zone), then the install guide (#37) and the
