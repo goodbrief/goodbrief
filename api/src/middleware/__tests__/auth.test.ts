@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const verifyGoogleToken = vi.fn();
+vi.mock("google-auth-library", async (original) => ({
+  ...await original<typeof import("google-auth-library")>(),
+  OAuth2Client: class { verifyIdToken(options: unknown) { return verifyGoogleToken(options); } },
+}));
+
 const getSecret = vi.fn(async (_name: string) => "");
 const verifyIdToken = vi.fn();
 const queryOne = vi.fn();
@@ -56,26 +62,34 @@ it("rejects malformed bearer text without comparing unequal byte buffers", () =>
   expect(safeCompare("same", "Some")).toBe(false);
 });
 
-it("requires the configured Scheduler audience and verified service identity", async () => {
+it("verifies Scheduler tokens locally and requires the exact audience and service identity", async () => {
   const project = "example-project";
   const audience = "https://worker.example.com";
-  const claims = { aud: audience, iss: "accounts.google.com", email_verified: "true",
-    email: `goodbrief-api@${project}.iam.gserviceaccount.com` };
-  const fetchToken = vi.fn();
-  vi.stubGlobal("fetch", fetchToken);
+  const claims = { aud: audience, iss: "accounts.google.com", email_verified: true,
+    email: `goodbrief-api@${project}.iam.gserviceaccount.com`, sub: "fixture-subject",
+    exp: Math.floor(Date.now() / 1000) + 300 };
+  const token = "fixture.payload.signature";
+  const fetch = vi.fn(() => { throw new Error("Token introspection must not run"); });
+  vi.stubGlobal("fetch", fetch);
   vi.stubEnv("GCP_PROJECT", project);
   vi.stubEnv("CLOUD_RUN_API_URL", audience);
   try {
-    fetchToken.mockResolvedValueOnce(Response.json(claims));
-    expect(await verifySchedulerOIDC("fixture")).toBe(true);
-    for (const override of [{ aud: "other" }, { iss: "other" }, { email: "other" }, { email_verified: false }]) {
-      fetchToken.mockResolvedValueOnce(Response.json({ ...claims, ...override }));
-      expect(await verifySchedulerOIDC("fixture")).toBe(false);
+    verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => claims });
+    expect(await verifySchedulerOIDC(token)).toBe(true);
+    expect(verifyGoogleToken).toHaveBeenCalledWith({ idToken: token, audience });
+    for (const override of [{ aud: "other" }, { iss: "other" }, { email: "other" },
+      { email_verified: false }, { sub: "" }, { exp: 1 }]) {
+      verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => ({ ...claims, ...override }) });
+      expect(await verifySchedulerOIDC(token)).toBe(false);
     }
+    verifyGoogleToken.mockRejectedValueOnce(new Error("Signature verification failed"));
+    expect(await verifySchedulerOIDC(token)).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    verifyGoogleToken.mockClear();
+    expect(await verifySchedulerOIDC("opaque-invalid-bearer")).toBe(false);
     vi.stubEnv("CLOUD_RUN_API_URL", "");
-    fetchToken.mockClear();
-    expect(await verifySchedulerOIDC("fixture")).toBe(false);
-    expect(fetchToken).not.toHaveBeenCalled();
+    expect(await verifySchedulerOIDC(token)).toBe(false);
+    expect(verifyGoogleToken).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
