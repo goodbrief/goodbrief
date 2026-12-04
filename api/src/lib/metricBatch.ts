@@ -20,7 +20,7 @@ export async function collectMetricBatch(model:string,story:MetricStory,dimensio
   const brief=JSON.stringify({chart:cfg.title||story.name,definition:cfg.definition,unit:cfg.unit,geography:cfg.geography,
     value_type:cfg.valueType,frequency:cfg.frequency as import("./metricStory.js").MetricFrequency,preferred_sources:cfg.preferredSources,finalized_only:finalOnly(cfg),series:history,today:new Date().toISOString()});
   const library=policy.sources==='web'?[]:await queryRows(`SELECT id,title,left(coalesce(ai_summary,content,excerpt),12000) AS text FROM articles
-    WHERE user_id=$1 AND search_vec @@ websearch_to_tsquery('english',$2) AND coalesce(content_source,'')<>'story_update'
+    WHERE user_id=$1 AND search_vec @@ websearch_to_tsquery('english',$2) AND coalesce(content_source,'') NOT IN ('story_update','adapter_record')
     AND (cardinality($3::uuid[])=0 OR feed_id=ANY($3::uuid[]))
     AND (cardinality($4::uuid[])=0 OR EXISTS(SELECT 1 FROM article_tags t WHERE t.article_id=articles.id AND t.tag_id=ANY($4::uuid[])))
     ORDER BY published_at DESC LIMIT 20`,[story.user_id,story.name,policy.feed_ids,policy.tag_ids]);

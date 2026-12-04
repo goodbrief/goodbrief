@@ -336,8 +336,10 @@ that article through `article_id`. Repeated keys within the issue share one chil
 A later delivery can include the same key in its own issue. Receiving the same
 message in another feed or account preserves that feed's separate issue and records.
 Run counts report matched rows before validation and deduplication (`extracted`),
-accepted unique items (`items`), new records (`inserted`) and new articles
-(`articlesInserted`). A successful empty rule sets `empty` to true.
+accepted items (`items`), new records (`inserted`) and new articles
+(`articlesInserted`). Field identities count each accepted key once. Source
+identities count each accepted observation, including repeated and pending cards.
+A successful empty rule sets `empty` to true.
 
 A signed-in owner can queue a finished or failed run with
 `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N`, using the run's
@@ -371,10 +373,129 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
 
 To disable ingestion while preserving its history, restart all API and consumer
 instances with `ADAPTER_ENGINE=off`. For a schema rollback, first preserve any
-required definition, record, run and audit history. The following owner operation
+required definition, record, run and audit history. If C4 is installed, roll back the typed
+record migration described below first. The following owner operation
 deletes the new tables and their indexes. Published articles stay in their feeds.
 
 ```sh
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-ingestion.down.sql
 ```
+
+### Typed records and listing observations
+
+Add `"filterable": true` to at most eight declared fields. Text, enum, URL and
+YYYY-MM month values use text slots. Lists retain their ordered arrays in the
+snapshot and use compact JSON text for whole-list comparisons. Number and
+integer use numeric slots, date uses a calendar date, and boolean uses a
+boolean slot. In source-identity definitions and filterable fields, extraction
+also accepts the exact boolean strings `true` and `false` and canonical money
+objects. Money slots retain the currency and any qualifier. Numeric comparisons
+and sorting use the amount, including a qualified numeric amount. A null amount
+has no numeric comparison value and sorts with missing values.
+The database uses fixed owner/binding/field indexes. Long text uses an indexed
+prefix with a full-value comparison for ties.
+
+A listing definition can declare the following identity and delivery key.
+
+```json
+{
+  "identity": { "source": "resolved.listingId", "scope": ["owner", "source"] },
+  "observationKey": ["source", "messageId", "cardIndex"]
+}
+```
+
+`source` in the scope is the owned feed. The identity source names a declared
+text, enum, URL or integer field, or a JSON extraction path mapped to one such
+field. A resolver-only identity can also use `resolved.<fieldName>` and omit that
+field's extraction column. Each selected card keeps its zero-based input index, message ID (crawl
+input key for crawlers), pinned version and typed snapshot. A signed mail
+delivery supplies the observed date. Other inputs use the run's enqueue time.
+Already queued A2 deliveries use their stored input digest for provenance.
+Redelivery leaves the first snapshot intact. The current row uses the greatest
+observed time, then card index, then observation-key digest. Unresolved cards
+remain individual observations. The owner-scoped `resolveObservation` store
+function attaches a pending observation by ID. Both populations include the resolved
+field in reads and filters. Storage preserves the original snapshot.
+In issue mode, observations retain their listing identity across deliveries. Each
+issue links its own child for each resolved identity, using the winning card in
+that delivery. A pending card can resolve into a child of its original issue.
+Replaying the issue reuses its observations and typed values. The latest listing
+population selects across issues, while the history includes each saved card.
+In preview, a source identity retains every selected observation with its original
+card index. A `latestPerListing` statistic uses only resolved identities and
+selects the latest dated row per key. An `observations` statistic also includes
+pending cards. Existing `identity.fields` definitions retain their preview deduplication.
+
+`readListingPopulation(owner, bindingId, options)` in the engine store returns
+plain rows with `fields`, `id`, `identityKey`, `observedAt` (UTC ISO timestamp), `inputId`,
+`cardIndex`, `definitionVersionId` and `cursor`. Set `population` to `latestPerListing`
+for current rows or `observations` for history including pending cards. A2
+current records remain readable even when they predate observation capture.
+
+Pass `rows.map(row => row.fields)` directly to `computeListingView`. Both
+populations return plain money objects for unqualified numeric amounts. A
+qualified price displays as text such as `20 EUR negotiable`, or just the
+qualifier when the amount is null. A null amount without a qualifier omits
+the price. Boolean fields display as `"true"` or `"false"`, months retain
+YYYY-MM, and list fields are omitted from this scalar reader projection.
+Observation snapshots retain the original typed values. A field-sort cursor
+carries its typed operand, or null in the missing-value part of the page.
+
+The default page orders by newest date and ID. Supply up to eight
+`filters: [{field, op, value}]` with `eq`, `lt`, `lte`, `gt` or `gte`,
+and an optional `sort: {field, direction}` using `asc` or `desc`. Operands
+use canonical field values, including `{"amount":12,"currency":"EUR"}`.
+Missing sort values come last. To continue, pass the last row’s `cursor` as
+`after` with the same query. Date cursors retain PostgreSQL microsecond precision.
+The page limit defaults to 100 and accepts 1–500. Global search and story
+clustering honor the binding's search choice. The feed's own record collection
+remains available to its owner.
+
+Apply the additive C4 migration after A2 as the baseline owner, before enabling
+the engine. Fresh databases include both migrations.
+
+```sh
+psql -X --set ON_ERROR_STOP=1 --single-transaction \
+  --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
+  --file tools/db/migrations/adapter-records.up.sql \
+  --file tools/db/migrations/adapter-records-privileges.sql
+```
+
+For an optional operator copy, create a local JSON mapping like this one.
+The source is an ordinary table in `public`. The owner and feed columns scope
+every read. Supply a unique, immutable source row ID, an observed date or
+timestamp, and column names mapped to declared fields. Map a numeric amount or a JSON money object
+to a money field with a fixed currency. A list field accepts a PostgreSQL array
+or a JSON array and applies its usual length and URL checks. Times without a zone use UTC.
+
+```json
+{
+  "table": "sample_listings",
+  "ownerColumn": "owner_key",
+  "feedColumn": "source_key",
+  "idColumn": "entry",
+  "dateColumn": "seen",
+  "columns": {"listing": "key", "caption": "title", "amount": "price"}
+}
+```
+
+From the repository root, use the installed API toolchain and ordinary PostgreSQL
+connection settings. Each command uses one transaction. Dry-run validates the
+same writes as apply, reports matched and newly inserted counts, and rolls back.
+An import supports 5,000 source rows and 5,000 copied observations per binding.
+Reapplying the same row IDs is idempotent. A collision with a live current
+record aborts the transaction. Copy and rollback leave the source table intact.
+Rollback removes the binding's imported observations, restores any surviving
+live current values and preserves published articles.
+
+```sh
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts dry-run "$OWNER" "$BINDING" mapping.json
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts apply "$OWNER" "$BINDING" mapping.json
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts rollback "$OWNER" "$BINDING"
+```
+
+For a schema rollback, first run any required binding copy rollbacks, disable
+the engine and preserve required observation history. Run
+`psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-records.down.sql`
+before the A2 schema rollback. The C4 down migration retains A2 records and articles.

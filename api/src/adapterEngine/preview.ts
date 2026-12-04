@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { identity, sourceField } from "./identity.js";
 import { coerce } from "./coerce.js";
 import { extractRows } from "./extract.js";
 import { DefinitionError, limits, PreviewLimit } from "./limits.js";
@@ -31,15 +31,6 @@ function outputLength(value: Value) {
   if (Array.isArray(value)) return value.reduce((total, entry) => total + entry.length, 0);
   if (typeof value === "object" && value.qualifier) return value.qualifier.length + 1;
   return 1;
-}
-
-function identity(fields: string[], item: Record<string, Value>) {
-  // Typed tuples preserve field boundaries, embedded delimiters and money values.
-  const parts = fields.map(name => {
-    const value = item[name];
-    return [name, typeof value === "string" ? value.normalize("NFC").replace(/\s+/gu, " ").trim() : value];
-  });
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 interface Extraction { result: PreviewResult; extracted: number }
@@ -97,6 +88,8 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
   }
 
   let accepted: Record<string, Value>[] = [];
+  const source = def.identity.source && sourceField(def);
+  const originalIndices = source || deps.includeCardIndices ? new Map<Record<string, Value>, number>() : null;
   let valueLength = 0;
   for (const [index, row] of rows.entries()) {
     const item: Record<string, Value> = Object.create(null);
@@ -108,12 +101,12 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
         raw = input[field.fromInput];
         if (field.fromInput === "receivedAt" && raw !== undefined && !parseDate(raw)) raw = malformed;
       }
-      const value = coerce(field, raw, policy, base);
+      const value = coerce(field, raw, policy, base, !!source || field.filterable);
       if (value !== undefined) {
         valueLength += outputLength(value);
         if (valueLength > limits.outputChars) throw new PreviewLimit("Preview value limit exceeded");
         item[field.name] = value;
-      } else if (field.required || def.identity.fields.includes(field.name)) failed.push(field.name);
+      } else if ((field.required && field.name !== source) || def.identity.fields?.includes(field.name)) failed.push(field.name);
       else if (raw !== null && raw !== undefined) {
         if (result.warnings.length < 32) result.warnings.push(`Item ${index}: invalid field ${field.name}`);
         else if (result.warnings.length === 32) result.warnings.push("Additional field warnings omitted");
@@ -133,6 +126,7 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
       result.rejected.push({ index, reason: "Failed /extract/validate/" + failure });
       continue;
     }
+    originalIndices?.set(item, index);
     accepted.push(item);
   }
   for (const op of selection) {
@@ -142,14 +136,15 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
   const latest: typeof accepted | undefined = statistics.some(s => s.population === "latestPerListing") ? [] : undefined;
   const times: number[] = [];
   for (const item of accepted) {
-    const key = identity(def.identity.fields, item);
-    const index = indices.get(key) ?? result.items.length;
-    if (!indices.has(key)) {
-      indices.set(key, index);
-      result.identityKeys.push(key);
-    }
-    result.items[index] = item;
-    if (latest) {
+    const key = source && !Object.prototype.hasOwnProperty.call(item, source)
+      ? null : identity(source ? [source] : def.identity.fields, item);
+    const index = indices.get(key) ?? indices.size;
+    if (key !== null) indices.set(key, index);
+    const output = source ? result.items.length : index;
+    result.items[output] = item;
+    result.identityKeys[output] = key;
+    if (originalIndices) (result.cardIndices ??= [])[output] = originalIndices.get(item);
+    if (latest && key !== null) {
       const time = parseDate(item.observedAt)?.ms ?? -Infinity;
       // Dated rows win. Equal or absent dates keep input replacement order.
       if (times[index] === undefined || time >= times[index]) {

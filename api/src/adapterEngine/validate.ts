@@ -1,5 +1,6 @@
 import { registry } from "./helpers/registry.js";
 import { validateListing } from "./listing/validate.js";
+import { sourceField } from "./identity.js";
 import { prepareHelpers } from "./helpers/prepare.js";
 import { child, invalid, safeName } from "./limits.js";
 import { validateMatch } from "./match.js";
@@ -38,6 +39,14 @@ function checkedDefinition(value: unknown): Definition {
     }
     names.add(f.name);
   });
+  if (def.fields.filter(f => f.filterable).length > 8) invalid("/fields", "at most eight filterable fields");
+  const listingField = def.identity.source && sourceField(def);
+  if (def.identity.source) {
+    if (def.identity.fields || def.identity.scope?.join(",") !== "owner,source") invalid("/identity/scope", "expected owner and source");
+    const field = def.fields.find(f => f.name === listingField);
+    if (!["text", "integer", "enum", "url"].includes(field.type)) invalid("/identity/source", "expected a scalar identifier");
+    if (def.observationKey?.join(",") !== "source,messageId,cardIndex") invalid("/observationKey", "expected source, messageId and cardIndex");
+  } else if (def.observationKey || def.identity.scope) invalid("/identity", "expected a source identity");
   function references(fields: string[], pointer: string) {
     const seen = new Set<string>();
     fields.forEach((name, i) => {
@@ -56,7 +65,7 @@ function checkedDefinition(value: unknown): Definition {
   if (def.extract.expectedCount && (def.kind !== "newsletter" || !html)) {
     invalid("/extract/expectedCount", "expected an HTML newsletter");
   }
-  if (html) validateHtml(html, extracted);
+  if (html) validateHtml(html, extracted, listingField);
   else {
     const path = "/extract/" + (json ? "json" : "lines") + "/columns";
     const seen = new Set<string>();
@@ -64,7 +73,7 @@ function checkedDefinition(value: unknown): Definition {
       if (!extracted.has(column.field) || seen.has(column.field)) invalid(path + "/" + i + "/field", "unknown or repeated field");
       seen.add(column.field);
     });
-    if (seen.size !== extracted.size) invalid(path, "each extracted field needs one column");
+    if ([...extracted.keys()].some(name => name !== listingField && !seen.has(name))) invalid(path, "each extracted field needs one column");
   }
   if (json) {
     jsonPath(json.items, "/extract/json/items", true);

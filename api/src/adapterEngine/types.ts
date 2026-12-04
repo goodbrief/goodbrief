@@ -5,6 +5,7 @@ export type Locale = "de-CH" | "de-DE" | "en-US" | "fr-CH";
 export interface Field {
   name: string;
   type: "text" | "number" | "integer" | "date" | "money" | "url" | "enum" | "month" | "boolean" | "urlList" | "textList";
+  filterable?: boolean;
   required?: boolean;
   maxLength?: number;
   locale?: Locale;
@@ -68,7 +69,8 @@ export interface Definition {
   match?: Match;
   fields?: Field[];
   extract?: Extract;
-  identity?: Projection;
+  identity?: { fields: string[]; source?: never; scope?: never } | { source: string; scope: ["owner", "source"]; fields?: never };
+  observationKey?: ["source", "messageId", "cardIndex"];
   diff?: Projection;
   publish?: { titleField?: string; mode?: "issue" | "items" };
   emptyResult?: { when: "noItems" } | { when: "marker"; marker: string };
@@ -84,6 +86,7 @@ export type PreviewInput =
   | { kind: "crawler"; url: string; body: string };
 
 export interface PreviewDeps {
+  includeCardIndices?: boolean;
   clock?: { now(): number };
   fetcher?: { get(url: string): Promise<string> };
   model?: { complete(prompt: string): Promise<string> };
@@ -94,7 +97,8 @@ export type Value = string | number | boolean | Money | string[];
 export interface PreviewResult {
   items: Record<string, Value>[];
   rejected: { index: number; reason: string }[];
-  identityKeys: string[];
+  identityKeys: (string | null)[];
+  cardIndices?: number[];
   warnings: string[];
   outcome?: "matched" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml";
   statistics?: Record<string, Statistic>;

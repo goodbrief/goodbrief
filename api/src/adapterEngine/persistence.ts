@@ -38,3 +38,17 @@ export const recordParents = `adapter_records r JOIN (${bindingParents})
   ON b.id=r.binding_id AND b.user_id=r.user_id AND b.feed_id=r.feed_id`;
 export const recordArticleGuard = `(r.article_id IS NULL OR EXISTS (SELECT 1 FROM articles a
   WHERE a.id=r.article_id AND a.feed_id=r.feed_id AND a.user_id=r.user_id))`;
+
+// A live issue child is keyed by delivery as well as listing. Its winning card points
+// to the child; other observations of that listing in the delivery share the child.
+export function observationRecordJoin(issue: boolean) {
+  const owned = "r.user_id=o.user_id AND r.binding_id=o.binding_id AND r.feed_id=b.feed_id";
+  if (!issue) return `LEFT JOIN adapter_records r ON ${owned} AND r.identity_key=o.identity_key`;
+  return `LEFT JOIN LATERAL (
+    SELECT w.current_record_id FROM adapter_record_observations w
+    WHERE NOT o.copied AND w.user_id=o.user_id AND w.binding_id=o.binding_id AND w.definition_version_id=o.definition_version_id
+      AND w.identity_key=o.identity_key AND w.observed_at=o.observed_at AND w.input_id=o.input_id
+      AND NOT w.copied AND w.current_record_id IS NOT NULL LIMIT 1
+  ) child ON true LEFT JOIN adapter_records r ON ${owned}
+    AND (r.id=child.current_record_id OR (o.copied AND r.identity_key=o.identity_key))`;
+}

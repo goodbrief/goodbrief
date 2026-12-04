@@ -1,0 +1,121 @@
+import type { ClientBase } from "pg";
+import { limits } from "./limits.js";
+import { bindingParents, observationRecordJoin, recordArticleGuard, requireEngine, runnable, transaction } from "./persistence.js";
+import { checkedValue, typedFields, type RecordFields } from "./recordValues.js";
+import { normalizeNetwork } from "./network.js";
+import { projectCurrent, projectIssue } from "./recordProjection.js";
+import type { Definition, Value } from "./types.js";
+import { digestParts, identity, observationKey, sourceField } from "./identity.js";
+
+export interface RecordBinding {
+  binding_id: string; feed_id: string; definition_version_id: string; definition: Definition;
+  publish_mode: "item" | "issue"; include_in_search: boolean;
+}
+
+export async function lockRecordBinding(c: ClientBase, owner: string, binding: string) {
+  const { rows: [row] } = await c.query<RecordBinding & { enabled: boolean }>(`SELECT b.id AS binding_id,b.feed_id,b.definition_version_id,
+    b.publish_mode,b.include_in_search,v.definition,(b.mode='active' AND ${runnable}) AS enabled FROM ${bindingParents}
+    WHERE b.user_id=$1 AND b.id=$2 FOR UPDATE OF b FOR SHARE OF d,f`, [owner, binding]);
+  if (!row) throw new Error("Binding unavailable");
+  return row;
+}
+
+export interface Observation {
+  fields: RecordFields; identityKey: string | null; observedAt: string; inputId: string; cardIndex: number;
+}
+
+// Called with the owned binding locked for the entire transaction. Only a new delivery can add values.
+export async function saveObservations(c: ClientBase, owner: string, binding: RecordBinding, observations: Observation[], copied = false) {
+  if (observations.length > limits.items) throw new Error("Observation batch too large");
+  const values = typedFields(binding.definition);
+  const def = binding.definition;
+  const names = def.identity.fields ?? [sourceField(def)];
+  const rows = observations.map(o => {
+    const complete = names.every(name => Object.hasOwn(o.fields, name));
+    const expected = complete ? identity(names, o.fields) : null;
+    if (expected !== o.identityKey || (!complete && !def.identity.source)) throw new Error("Invalid record identity");
+    const observation_key = observationKey(binding.feed_id, o.inputId, o.cardIndex, copied);
+    return { observation_key, input_id: o.inputId, card_index: o.cardIndex, fields: o.fields,
+      identity_key: o.identityKey, observed_at: o.observedAt, slots: values(o.fields) };
+  });
+  const result = await c.query<{ count: number; keys: string[] }>(`WITH input AS MATERIALIZED (
+    SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,input_id text,card_index int,identity_key text,
+      fields jsonb,observed_at timestamptz,slots jsonb)
+  ), saved AS (
+    INSERT INTO adapter_record_observations(user_id,binding_id,definition_version_id,observation_key,input_id,card_index,
+      identity_key,observed_at,fields,copied)
+    SELECT b.user_id,b.id,v.id,x.observation_key,x.input_id,x.card_index,x.identity_key,x.observed_at,x.fields,$5
+    FROM ${bindingParents} CROSS JOIN input x WHERE b.user_id=$1 AND b.id=$2 AND v.id=$3
+    ON CONFLICT (user_id,binding_id,observation_key) DO NOTHING
+    RETURNING user_id,binding_id,id,observation_key,identity_key
+  ), slots AS (
+    INSERT INTO adapter_record_values(user_id,binding_id,observation_id,field_name,filterable,value_text,value_num,currency,qualifier,value_date,value_bool)
+    SELECT o.user_id,o.binding_id,o.id,s.* FROM saved o JOIN input x USING (observation_key)
+    CROSS JOIN LATERAL jsonb_to_recordset(x.slots) AS s(field_name text,filterable boolean,value_text text,
+      value_num numeric,currency text,qualifier text,value_date date,value_bool boolean)
+  ), affected AS (
+    SELECT identity_key FROM saved
+    UNION ALL
+    SELECT o.identity_key FROM input x JOIN adapter_record_observations o USING (observation_key)
+      WHERE NOT $5 AND o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3
+  ) SELECT (SELECT count(*)::int FROM saved) AS count,ARRAY(SELECT DISTINCT identity_key FROM affected
+    WHERE identity_key IS NOT NULL) AS keys`, [owner, binding.binding_id, binding.definition_version_id, JSON.stringify(rows), copied]);
+  return result.rows[0];
+}
+
+// A copy may append to a previous import. Replacing a live A2 record could lose
+// an article or a pre-migration snapshot that rollback cannot reconstruct.
+export async function checkCopyTargets(c: ClientBase, owner: string, binding: string, keys: string[]) {
+  const conflict = await c.query(`SELECT 1 FROM adapter_records r WHERE r.user_id=$1 AND r.binding_id=$2
+    AND r.identity_key=ANY($3::text[]) AND (r.article_id IS NOT NULL OR NOT EXISTS
+      (SELECT 1 FROM adapter_record_observations o WHERE o.user_id=r.user_id AND o.binding_id=r.binding_id
+        AND o.current_record_id=r.id AND o.copied))
+    UNION ALL SELECT 1 FROM adapter_record_observations o WHERE o.user_id=$1 AND o.binding_id=$2
+      AND o.identity_key=ANY($3::text[]) AND NOT o.copied AND o.current_record_id IS NOT NULL LIMIT 1`, [owner, binding, keys]);
+  if (conflict.rowCount) throw new Error("Copy conflicts with an existing record");
+}
+
+// The original observation remains immutable except for attaching its resolved identity.
+// A conflicting second resolution fails without moving either listing.
+export function resolveObservation(owner: string, bindingId: string, id: string, resolved: Value) {
+  return transaction(async c => {
+    const binding = await lockRecordBinding(c, owner, bindingId);
+    if (!binding.enabled || requireEngine() !== "on") throw new Error("Binding inactive");
+    if (!binding.definition.identity.source) throw new Error("Expected a source identity");
+    const name = sourceField(binding.definition);
+    const field = binding.definition.fields.find(f => f.name === name);
+    const value = checkedValue(field, resolved, binding.definition.network && normalizeNetwork(binding.definition.network));
+    const key = identity([name], { [name]: value });
+    const params = [owner, bindingId, id, binding.definition_version_id];
+    const { rows: [o] } = await c.query(`SELECT o.identity_key,o.copied,o.input_id FROM adapter_record_observations o
+      JOIN feed_adapter_bindings b ON b.id=o.binding_id AND b.user_id=o.user_id
+      ${observationRecordJoin(binding.publish_mode === "issue")}
+      WHERE o.user_id=$1 AND o.binding_id=$2 AND o.id=$3 AND o.definition_version_id=$4
+      AND (o.current_record_id IS NULL OR o.current_record_id=r.id)
+      AND (o.identity_key IS NULL OR (r.id IS NOT NULL AND ${recordArticleGuard})) FOR UPDATE OF o`, params);
+    if (!o || (o.identity_key && o.identity_key !== key)) throw new Error("Observation unavailable");
+    if (o.identity_key) return;
+    if (o.copied) await checkCopyTargets(c, owner, bindingId, [key]);
+    // Keep the originally observed fields. Index the later scalar identifier alongside
+    // them, so filtering and projection agree for both view populations.
+    await c.query(`WITH attached AS (
+      UPDATE adapter_record_observations SET identity_key=$5,resolution=jsonb_build_object($6::text,$7::jsonb)
+      WHERE user_id=$1 AND binding_id=$2 AND id=$3 AND definition_version_id=$4 AND identity_key IS NULL
+      RETURNING user_id,binding_id,id
+    ) INSERT INTO adapter_record_values(user_id,binding_id,observation_id,field_name,filterable,value_text,value_num)
+      SELECT user_id,binding_id,id,$6,$8,$9,$10 FROM attached`, [...params, key, name, JSON.stringify(value),
+      field.filterable === true, typeof value === "string" ? value : null, typeof value === "number" ? value : null]);
+    if (binding.publish_mode === "issue" && !o.copied) {
+      // Historical inputs without a message ID use the run's stored idempotency digest.
+      const { rows: runs } = await c.query(`SELECT id,started_at::text,checkpoint #>> '{input,subject}' AS subject
+        FROM adapter_runs WHERE user_id=$1 AND binding_id=$2 AND checkpoint->>'versionId'=$3 AND checkpoint ? 'issueArticleId'
+        AND idempotency_key=ANY($4::text[]) AND coalesce(checkpoint->>'inputId',checkpoint #>> '{input,inputId}',idempotency_key)=$5`,
+        [owner, bindingId, binding.definition_version_id, [digestParts(bindingId, o.input_id), o.input_id], o.input_id]);
+      if (runs.length !== 1) throw new Error("Issue unavailable");
+      const [run] = runs;
+      await projectIssue(c, owner, binding, { id: run.id, inputId: o.input_id, published: true, subject: run.subject, startedAt: run.started_at });
+    } else {
+      await projectCurrent(c, owner, binding, [key], { publishArticles: !o.copied });
+    }
+  });
+}

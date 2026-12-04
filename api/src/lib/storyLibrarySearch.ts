@@ -7,7 +7,7 @@ export function storyLibrarySearch(userId:string,term:string,subjects:string[],f
   const search=storyLibraryQuery(term,subjects);
   return {sql:`WITH candidates AS MATERIALIZED (
       SELECT a.id,a.published_at FROM articles a
-      WHERE a.user_id=$1 AND coalesce(a.content_source,'')<>'story_update'
+      WHERE a.user_id=$1 AND coalesce(a.content_source,'') NOT IN ('story_update','adapter_record')
         AND (cardinality($3::uuid[])=0 OR a.feed_id=ANY($3::uuid[]))
         AND (cardinality($4::uuid[])=0 OR EXISTS(
           SELECT 1 FROM article_tags t WHERE t.article_id=a.id AND t.tag_id=ANY($4::uuid[])))

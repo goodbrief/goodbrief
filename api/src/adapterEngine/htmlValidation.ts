@@ -6,7 +6,7 @@ function attribute(name: string, path: string) {
   if (name && !/^[a-zA-Z][\w-]*$/.test(name)) invalid(path, "invalid attribute name");
 }
 
-export function validateHtml(html: Extract["html"], fields: Map<string, Field>) {
+export function validateHtml(html: Extract["html"], fields: Map<string, Field>, listingField?: string) {
   const extracted = new Set<string>();
   function columns(cols: HtmlColumn[], path: string, hasAnchor: boolean) {
     const seen = new Set<string>();
@@ -52,5 +52,5 @@ export function validateHtml(html: Extract["html"], fields: Map<string, Field>) 
     parseSelector(html.items, "/extract/html/items");
     columns(html.columns, "/extract/html", false);
   }
-  if (extracted.size !== fields.size) invalid("/extract/html/" + (html.layouts ? "layouts" : "columns"), "missing extraction column");
+  if ([...fields.keys()].some(name => name !== listingField && !extracted.has(name))) invalid("/extract/html/" + (html.layouts ? "layouts" : "columns"), "missing extraction column");
 }

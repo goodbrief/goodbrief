@@ -22,7 +22,7 @@ async function enqueue(owner: string, binding: string, inputId: string, input: W
     await debit(c, owner, b.definition_id);
     const shadow = adapterEngineMode() === "shadow" || b.mode === "shadow";
     const { rows: [row] } = await c.query<Job>(`INSERT INTO adapter_runs(user_id,binding_id,idempotency_key,checkpoint,shadow)
-      VALUES ($1,$2,$3,$4,$5) RETURNING id,status,shadow`, [owner, binding, key, JSON.stringify({ input, versionId: b.version_id }), shadow]);
+      VALUES ($1,$2,$3,$4,$5) RETURNING id,status,shadow`, [owner, binding, key, JSON.stringify({ input, inputId, versionId: b.version_id }), shadow]);
     return row;
   });
 }
@@ -49,7 +49,7 @@ async function processRun(lease: Claimed | null) {
     stage = "database"; // Budget storage must succeed before any network request.
     const input = await recordedInput(lease, definition);
     stage = "internal";
-    const extraction = extractDefinitionInput(definition, input, { clock: { now: () => lease.started_at.valueOf() } });
+    const extraction = extractDefinitionInput(definition, input, { includeCardIndices: true, clock: { now: () => lease.started_at.valueOf() } });
     const { result } = extraction;
     extracted = extraction.extracted;
     if (result.outcome === "missingHtml") throw new RunFailure("missing_html");
@@ -92,7 +92,7 @@ async function completeDelivery(owner: string, job: Job) {
 }
 
 interface Mail {
-  contentUnavailable?: boolean; messageId: string; sender: string; subject: string; html: string; text: string;
+  contentUnavailable?: boolean; observedAt?: string; messageId: string; sender: string; subject: string; html: string; text: string;
 }
 export async function routeMail(owner: string, feedId: string, mail: Mail) {
   const binding = await getActiveBindingForFeed(owner, feedId);
@@ -104,7 +104,9 @@ export async function routeMail(owner: string, feedId: string, mail: Mail) {
     typeof mail.sender !== "string" || mail.sender.length > 320 || typeof mail.subject !== "string" || mail.subject.length > 1024)
     throw new RunFailure("input");
   const sender = mail.sender.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? mail.sender;
-  const job = await enqueue(owner, binding.id, mail.messageId, { kind: "newsletter", sender, subject: mail.subject, body });
+  const job = await enqueue(owner, binding.id, mail.messageId, {
+    kind: "newsletter", sender, subject: mail.subject, body, receivedAt: mail.observedAt,
+  });
   if (job.status === "failed") throw new RunFailure("input");
   if (job.status === "paused") return "paused";
   const shadow = adapterEngineMode() === "shadow" || binding.mode === "shadow";

@@ -33,7 +33,7 @@ async function takeLease(client: PoolClient, owner?: string, runId?: string): Pr
   }
   const { rows: [lease] } = await client.query(`UPDATE adapter_runs SET status='running',generation=generation+1,
     counts=jsonb_set(counts,'{attempts}',to_jsonb($4::int)),
-    checkpoint=CASE WHEN checkpoint ? 'kind' THEN jsonb_build_object('input',checkpoint,'versionId',$5::uuid) ELSE checkpoint END,
+    checkpoint=CASE WHEN checkpoint ? 'kind' THEN jsonb_build_object('input',checkpoint,'inputId',checkpoint->>'inputId','versionId',$5::uuid) ELSE checkpoint END,
     lease_owner=$3,lease_expires_at=clock_timestamp()+interval '60 seconds'
     WHERE user_id=$1 AND id=$2 RETURNING user_id,id,lease_owner,generation,checkpoint,started_at`,
     [row.user_id, row.id, randomUUID(), row.attempts + 1, row.version_id]);
@@ -52,6 +52,9 @@ export function claimNext() {
 export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
   const { rows: [row] } = await c.query(`SELECT j.shadow,j.started_at::text,j.counts,
     j.checkpoint #>> '{input,subject}' AS subject,j.checkpoint ? 'issueArticleId' AS issue_published,
+    COALESCE(j.checkpoint #>> '{input,receivedAt}',j.checkpoint #>> '{input,observedAt}',j.started_at::text) AS observed_at,
+    COALESCE(j.checkpoint->>'inputId',j.checkpoint #>> '{input,inputId}',j.idempotency_key) AS input_id,
+    v.id AS definition_version_id,
     b.mode,b.id AS binding_id,b.feed_id,b.publish_mode,b.include_in_search,d.id AS definition_id,v.definition FROM ${runParents}
     WHERE j.user_id=$1 AND j.id=$2 AND j.lease_owner=$3 AND j.generation=$4 AND j.status='running'
       AND j.checkpoint->>'versionId'=v.id::text AND j.lease_expires_at>clock_timestamp() AND ${runnable} FOR UPDATE OF b,j FOR SHARE OF d,f`,

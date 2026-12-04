@@ -121,21 +121,22 @@ const searchColumns:Record<string,string[]>={
 export function librarySearchExpression(resource:LibraryResource) {
   return searchColumns[resource.kind].map(c=>`COALESCE(${c},'')`).join(" || ' ' || ");
 }
-function librarySearchWhere(resource:LibraryResource) {
-  return `r.user_id::text=$1 ${resource.guard?`AND (${resource.guard})`:""}`;
+function librarySearchWhere(resource:LibraryResource, scope: "global" | "collection") {
+  const inclusion = scope === "global" && resource.kind === "adapter_record" ? "AND b.include_in_search" : "";
+  return `r.user_id::text=$1 ${inclusion} ${resource.guard?`AND (${resource.guard})`:""}`;
 }
-export function librarySearchSql(resource: LibraryResource, nativeDates = false): string {
+export function librarySearchSql(resource: LibraryResource, nativeDates = false, scope: "global" | "collection" = "global"): string {
   const parents=["article_id","story_id","feed_id","entry_id"].map(k=>`'${k}',${resource.parents?.[k]||"NULL::uuid"}`).join(",");
   const date=resource.date||"r.created_at";
   return `SELECT '${resource.kind}'::text AS type,(${resource.id||"r.id"})::text AS id,COALESCE(${resource.title},'${resource.kind}') AS title,
     jsonb_build_object(${parents},'match_kind','${resource.kind}','occurred_at',${date}) AS data,
     0::float8 AS rank,COALESCE(EXTRACT(EPOCH FROM ${date}),0) AS date
     ${nativeDates ? `,${date} AS sort_date,${resource.id||"r.id"} AS native_id` : ""}
-    FROM ${resource.from} WHERE ${librarySearchWhere(resource)}
+    FROM ${resource.from} WHERE ${librarySearchWhere(resource,scope)}
       AND to_tsvector('simple'::regconfig,${librarySearchExpression(resource)}) @@ websearch_to_tsquery('simple',$2)`;
 }
 export function libraryEvidenceSql(resource:LibraryResource) {
   return `SELECT (${resource.id||"r.id"})::text AS id,ts_headline('simple',${librarySearchExpression(resource)},
       websearch_to_tsquery('simple',$2),'StartSel=<mark>, StopSel=</mark>, MaxFragments=2, MaxWords=30, MinWords=12') AS headline
-    FROM ${resource.from} WHERE ${librarySearchWhere(resource)} AND ${resource.id||"r.id"}=ANY($3::uuid[])`;
+    FROM ${resource.from} WHERE ${librarySearchWhere(resource,"global")} AND ${resource.id||"r.id"}=ANY($3::uuid[])`;
 }

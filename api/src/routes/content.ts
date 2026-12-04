@@ -162,7 +162,7 @@ contentRoutes.post("/newsletter", async (c) => {
     if (adapterEngineMode() !== "off") {
       const { routeMail } = await import("../adapterEngine/worker.js");
       const delivery = await routeMail(feed.user_id, feed.id, {
-        contentUnavailable,
+        contentUnavailable, observedAt: publishedAt,
         messageId: messageId || emailData.message_id || emailId || svixHeaders["svix-id"],
         sender: fromEmail || "", subject: subject || "", html: htmlBody, text: textBody,
       });

@@ -62,7 +62,7 @@ export function groupByField(p: Params["groupByField"], rows: Row[]): Group[] {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
     const value = row[p.field];
-    if (typeof value !== "string" && typeof value !== "number") continue;
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
     const key = String(value);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);

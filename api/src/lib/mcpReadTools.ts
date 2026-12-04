@@ -426,7 +426,7 @@ async function listLibraryRecords(userId: string, scopes: Set<string>, args: Arg
   if (args.query !== undefined) {
     if (resource.searchable === false) throw new Error("query is not supported for this collection; use its exact parent/date filters instead");
     params.push(text(args.query,"query",500));
-    where.push(`id IN (SELECT id FROM (${librarySearchSql(resource)}) matches)`);
+    where.push(`id IN (SELECT id FROM (${librarySearchSql(resource,false,"collection")}) matches)`);
   }
   for (const key of ["article_id","story_id","feed_id","entry_id"]) if (args[key] !== undefined) {
     if (!resource.parents?.[key]) throw new Error(`${key} is not supported for this collection`);
@@ -542,6 +542,7 @@ async function search(userId: string, scopes: Set<string>, args: Args) {
   };
   if (types.includes("article") && scopes.has("articles:read")) {
     const filter = await articleWhere(userId, args, params);
+    filter.where += " AND a.content_source IS DISTINCT FROM 'adapter_record'";
     if(newest) {
       const matches = [`a.id IN (SELECT c.article_id FROM article_comments c WHERE c.user_id=$1 AND to_tsvector('english',coalesce(article_chat_payload(c.content)->>'text','')) @@ websearch_to_tsquery('english',$2))`,
         `a.id IN (SELECT x.article_id FROM article_attachments x WHERE x.user_id=$1 AND x.search_vec @@ websearch_to_tsquery('english',$2))`];

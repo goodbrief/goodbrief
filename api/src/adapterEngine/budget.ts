@@ -1,12 +1,10 @@
-import { createHash } from "node:crypto";
+import { digestParts } from "./identity.js";
 import type { PoolClient } from "pg";
 import { lockedLease, RunFailure, type Lease } from "./leases.js";
 import { normalizeNetwork } from "./network.js";
 import { transaction } from "./persistence.js";
 
-export function digestParts(...parts: string[]) {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-}
+export { digestParts } from "./identity.js";
 
 // All callers acquire scopes in the same order. A denied scope rolls back all debits.
 export async function debit(c: PoolClient, owner: string, definition: string, origin?: string) {

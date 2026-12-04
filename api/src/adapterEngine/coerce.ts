@@ -26,20 +26,38 @@ function date(s: string) {
   if (Number.isFinite(+instant) && instant.toISOString().slice(0, 10) === iso) return iso;
 }
 
-export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?: string): Value | undefined {
-  if (field.type === "boolean") return typeof raw === "boolean" ? raw : undefined;
+function structuredMoney(field: Field, raw: object): Money | undefined {
+  if (!("amount" in raw) || !("currency" in raw) || raw.currency !== field.currency ||
+      Object.keys(raw).some(key => !["amount", "currency", "qualifier"].includes(key))) return;
+  const amount = typeof raw.amount === "number" ? raw.amount : null;
+  if (amount !== raw.amount || (amount !== null && (!Number.isFinite(amount) || Math.abs(amount) > Number.MAX_SAFE_INTEGER))) return;
+  const parser = field.derive?.helper === "parseMoney" ? field.derive.params : undefined;
+  if (parser && amount !== null && amount < 0) return;
+  const money: Money = { amount, currency: field.currency };
+  if ("qualifier" in raw) {
+    const q = raw.qualifier;
+    if (typeof q !== "string" || !q || q !== q.trim() || Array.from(q).length > 48 || /\p{Cc}/u.test(q)) return;
+    if (parser && !parser.qualifiers?.includes(q)) return;
+    money.qualifier = q;
+  }
+  return money;
+}
+
+export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?: string, recordInput = field.filterable === true): Value | undefined {
+  if (field.type === "boolean") {
+    if (recordInput && (raw === "true" || raw === "false")) return raw === "true";
+    return typeof raw === "boolean" ? raw : undefined;
+  }
   if (field.type === "urlList" || field.type === "textList") {
     if (!Array.isArray(raw) || raw.length > 8) return;
     const scalar: Field = { ...field, type: field.type === "urlList" ? "url" : "text" };
     const values = raw.map(value => coerce(scalar, value, policy, base));
     return values.every((v): v is string => typeof v === "string") ? values : undefined;
   }
-  if (field.derive?.helper === "parseMoney") {
-    // Only the compiled parser supplies this structured value. Legacy money columns stay scalar.
-    if (raw && typeof raw === "object" && "currency" in raw && raw.currency === field.currency && "amount" in raw &&
-        (raw.amount === null || typeof raw.amount === "number")) return raw as Money;
-    return;
+  if (field.type === "money" && raw && typeof raw === "object" && (recordInput || field.derive?.helper === "parseMoney")) {
+    return structuredMoney(field, raw);
   }
+  if (field.derive?.helper === "parseMoney") return;
   if (typeof raw !== "string" && typeof raw !== "number") return;
   const source = String(raw);
   if (source.length > limits.value || (field.maxLength && Array.from(source).length > field.maxLength)) return;

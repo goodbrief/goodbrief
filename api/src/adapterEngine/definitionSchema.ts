@@ -18,7 +18,16 @@ const definitionSchema = {
     "match": true,
     "fields": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/field"}},
     "extract": {"$ref": "#/$defs/extract"},
-    "identity": {"$ref": "#/$defs/projection"},
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "fields": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/fieldName"}},
+        "source": {"type": "string", "minLength": 1, "maxLength": 256},
+        "scope": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"enum": ["owner", "source"]}}
+      },
+      "oneOf": [{"required": ["fields"]}, {"required": ["source", "scope"]}]
+    },
+    "observationKey": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"enum": ["source","messageId","cardIndex"]}},
     "diff": {"$ref": "#/$defs/projection"},
     "publish": {
       "type": "object",
@@ -65,6 +74,7 @@ const definitionSchema = {
           "fields": false,
           "extract": false,
           "identity": false,
+          "observationKey": false,
           "diff": false,
           "publish": false,
           "emptyResult": false,
@@ -453,6 +463,7 @@ const definitionSchema = {
         "name": {"type": "string", "minLength": 1, "maxLength": 48},
         "type": {"enum": ["text", "number", "integer", "money", "date", "url", "enum", "month", "boolean", "urlList", "textList"]},
         "required": {"type": "boolean"},
+        "filterable": {"type": "boolean"},
         "locale": {"enum": ["de-CH", "de-DE", "en-US", "fr-CH"]},
         "currency": {"type": "string", "minLength": 1, "maxLength": 3},
         "values": {
