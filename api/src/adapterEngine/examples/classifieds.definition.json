@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "Classifieds",
+  "kind": "newsletter",
+  "match": { "senderDomain": "example.com" },
+  "fields": [
+    { "name": "title", "type": "text", "required": true, "maxLength": 120 },
+    { "name": "key", "type": "text", "required": true, "format": "slug", "maxLength": 64 }
+  ],
+  "extract": {
+    "lines": {
+      "delimiter": " | ",
+      "maxBytes": 16384,
+      "columns": [
+        { "field": "title", "index": 0 },
+        { "field": "key", "index": 1, "prefix": "https://example.com/listings/" }
+      ]
+    }
+  },
+  "identity": { "fields": ["key"] },
+  "publish": { "titleField": "title" },
+  "library": { "fields": ["key", "title"] },
+  "view": { "fields": ["title"] }
+}

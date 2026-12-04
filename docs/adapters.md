@@ -64,3 +64,64 @@ and presentation defaults for an existing recap ID. An adapter can add a recap i
 for matching source articles. The optional `suppliedPhotos` setting selects a recap section
 whose Agent News articles contribute validated photographs already present in their reports. Per-user preferences and schedules take precedence over defaults.
 Keep API and client registrations aligned where both surfaces expose the same preference.
+
+## Declarative definitions (preview)
+
+Version 1 definitions run offline on recorded input. Ingestion still uses the build-time registries.
+The [JSON Schema](../api/src/adapterEngine/definition.schema.json) and
+[classifieds definition](../api/src/adapterEngine/examples/classifieds.definition.json) describe the format.
+
+Import `validateDefinition` and `runDefinitionPreview` from `api/src/adapterEngine/index.ts`.
+Validation errors identify the field by JSON pointer. Newsletter matchers combine a bare sender
+address or domain with case-sensitive literal text. Crawler matchers combine an exact HTTPS origin
+with a segment-bounded path prefix or a glob where each `*` matches one nonempty segment.
+
+Declare up to 64 typed fields, their extraction columns, and the identity fields. HTML extraction
+supports tags, classes, IDs, attribute equality, child and descendant steps and numeric `:nth-of-type(n)`.
+JSON paths support named properties and item-array expansion with `[*]`. Plain text supports
+delimited rows and literal column prefixes. Definitions can also carry presentation and prompt data.
+
+`runDefinitionPreview(definition, input, deps)` returns in-memory items, rejected rows, SHA-256
+identity keys and warnings. Missing or invalid required fields and identity fields reject the row.
+A duplicate updates the item at its original position. Escape extracted text when rendering it.
+
+URL fields require an allowed origin and path, including for the base of a relative link.
+`safeFetchOptions(network, destination)` admits one GET hop with manual redirects. Preview
+performs no network I/O. A future caller must check each redirect, enforce run, owner and
+destination budgets, and use `safeFetch` for public-address checks and pinned DNS.
+
+### Built-in helpers
+
+A helper reference has the form `{"helper":"median","params":{"field":"price","variant":"upper"}}`.
+Schema version 1 selects version 1 of each built-in. Names, parameters and field references are checked
+before preview, even on empty input. Each field takes either one extraction column or a `derive`
+reference to earlier fields. The derived value goes through the field's ordinary coercion.
+`extract.validate` rejects rows with a reason. `extract.select` filters or deduplicates the
+remaining rows in step order, before identity deduplication.
+
+| Helpers | Behaviour |
+| --- | --- |
+| `ratio`, `normalizeText`, `mapLabel` | Divide two numeric fields and round, floor or ceil. Missing or zero operands give null. Normalize text to NFC, collapse whitespace, trim and lowercase. Map an exact label with up to 1,000 unique `{from,to}` entries. |
+| `dedupByFields` | Keep the earliest or latest row for a tuple of fields. Use the fallback date when the primary date is invalid or absent. Valid dates win over missing dates and ties keep the first row. Incomplete keys stay separate. Order by first key appearance or date ascending/descending, with undated rows last. |
+| `plausibleRange`, `inTimeWindow` | Test numeric bounds with inclusive or exclusive endpoints. Accept all dates or the last 3, 6, 12 or 24 calendar months, including both endpoints. Rolling windows use a single injected clock instant and UTC month arithmetic. |
+| `groupByPeriod`, `groupByField`, `minGroupSize` | Group dates by day, Monday-start week or month in an IANA time zone. Sort chronologically and optionally drop the first observed period. Month keys use YYYY-MM or YY-MM. Day and week keys include the day. Field groups sort by label. Both group types support a minimum row count. |
+| `median`, `mean`, `min`, `max`, `count` | Compute a scalar on rows or a series of `{key,value}` points on groups. Numeric helpers use number or integer fields and skip missing values. Empty numeric samples give null. Median accepts lower, upper or mean of the middle pair. Mean optionally rounds, floors or ceils. Count counts rows. |
+| `percentileClip`, `histogram`, `trendDirection` | Keep rows inside inclusive sorted percentile bounds at floor(n × p), capped at the last index. Count occupied floor buckets using a fixed size or the first supplied nice step at least as large as the span divided by ten (largest step if needed). Compare a series' first and last values for up, down or flat. Empty series or missing endpoints give null. |
+
+Each entry in `view.statistics` names a pipeline of up to 16 helper references. Each pipeline starts
+with the preview's identity-deduplicated items. For example, this produces monthly median prices.
+
+```json
+{
+  "name": "monthlyPrices",
+  "pipeline": [
+    {"helper":"groupByPeriod","params":{"dateField":"listed","period":"month","zone":"UTC"}},
+    {"helper":"median","params":{"field":"price","variant":"upper"}}
+  ]
+}
+```
+
+The optional `statistics` member of the preview result holds each pipeline's output by name.
+A definition can request up to 16 statistics on at most 500 items. Date helpers accept calendar
+dates and ISO timestamps with an explicit offset. A calendar date keeps its day when grouped in
+any zone. A null derivation follows the ordinary missing-field rules.
