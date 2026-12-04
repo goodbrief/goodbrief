@@ -1,0 +1,53 @@
+name: Image builds
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_BUILDKIT: '1'
+
+jobs:
+  api:
+    name: API service and jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Build and import the production API in both images
+        run: |
+          for target in app tools; do
+            docker build -f infra/images/api/Dockerfile --target "$target" -t "api-$target" .
+            docker run --rm --network none "api-$target" node dist/scripts/runtimeDependencySmoke.js
+            docker run --rm --network none "api-$target" node dist/scripts/startupImportSmoke.js
+          done
+      - name: Check job commands and schema inputs
+        run: |
+          docker run --rm --network none api-tools sh -ec '
+            node --check dist/scripts/runRecapJob.js
+            node --check dist/jobs/backup.js
+            node --check dist/scripts/promoteFirstAdmin.js
+            psql --version
+            test -r tools/db/roles.sql && test -r tools/dev/schema.sql
+          '
+
+  parser:
+    name: Managed parser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOOGLE_RUNTIME_IMAGE: us-central1-docker.pkg.dev/serverless-runtimes/google-24-full/runtimes/nodejs24@sha256:44ae1008ace6827b3a82216a2b8a9449cf5ef899a4989aef6b35b4b93dc94aef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Build the parser and run its unit tests offline
+        run: |
+          for target in tools managed; do
+            docker build -f infra/images/parser/Dockerfile --target "$target" \
+              --build-arg GOOGLE_RUNTIME_IMAGE -t "parser-$target" .
+          done
+          docker run --rm --network none parser-tools

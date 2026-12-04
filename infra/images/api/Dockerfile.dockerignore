@@ -1,0 +1,15 @@
+**
+!scripts/check-toolchain.mjs
+!scripts/dependency-policy.mjs
+!security/dependency-policy.json
+!api/package.json
+!api/package-lock.json
+!api/tsconfig.json
+!api/scripts/patch-storage-transport.mjs
+!api/src/**/*.ts
+api/src/**/*.test.ts
+api/src/**/__tests__/
+api/src/test/
+api/src/adapters/personal/
+!tools/db/roles.sql
+!tools/dev/schema.sql

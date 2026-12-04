@@ -23,5 +23,10 @@ docs-site self-host/deployment-settings.md.
   and scripts/install-config.mjs validate one install config file
   (docs-site self-host/install-config).
 
-Next (#39): #31 image build recipes, then the install guide (#37) and the
-coding-agent install prompt (#38).
+- Images (#31): infra/images/api/Dockerfile (targets app and tools) and
+  infra/images/parser/Dockerfile (GOOGLE_RUNTIME_IMAGE chosen per region),
+  built without credentials by .github/workflows/images.yml. Production
+  keeps its own recipes; api/ and parser/ Dockerfiles are unchanged.
+
+Next (#39): the install guide (#37) and the coding-agent install prompt
+(#38), then a rehearsal on a new project.
