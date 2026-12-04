@@ -7,7 +7,7 @@ Fetch news summaries, save or update stories, optionally load underlying posts. 
 
 ## When it runs
 
-Manual or scheduled X News search. New sources default to 05:00 and 16:00 Zurich. Legacy sources without a cadence run hourly.
+Manual or scheduled X News search. New sources default to 05:00 and 16:00 in the installation schedule zone. Legacy sources without a cadence run hourly.
 
 ## What you can change
 

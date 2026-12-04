@@ -19,13 +19,13 @@ The launcher initializes the isolated database from `tools/dev/schema.sql`.
 Use synthetic content and emulator accounts. See `.env.example` for frontend
 configuration. Optional extensions use the [adapter interface](adapters.md).
 
-Run `npm run typecheck`, `npm test` and `npm run build` in each application
+Run `npm run lint` in the root workspace. Run `npm run typecheck`, `npm test` and `npm run build` in each application
 workspace. The API integration suites require `MCP_TEST_DATABASE_URL` for
 a disposable localhost database named `mcp_test` with database creation rights.
 
 Hosted authentication recovery snapshots require a dedicated software Cloud
-KMS symmetric key in `AUTH_RECOVERY_KMS_KEY`. Grant the API writer only
-encryption on this key, not decryption; keep recovery access separate. This
+KMS symmetric key in `AUTH_RECOVERY_KMS_KEY`. Grant the backup writer encryption on this key and keep recovery decryption
+separate. The Google Cloud install guide uses a dedicated backup job. This
 key is not the provider-credential key. Unit tests use synthetic snapshots
 and a fake KMS transport; local development needs no cloud key.
 

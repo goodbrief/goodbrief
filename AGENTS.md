@@ -11,19 +11,17 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
 - All features, fixes, tests, docs and CI changes are made **here**, on a branch
   and merged by pull request after CI (the maintainer and their agents only).
   There is no second copy of the code and no sync step.
-- The maintainer's own deployment applies a small **private layer** (personal
-  adapters, deployment configuration, hosting workflows) on top of a chosen commit
-  of this repo at release time (copied over a checkout, never merged back). This
-  repo must not import from it, name its contents or depend on it. If a change
-  seems to need a private file, add a generic extension point here instead:
-  adapters ([docs/adapters.md](docs/adapters.md)), configuration through
-  environment variables or the deployment config example, or the schema
-  baseline. Features that exist for one person belong in an adapter.
+- Build and test application code here. A self-hoster can pin this checkout by
+  full public commit (`PUBLIC_SHA`) in a private config-only layer and supply
+  instance settings and secret references at deploy time. Use the public
+  `config/install.schema.json` and `scripts/install-config.mjs` contract.
+  Keep private inputs out of source, images and public history. The public
+  build must work from this repository alone.
 - Layer-sensitive files: `api/src/adapters/registered.ts`,
   `src/adapters/registered.ts`, files that contain `@example.com` sender
   placeholders, and `tools/dev/schema.sql` (the `search_articles_full` function).
-  The private layer pins their exact content and fails its check when they
-  change. Change them only when needed, say so in the PR title, and keep the
+  Changes to these files can affect downstream installations.
+  Change them only when needed, say so in the PR title, and keep the
   placeholder forms unchanged.
 - If a private checkout exists next to this one (a sibling directory, or
   `.private/` which is git-ignored) and the task needs it, read its AGENTS.md too.
@@ -37,7 +35,7 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
 2. Read the references for the subsystem you change (`docs/`, `docs-site/`). Dated
    notes are evidence, not proof of current state.
 3. Stay in scope. Distinguish implementation, green PR CI, merge, release and
-   live verification. Only the maintainer's private deployment releases anything.
+   live verification. Operators release from their own deployment configuration.
 4. At closeout, **rewrite** HANDOFF.md (never append), under 40 lines and about
    1,500 characters, plain sentences: branch/commit, verified state, decisions,
    remaining work. Land it in the same PR or a follow-up PR. It describes code and
@@ -123,7 +121,9 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
   across UI, MCP and scheduled paths.
 - Optional or personal sources, prompts, tables and screens are adapters
   (`api/src/adapters`, `src/adapters`), registered through the discovery point, with
-  the core working and tested with no adapter installed.
+  the core working and tested with no adapter installed. Version 1 data definitions
+  use the closed helper registry in `api/src/adapterEngine/`. Keep the experimental
+  ingestion gate off by default and previews offline.
 - Settings live in the main application workspace via the existing panel URLs.
   Reuse SettingsSectionHeader/SettingsSectionBody and the shared presentation
   context; no independent modal frames, oversized introductions or decorative

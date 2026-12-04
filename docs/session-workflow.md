@@ -58,8 +58,8 @@ calling the project up to date.
   the scan fails, stop and notify the maintainer privately.
 - If the change touches a layer-sensitive file (see AGENTS.md), say so in the title.
 - If the change alters the adapter interface, the schema baseline or sender
-  placeholders, the maintainer can run the private overlay check against your
-  branch before merge (a manual workflow in the private repo).
+  placeholders, flag the compatibility change so an operator can check the
+  pinned public commit with a private config-only layer before upgrading.
 - A green PR and a merge are not a release. Only the maintainer's private
   deployment releases anything; the public repo contains no deployment
   automation and no credentials.

@@ -7,7 +7,7 @@ Gather eligible arrivals and newly ready material in the morning window, filter 
 
 ## When it runs
 
-Daily scheduled slot, default 07:00 Zurich. Can also be tested or caught up by an authorized reader or agent.
+The daily slot defaults to 07:00 in the reader’s effective schedule zone. An authorized reader or agent can also test or catch up an edition. [Time zone precedence](/self-host/scheduling-time-zone/#per-user-time-zone)
 
 ## What you can change
 

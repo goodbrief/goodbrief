@@ -9,9 +9,12 @@ From the root of a fresh clone of `goodbrief/goodbrief`, paste the block below i
 ```text
 Help me install GoodBrief in my own Google Cloud project. From the repository
 root, read AGENTS.md and docs-site/src/content/docs/self-host/install-guide.md.
-Read install-config.md and build-images.md in the same directory. Before
-provisioning, confirm this checkout contains the image recipes named in step 4.
-If a file is missing, ask me to select a release containing it.
+Read HANDOFF.md and docs/session-workflow.md from the repository root. Read
+install-config.md and build-images.md beside the install guide. Use my selected
+public commit as
+PUBLIC_SHA. Verify git rev-parse HEAD matches it and both image recipes exist.
+Keep the pin in my private config-only layer, outside install.env. Build from
+that checkout and use the rendered configuration for this installation.
 
 Follow the guide's steps in order, using its commands and Success checks.
  1. Fill the install config

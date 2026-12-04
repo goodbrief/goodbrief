@@ -1,12 +1,12 @@
 ---
 title: "Install GoodBrief on Google Cloud"
 description: "Set up the reader, API, private PDF parser, scheduled workers and database in a new Google Cloud project."
-answer: "Start with a private install config. Create the resources in order, deploy the reader and API on separate HTTPS hosts, then verify a real signup, a scheduled delivery and an authorized MCP read."
+answer: "Start with a private install config. Create the resources in order, deploy the reader and API on separate HTTPS hosts, then verify a real signup, a scheduled feed check, a completed backup and an authorized MCP read."
 ---
 
 ## 1. Fill the install config
 
-In a clean clone of `goodbrief/goodbrief`, run the commands from the repository root in Bash. Use a release containing the image recipes in step 4. Use Node and npm from `scripts/check-toolchain.mjs`, the Google Cloud CLI, Firebase CLI, Docker, the Cloud SQL Auth Proxy v2, a patched `psql` with `\restrict` support, `curl` and `jq`.
+In a clean clone of `goodbrief/goodbrief`, run the commands from the repository root in Bash. Select a public commit and record its full SHA in your private config-only layer. Follow the [pin and config instructions](/self-host/install-config/#pin-the-code-and-supply-the-instance-configuration) before provisioning. Use Node and npm from `scripts/check-toolchain.mjs`, the Google Cloud CLI, Firebase CLI, Docker, the Cloud SQL Auth Proxy v2, a patched `psql` with `\restrict` support, `curl` and `jq`.
 
 ```bash
 set +x
@@ -17,6 +17,8 @@ mkdir -p .private
 git check-ignore -q "$cfg"
 test -e "$cfg" || cp config/install.example.env "$cfg"
 node scripts/check-toolchain.mjs
+test -f infra/images/api/Dockerfile
+test -f infra/images/parser/Dockerfile
 ```
 
 Edit the copy. Keep only identifiers, public Firebase web settings and Secret Manager references in it. Use literal values on each line. The validator does not expand shell variables. Its example supplies the shape of the names, not resources to use.
@@ -138,7 +140,7 @@ gc artifacts repositories add-iam-policy-binding "$repo" --location="$GCP_REGION
   --member="$builder" --role=roles/artifactregistry.writer --format=none
 ```
 
-Follow [Build images](/self-host/build-images/) to publish the `app` and `tools` targets from `infra/images/api/Dockerfile` and the managed parser from `infra/images/parser/Dockerfile`. Use the local Docker build in that guide with this project's region, ID and repository. Keep the build context to reviewed source. After testing the images, publish missing commit tags and record the verified digests. On resume, compare any existing digest with the recorded one.
+Follow [Build images](/self-host/build-images/) to publish the `app` and `tools` targets from `infra/images/api/Dockerfile` and the managed parser from `infra/images/parser/Dockerfile`. Use the local Docker build in that guide with this project's region, ID and repository. In the image guide use `REGION="$GCP_REGION"`, `PROJECT_ID="$GCP_PROJECT"` and `REPOSITORY="$repo"` for the three placeholders. Keep the build context to reviewed source. After testing the images, publish missing commit tags and record the verified digests. On resume, compare any existing digest with the recorded one.
 
 ```bash
 tag=$(git rev-parse HEAD)

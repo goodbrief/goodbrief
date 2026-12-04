@@ -4,9 +4,33 @@ description: "Validate installation identifiers and Secret Manager references an
 answer: "Keep identifiers and Secret Manager references in the store you choose. GoodBrief’s install-config tool reads them from the environment or a dotenv file, checks them against the installation contract and prints the settings for each component."
 ---
 
-Use identifiers only, with secrets only as Secret Manager references. A private file in your own repository, Google Cloud Parameter Manager with Secret Manager references, or a Cloud Run environment can supply the same setting names. The tool runs offline from a checkout with the repository’s Node version. Each service continues to read its existing environment and secret bindings.
+Keep instance identifiers, public reader settings and Secret Manager version references together. The tool reads a local file or exported environment variables. If you keep settings in a configuration service, supply its values through one of those inputs. The tool runs offline from a checkout with the repository’s Node version. Each service continues to read its existing environment and secret bindings.
 
-Start with `config/install.example.env`. The contract in `config/install.schema.json` lists each setting’s components, accepted form and hosted default. Each default matches the reference installation’s current behaviour. Settings with no default stay absent. For example, the hosted API requires an explicit `API_BASE_URL` at startup. Firebase needs the installation’s project identifier, the database needs a connection and mail settings apply when mail is used. Validation checks the supplied settings. Use the component guides to determine which bindings your installation needs. [Google Cloud architecture](/self-host/architecture/)
+Start with `config/install.example.env`. The contract in `config/install.schema.json` lists each setting’s components, accepted form and hosted default. Settings with no default stay absent. For example, the hosted API requires an explicit `API_BASE_URL` at startup. Firebase needs the installation’s project identifier, the database needs a connection and mail settings apply when mail is used. Validation checks the supplied settings. Use the component guides to determine which bindings your installation needs. [Google Cloud architecture](/self-host/architecture/)
+
+## Pin the code and supply the instance configuration
+
+Record the full public Git commit as `PUBLIC_SHA` in your private config-only layer.
+This is an operator convention. The install schema accepts workload settings and
+the public checkout has no layer-composition command. Keep the pin alongside
+your config, outside `install.env`. In a fresh public clone with the selected
+commit fetched, set the shell variable from your recorded pin and verify the
+source before building from it:
+
+```sh
+read -r -p 'Full public commit from your private config-only layer: ' PUBLIC_SHA
+git switch --detach "$PUBLIC_SHA"
+test "$(git rev-parse HEAD)" = "$PUBLIC_SHA"
+```
+
+Start the instance file from `config/install.example.env`. Supply your copy as
+`.private/install.env` in the selected checkout, or pass its path to
+`--env-file`. Build the API and parser from the pinned public recipes. Render
+the five component environments below. The reader consumes its values at build
+time. Cloud Run receives its settings and separate Secret Manager bindings at
+deploy time. Record the image digests with the pin. On upgrade, validate the
+same instance file against the newly selected schema before applying migrations
+or replacing workloads. [Google Cloud install guide](/self-host/install-guide/)
 
 ## Check and inspect settings
 
@@ -31,3 +55,127 @@ Set `SCHEDULE_TIME_ZONE` for the API and recap job and `VITE_SCHEDULE_TIME_ZONE`
 A reference such as `projects/your-project-id/secrets/example-database/versions/1` identifies a Secret Manager version. Rendered comments identify each binding. Configure the workload to inject the database credential into the named environment variable or mount a service secret at `/etc/goodbrief-secrets/<NAME>/value`. Reference fields belong to this offline contract. The tool has no access to secret material. Firebase’s `VITE_FIREBASE_API_KEY` is a public web client identifier visible in the browser bundle.
 
 Local emulator settings, test connections, platform variables and recap execution inputs are described separately in the schema. [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39)
+
+## Settings by workload
+
+These are the 63 installation settings recognized by the renderer. A dash means the contract supplies no value. “Empty” is an explicit empty-string default. The examples in the install guide choose explicit origins, buckets and identities for a new project. For the literal hosted fallbacks and the effective destinations on your checkout, run `print` locally. [Install schema](https://github.com/goodbrief/goodbrief/blob/main/config/install.schema.json) · [Bucket and origin fallback order](/self-host/deployment-settings/)
+
+### Google Cloud project and region
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `GCP_PROJECT` | — | api, recap-job, backup-job |
+| `GCP_REGION` | `europe-west6` | api |
+
+### Services
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `RECAP_JOB_NAME` | `goodbrief-recap-worker` | api, recap-job |
+| `RECAP_BACKGROUND_ENABLED` | `false` | api |
+| `PDF_WORKER_SERVICE` | `goodbrief-parser` | api |
+| `PDF_WORKER_URL` | — | api |
+
+### Storage
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `STORAGE_BUCKET_ATTACHMENTS` | `goodbrief-attachments` | api, recap-job |
+| `STORAGE_BUCKET_IMPORTS` | `goodbrief-imports` | api |
+| `STORAGE_BUCKET_PARSER_INPUTS` | `goodbrief-parser-inputs` | api, parser |
+| `STORAGE_BUCKET_AUDIO` | `goodbrief-podcast` | api, recap-job |
+| `STORAGE_BUCKET_BACKUPS` | `goodbrief-backups` | api, backup-job |
+| `STORAGE_BUCKET_RECOVERY_VAULT` | `goodbrief-recovery-vault` | api, backup-job |
+| `GCS_BUCKET` | — | api, recap-job |
+| `GCS_ATTACHMENTS_BUCKET` | — | api |
+| `GCS_IMPORTS_BUCKET` | — | api |
+| `INPUT_BUCKET` | — | parser |
+
+### Origins
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `APP_ORIGIN` | Hosted reader origin | api, recap-job |
+| `ADDITIONAL_READER_ORIGINS` | Empty | api |
+| `WEBAUTHN_RP_ID` | Hostname of `APP_ORIGIN` | api |
+| `API_BASE_URL` | — | api, recap-job |
+| `PUBLIC_API_BASE` | `API_BASE_URL`, else the delivery fallback | api, recap-job |
+| `CLOUD_RUN_API_URL` | — | api |
+
+### Mail
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `DEFAULT_NEWSLETTER_DOMAIN` | Hosted mail domain | api |
+| `INBOUND_EMAIL_DOMAIN` | `DEFAULT_NEWSLETTER_DOMAIN` | api |
+| `ADMIN_ALERT_EMAIL` | — | api, recap-job |
+| `SIGNUP_APPROVAL_EMAIL` | — | api |
+| `RESEND_API_KEY_SECRET_REF` | — | api, recap-job |
+| `RESEND_WEBHOOK_SECRET_REF` | — | api |
+
+### Scheduling
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `STORY_TASKS_QUEUE` | `goodbrief-stories` | api |
+| `SCHEDULER_SERVICE_ACCOUNT` | `goodbrief-api@${GCP_PROJECT}.iam.gserviceaccount.com` | api |
+| `SCHEDULE_TIME_ZONE` | `Europe/Zurich` | api, recap-job |
+
+### Database
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `DB_USER` | `goodbrief_app` | api, recap-job |
+| `DB_NAME` | `goodbrief` | api, recap-job |
+| `CLOUD_SQL_CONNECTION_NAME` | — | api, recap-job |
+| `DB_HOST` | `/cloudsql/${CLOUD_SQL_CONNECTION_NAME}` | api, recap-job |
+| `DB_PASSWORD_SECRET_REF` | — | api, recap-job |
+| `DATABASE_URL_SECRET_REF` | — | api, recap-job |
+
+### Backups
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `BACKUP_API_ENABLED` | `true` | api |
+| `AUTH_RECOVERY_KMS_KEY` | — | api, backup-job |
+
+### Security
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `API_INGRESS` | `edge-worker` | api |
+| `EDGE_GATE` | `enforce` | api |
+| `PROVIDER_KEYS_KMS_KEY` | — | api, recap-job, backup-job |
+| `REQUIRE_ENCRYPTED_PROVIDER_KEYS` | `false` | api, recap-job |
+| `SAFE_FETCH_ALLOWED_PORTS` | Empty | api, recap-job |
+| `OWNER_USER_ID` | Empty | api, recap-job |
+| `X_OAUTH_ALLOWED_USER_ID` | — | api |
+| `LLM_DAILY_TOKEN_CAP` | `0` | api, recap-job |
+| `LLM_USER_MONTHLY_TOKEN_CAP` | `0` | api, recap-job |
+| `LLM_CAP_EXEMPT_USERS` | Empty | api, recap-job |
+| `CRON_SECRET_REF` | — | api, recap-job |
+| `EDGE_TOKEN_SECRET_REF` | — | api |
+| `YOUTUBE_API_KEY_SECRET_REF` | — | api |
+| `X_CLIENT_ID_SECRET_REF` | — | api |
+| `X_CLIENT_SECRET_REF` | — | api |
+
+### Features
+
+The engine accepts `off`, `shadow` and `on`. It is experimental and has no reader setup screen. [Gate and binding behavior](/adapters/definitions/#deployment-gate-and-publication)
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `ADAPTER_ENGINE` | `off` | api |
+
+### Reader build
+
+| Setting | Default or fallback | Component |
+| --- | --- | --- |
+| `VITE_API_URL` | Empty (same-origin requests) | reader-build |
+| `VITE_SCHEDULE_TIME_ZONE` | `Europe/Zurich` | reader-build |
+| `VITE_FIREBASE_API_KEY` | — | reader-build |
+| `VITE_FIREBASE_PROJECT_ID` | — | reader-build |
+| `VITE_FIREBASE_AUTH_DOMAIN` | — | reader-build |
+| `VITE_SHARED_DOMAIN` | Hosted shared domain | reader-build |
+| `VITE_DEFAULT_NEWSLETTER_DOMAIN` | Hosted mail domain | reader-build |
+| `VITE_SOURCE_GUIDE_URL` | — | reader-build |

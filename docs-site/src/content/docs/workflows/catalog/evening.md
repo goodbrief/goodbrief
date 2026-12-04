@@ -7,7 +7,7 @@ Select the daytime window, apply editorial policy and save a cited edition. Opti
 
 ## When it runs
 
-Daily scheduled slot, default 17:00 Zurich, or named test/catch-up.
+The daily slot defaults to 17:00 in the reader’s effective schedule zone. A named test or catch-up can also run it. [Time zone precedence](/self-host/scheduling-time-zone/#per-user-time-zone)
 
 ## What you can change
 

@@ -33,7 +33,7 @@ The browser loads the static Vite build from Firebase Hosting and signs in with 
 
 MCP clients use the same public API origin. The user approves the connection in the reader. The client exchanges an OAuth authorization code using PKCE and calls the MCP endpoint with an access token limited to the granted scopes. [MCP connection guide](/mcp/connect/)
 
-The load balancer is the supported public API entry point. The current production middleware still expects a trusted proxy credential for ordinary public requests. The Cloudflare Worker in `infra/edge-worker/` supplies it when forwarding to Cloud Run. Ingress, including the edge gate, is being made configurable for the load balancer. The same work covers fixed regions, queue, job and service names, the Scheduler identity, bucket names, remaining origin defaults and the scheduling time zone. [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39)
+Set `API_INGRESS=load-balancer` for the installation in the guide. Cloud Run restricts ingress to internal traffic and external load balancers. GoodBrief checks the configured public authority and authenticates native Scheduler and Tasks requests separately. An unset or empty setting selects the legacy `edge-worker` mode. [Ingress configuration](/self-host/reader-and-api-ingress/) · [Deployment settings](/self-host/deployment-settings/)
 
 ## Scheduled work
 
@@ -60,7 +60,7 @@ For publication imports and attachment processing, the API calls the private par
 ## Secrets and logs
 
 - **Secret Manager** supplies mounted service credentials to Cloud Run. In production, `getSecret` reads only allowlisted names from those mounts and caches values briefly.
-- **Cloud KMS** wraps the data keys that encrypt saved provider credentials. Each encrypted credential is bound to its owner and settings field. Authentication recovery snapshots use a separate KMS key with encrypt-only access for the API writer.
+- **Cloud KMS** wraps the data keys that encrypt saved provider credentials. Each encrypted credential is bound to its owner and settings field. Authentication recovery snapshots use a separate KMS key. Grant encrypt-only access to the backup writer. The install guide uses a dedicated job identity for this work.
 - **Cloud Logging** collects Cloud Run’s standard output and error streams. The API emits JSON startup events, and the recap job emits a JSON completion event. GoodBrief also records application errors in PostgreSQL for diagnostics and alerts. [Cloud Run logging](https://docs.cloud.google.com/run/docs/logging)
 
 ## Feature integrations

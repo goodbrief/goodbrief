@@ -1,12 +1,13 @@
 ---
 title: "What runs in local development?"
 description: "Run the isolated reader, API, PostgreSQL baseline and authentication emulator with synthetic accounts."
-answer: "The development profile runs the UI and API against a local database and authentication emulator without the hosted operator’s accounts. Its fixture checks cover signed-in library operations. It is a development path, not a deployment. GoodBrief runs on Google Cloud, and a guided Google Cloud setup is being documented."
+answer: "The development profile runs the UI and API against a local database and authentication emulator without the hosted operator’s accounts. Its fixture checks cover signed-in library operations."
 ---
 
-With Node 24, the reviewed root and API dependencies, Docker and Firebase CLI 15.34.1 available, use the repository launcher from the checkout root:
+With Node 24.22.3 and bundled npm 11.19.1, the reviewed root and API dependencies, Docker and Firebase CLI 15.34.1 available, use the repository launcher from the checkout root:
 
 ```sh
+node scripts/check-toolchain.mjs
 npm ci --ignore-scripts
 npm --prefix api ci --ignore-scripts
 node scripts/patch-braces.mjs --apply
