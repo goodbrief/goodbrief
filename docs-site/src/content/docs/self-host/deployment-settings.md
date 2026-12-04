@@ -59,3 +59,5 @@ The standalone edge Worker's preflight allowlist is compiled into its script. Op
 See the [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39) for the remaining self-hosting work.
 
 See [Identity backups](/self-host/identity-backups/) for backup API route settings.
+
+See [Scheduling time zone](/self-host/scheduling-time-zone/) for scheduling time zone settings.

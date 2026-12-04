@@ -1,3 +1,4 @@
+import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -124,7 +125,7 @@ export default function AddToStoryDialog({ open, onOpenChange, articleId, articl
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground px-1">
                   <Zap className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                  <span>Auto-enrichment runs <strong className="text-foreground">daily at 7 AM</strong> (Zurich time)</span>
+                  <span>Auto-enrichment runs <strong className="text-foreground">daily at 7 AM</strong> ({scheduleTimeZoneLabel} time)</span>
                 </div>
               </>
             )}

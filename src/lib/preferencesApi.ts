@@ -1,3 +1,4 @@
+import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
 import { legacyRecaps } from "@/adapters/registry";
 import { http, ApiError } from "@/lib/http";
 import { getIdToken } from "@/lib/firebase-auth";
@@ -281,7 +282,7 @@ export const BUILT_IN_RECAPS: BuiltInRecap[] = [
     id: "morning",
     label: "☀️ Morning Briefing",
     description: "Daily morning summary of overnight news from your feeds.",
-    schedule: "Every day at 7:00 AM (Zurich)",
+    schedule: `Every day at 7:00 AM (${scheduleTimeZoneLabel})`,
     defaultEnabled: true,
     defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
   },
@@ -289,7 +290,7 @@ export const BUILT_IN_RECAPS: BuiltInRecap[] = [
     id: "evening",
     label: "🌙 Evening Recap",
     description: "Daily evening summary of today's news from your feeds.",
-    schedule: "Every day at 5:00 PM (Zurich)",
+    schedule: `Every day at 5:00 PM (${scheduleTimeZoneLabel})`,
     defaultEnabled: true,
     defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
   },
@@ -318,7 +319,7 @@ export interface PodcastSttConfig {
 // Frontend fetches it via fetchAISettingsDefaults()
 
 export interface RecapSchedule {
-  hour: number;          // 0-23 in Zurich time
+  hour: number;          // 0-23 in the install zone
   days: number[];        // 0=Sun,1=Mon,...,6=Sat; empty = every day
 }
 

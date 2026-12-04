@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 import type { StorySchedule } from "@/lib/storySchedule";
 import { errorMessage } from "@/lib/errorMessage";
 import { useEffect, useRef, useState } from 'react';
@@ -28,7 +29,7 @@ export default function StoryMonitoring({story,onChanged,onDraftChange,onDraftSa
   const [open,setOpen]=useState(isDraft),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [config,setConfig]=useState({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});
   const [name,setName]=useState(story.name),[brief,setBrief]=useState(story.description);
-  const [schedule,setSchedule]=useState<StorySchedule>(()=>{try{return JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:'Europe/Zurich',days:[1],day:1};}catch{return {frequency:'daily',hour:5,timezone:'Europe/Zurich',days:[1],day:1};}});
+  const [schedule,setSchedule]=useState<StorySchedule>(()=>{try{return JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1};}catch{return {frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1};}});
   const [globalModels,setGlobalModels]=useState<Record<string,string>|null>(null);
   useEffect(()=>{if(!open)return;let live=true;Promise.all([fetchUserPreferences(),fetchAISettingsDefaults()]).then(([prefs,defaults])=>{if(live)setGlobalModels({...defaults.models,...prefs.model_preferences});}).catch(()=>{if(live)setGlobalModels(null);});return()=>{live=false;};},[open]);
   const modelName=(id:string)=>AVAILABLE_MODELS.find(m=>m.value===id)?.label||id;
@@ -37,7 +38,7 @@ export default function StoryMonitoring({story,onChanged,onDraftChange,onDraftSa
   const [enabled,setEnabled]=useState(!!story.autoEnrichSchedule);
   const [draftVersion,setDraftVersion]=useState(story.configVersion);
   const draftStoryId=useRef(story.id);
-  useEffect(()=>{const changedStory=draftStoryId.current!==story.id;if(open&&!changedStory&&!isDraft)return;draftStoryId.current=story.id;if(changedStory){setOpen(isDraft);setError('');}setConfig({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});setName(story.name);setBrief(story.description);setEnabled(!!story.autoEnrichSchedule);setDraftVersion(story.configVersion);try{setSchedule(JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:'Europe/Zurich',days:[1],day:1});}catch{setSchedule({frequency:'daily',hour:5,timezone:'Europe/Zurich',days:[1],day:1});}},[story.id,story.configVersion,open,isDraft]);
+  useEffect(()=>{const changedStory=draftStoryId.current!==story.id;if(open&&!changedStory&&!isDraft)return;draftStoryId.current=story.id;if(changedStory){setOpen(isDraft);setError('');}setConfig({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});setName(story.name);setBrief(story.description);setEnabled(!!story.autoEnrichSchedule);setDraftVersion(story.configVersion);try{setSchedule(JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1});}catch{setSchedule({frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1});}},[story.id,story.configVersion,open,isDraft]);
   useEffect(()=>{onDraftChange?.({name,description:brief,research_config:config,auto_enrich_schedule:enabled?JSON.stringify(schedule):null});},[name,brief,config,schedule,enabled,onDraftChange]);
   const edit=<K extends keyof typeof config>(key: K, value: typeof config[K])=>setConfig(p=>({...p,[key]:value}));
   const save=async()=>{

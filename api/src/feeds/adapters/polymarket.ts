@@ -21,7 +21,7 @@ import {
 import type { FeedRow, SyncContext, SyncResult } from "../types.js";
 
 // ─── Polymarket: per-feed fetch + snapshot + article emission ──────────────
-// Called by sync-all on the user's chosen cadence (default daily 08:00 Zurich)
+// Called by sync-all on the user's chosen cadence (default daily 08:00 in the install zone)
 // and once at creation time. Always inserts a snapshot row in crawler_data_points
 // (same table the crawler UI reads from, so CrawlerDataView works unchanged).
 // Always emits one article so the user has something to show/hide in /All;

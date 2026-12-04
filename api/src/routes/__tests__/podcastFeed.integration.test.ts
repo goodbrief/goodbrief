@@ -42,7 +42,7 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,audio_url text,
         audio_duration_seconds int,audio_file_size int,content text);
       INSERT INTO profiles VALUES('alice','${alice}'),('bob','${bob}');
-      INSERT INTO digests VALUES('${first}','alice','morning',now(),'https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav',90,100,'{}'),
+      INSERT INTO digests VALUES('${first}','alice','morning','2026-03-08T04:30:00Z','https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav',90,100,'{}'),
         ('${second}','bob','evening',now(),'gs://goodbrief-podcast/bob/episode.mp3',60,200,'{}');`);
     state.lookup.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows[0] || null);
     state.rows.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows);
@@ -50,6 +50,20 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
   afterAll(async () => { if (state.pool) { await state.pool.query("DROP SCHEMA podcast_feed_test CASCADE"); await state.pool.end(); } });
   beforeEach(() => { vi.stubEnv("EDGE_GATE", "enforce"); vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("API_BASE_URL", "https://api-app.goodbrief.co"); state.lookup.mockClear(); state.rows.mockClear(); });
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    [undefined, "March 8, 2026"],
+    ["", "March 8, 2026"],
+    ["America/New_York", "March 7, 2026"],
+  ])("dates podcast titles in the install zone with SCHEDULE_TIME_ZONE=%s", async (zone, expected) => {
+    vi.stubEnv("SCHEDULE_TIME_ZONE", zone);
+    vi.resetModules();
+    const { podcastRoutes } = await import("../podcast.js");
+    const feed = new Hono().use("*", edgeGate).route("/api/podcast", podcastRoutes);
+    const response = await feed.request(canonical, { headers: edge });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`<title>Morning Briefing - ${expected}</title>`);
+  });
 
   it("publishes canonical self/migration links despite an internal request URL or forged forwarded host", async () => {
     const response = await app.request(`${native}/api/podcast/${alice}`, { headers: { ...edge, "X-Forwarded-Host": "attacker.example", Forwarded: "host=attacker.example" } });

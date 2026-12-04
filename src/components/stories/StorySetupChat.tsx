@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 import type { MonitoringDraft } from "./StoryMonitoring";
 import { errorMessage } from "@/lib/errorMessage";
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -17,7 +18,7 @@ interface StoryDraft extends MonitoringDraft {
 }
 
 const initialDraft = (): StoryDraft =>({name:'',description:'',icon:'📖',story_type:'narrative',metric_config:null,
-  auto_enrich_schedule:JSON.stringify({frequency:'weekly',mode:'auto',hour:5,timezone:'Europe/Zurich'}),
+  auto_enrich_schedule:JSON.stringify({frequency:'weekly',mode:'auto',hour:5,timezone:scheduleTimeZone}),
   research_config:{...DEFAULT_RESEARCH_CONFIG}});
 
 /** A disposable draft of the same configuration edited by Monitoring/Edit chat.

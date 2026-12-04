@@ -1,7 +1,9 @@
+import { scheduleCalendarDate, scheduleWallClock } from "../lib/recapCalendar.js";
+
 /**
  * Frequency scheduling for cron-dispatched feeds (crawler + polymarket).
  * Consolidates the two near-duplicate blocks that lived inline in the
- * /sync-all dispatcher. All times are Europe/Zurich.
+ * /sync-all dispatcher. All times are in the install scheduling zone.
  *
  * Supported extraction_config fields:
  *   frequency: "hourly" | "daily" | "weekly" | "every_x_days" | "monthly"
@@ -24,19 +26,26 @@ export interface ZurichClock {
   date: Date;
 }
 
-export function zurichClock(now: Date): ZurichClock {
-  const z = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Zurich" }));
+function scheduleClock(now: Date): ZurichClock {
+  const date = scheduleWallClock(now);
   return {
-    hour: z.getHours(),
-    dayOfWeek: z.getDay(),
-    dayOfMonth: z.getDate(),
-    month: z.getMonth(),
-    date: z,
+    hour: date.getUTCHours(),
+    dayOfWeek: date.getUTCDay(),
+    dayOfMonth: date.getUTCDate(),
+    month: date.getUTCMonth(),
+    date,
   };
 }
 
+// This exported helper historically exposed the wall time through local Date
+// getters. Scheduling itself uses UTC fields so the host zone cannot shift a slot.
+export function zurichClock(now: Date): ZurichClock {
+  const clock = scheduleClock(now);
+  return { ...clock, date: new Date(clock.date.toISOString().slice(0, -1)) };
+}
+
 export function shouldRunNow(cfg: Record<string, unknown>, now: Date): boolean {
-  const clock = zurichClock(now);
+  const clock = scheduleClock(now);
   const frequency = cfg.frequency || cfg.schedule || "daily";
   const targetHour: number = typeof cfg.hour === "number" ? cfg.hour : 8;
 
@@ -72,8 +81,8 @@ export function shouldRunNow(cfg: Record<string, unknown>, now: Date): boolean {
       // Last <weekday> of the month: same weekday seven days later lands in
       // the next month.
       const nextWeek = new Date(clock.date);
-      nextWeek.setDate(clock.dayOfMonth + 7);
-      return nextWeek.getMonth() !== clock.date.getMonth();
+      nextWeek.setUTCDate(clock.dayOfMonth + 7);
+      return nextWeek.getUTCMonth() !== clock.date.getUTCMonth();
     }
     return Math.ceil(clock.dayOfMonth / 7) === weekOrdinal;
   }
@@ -83,9 +92,7 @@ export function shouldRunNow(cfg: Record<string, unknown>, now: Date): boolean {
 }
 
 function localSlotKey(date: Date): string {
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(date);
-  const hour = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Zurich" }).format(date);
-  return `${day}T${hour}`;
+  return scheduleWallClock(date).toISOString().slice(0, 13);
 }
 
 /**
@@ -97,21 +104,21 @@ function localSlotKey(date: Date): string {
 export function shouldRunSince(cfg: Record<string, unknown>, now: Date, lastSuccess?: Date | string | null): boolean {
   const frequency = cfg.frequency || cfg.schedule || "daily";
   const successKey = lastSuccess ? localSlotKey(lastSuccess instanceof Date ? lastSuccess : new Date(lastSuccess)) : "";
-  const current = zurichClock(now);
+  const current = scheduleClock(now);
   if (frequency === "hourly") return successKey < localSlotKey(now);
   const targetHour: number = typeof cfg.hour === "number" ? cfg.hour : 8;
 
   for (let back = 0; back <= 400; back++) {
     const probe = new Date(now.getTime() - back * 86400000);
-    const clock = zurichClock(probe);
+    const clock = scheduleClock(probe);
     if (back === 0 && current.hour < targetHour) continue;
     let matches = false;
     if (frequency === "daily") matches = true;
     else if (frequency === "weekly") matches = clock.dayOfWeek === (typeof cfg.day_of_week === "number" ? cfg.day_of_week : 1);
     else if (frequency === "every_x_days") {
       const xDays = typeof cfg.every_x_days === "number" ? cfg.every_x_days : 3;
-      const ref = new Date(`${cfg.reference_date || new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(now)}T00:00:00Z`);
-      const day = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(probe)}T00:00:00Z`);
+      const ref = new Date(`${cfg.reference_date || scheduleCalendarDate(now)}T00:00:00Z`);
+      const day = new Date(`${scheduleCalendarDate(probe)}T00:00:00Z`);
       const daysSinceRef = Math.floor((day.getTime() - ref.getTime()) / 86400000);
       matches = daysSinceRef >= 0 && daysSinceRef % xDays === 0;
     } else if (frequency === "monthly") {
@@ -125,15 +132,15 @@ export function shouldRunSince(cfg: Record<string, unknown>, now: Date, lastSucc
           if (clock.dayOfWeek === targetDow) {
             if (ordinal === -1) {
               const nextWeek = new Date(clock.date);
-              nextWeek.setDate(clock.dayOfMonth + 7);
-              matches = nextWeek.getMonth() !== clock.month;
+              nextWeek.setUTCDate(clock.dayOfMonth + 7);
+              matches = nextWeek.getUTCMonth() !== clock.month;
             } else matches = Math.ceil(clock.dayOfMonth / 7) === ordinal;
           }
         }
       }
     } else return shouldRunNow(cfg, now);
     if (!matches) continue;
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(probe);
+    const day = scheduleCalendarDate(probe);
     return successKey < `${day}T${String(targetHour).padStart(2, "0")}`;
   }
   return false;

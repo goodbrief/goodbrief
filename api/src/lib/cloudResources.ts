@@ -1,3 +1,7 @@
+import { resolveScheduleTimeZone } from "./scheduleTimeZone.js";
+
+export const scheduleTimeZone = resolveScheduleTimeZone("SCHEDULE_TIME_ZONE", process.env.SCHEDULE_TIME_ZONE);
+
 // Resolve deployment settings when their feature is used. Report a broken setting
 // once per process, even where the caller must return a generic delivery/auth error.
 const reported = new Set<string>();

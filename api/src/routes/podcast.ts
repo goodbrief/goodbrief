@@ -1,4 +1,5 @@
 import { readerOrigin } from "../lib/publicOrigins.js";
+import { scheduleTimeZone } from "../lib/cloudResources.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { adapterRecaps } from "../adapters/registry.js";
 /**
@@ -277,7 +278,7 @@ podcastRoutes.get("/:token", async (c) => {
       if (!object || !digestIdPattern.test(ep.id)) return "";
       const enclosure = publicPodcastEnclosureUrl(ep.id, recapAudioProof(token, ep.id));
       const pubDate = rfc2822(new Date(ep.created_at));
-      const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "Europe/Zurich" })}`;
+      const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: scheduleTimeZone })}`;
       let description: string;
       if (ep.digest_type === "youtube_episode" || ep.digest_type === "podcast_episode") {
         const content = typeof ep.content === "string" ? JSON.parse(ep.content) : ep.content;

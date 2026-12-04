@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "./cloudResources.js";
 import { AttachmentServiceError, createAttachmentUpload, completeAttachmentUpload, uploadAttachmentBytes, storedAttachmentSha256, MAX_MCP_ATTACHMENT_BYTES, MAX_MCP_ATTACHMENT_BASE64 } from "./articleAttachmentUploads.js";
 import { attachmentUrl } from "./attachmentPreview.js";
 import { agentNewsUrl, deliverAgentNews } from "./agentNews.js";
@@ -118,7 +119,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "update_feed", title: "Edit source",
-    description: "Edit an owned source's name, URL, category, visibility, scheduled-recap participation, high-signal flag, custom recap focus, or extraction configuration. Set extraction_config_patch.paused=true to stop following and keep history; false resumes. X supports x_polling:{frequency:hourly|twice_daily|daily|manual,hours:[0-23]} (two distinct hours for twice_daily, one for daily, Europe/Zurich), and news_freshness:complete|recent. Recent is 48h with overlap/downtime expansion and weekly 7-day catch-up, NOT lossless or guaranteed cheaper. Sync now bypasses cadence and may incur charges. expected_interval_days (1–730, null for default) controls Source Health silence warnings. Internal X sync progress is not writable.",
+    description: `Edit an owned source's name, URL, category, visibility, scheduled-recap participation, high-signal flag, custom recap focus, or extraction configuration. Set extraction_config_patch.paused=true to stop following and keep history; false resumes. X supports x_polling:{frequency:hourly|twice_daily|daily|manual,hours:[0-23]} (two distinct hours for twice_daily, one for daily, ${scheduleTimeZone}), and news_freshness:complete|recent. Recent is 48h with overlap/downtime expansion and weekly 7-day catch-up, NOT lossless or guaranteed cheaper. Sync now bypasses cadence and may incur charges. expected_interval_days (1–730, null for default) controls Source Health silence warnings. Internal X sync progress is not writable.`,
     inputSchema: { type: "object", properties: {
       feed_id: id("Owned feed ID."), title: { type: "string", maxLength: 200 }, url: { type: "string", maxLength: 4000 },
       category: { type: "string", maxLength: 120 }, icon: { type: "string", maxLength: 32 },
@@ -212,21 +213,21 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "create_story", title: "Create tracked story",
-    description: "Create a GoodBrief-owned research story or metric tracker. Sources default library-only; explicitly set research_config.sources to web/both for external research. Pass the conversation's relevant context in description/instructions; GoodBrief cannot read your private chat. auto_enrich_schedule is JSON: frequency hourly/daily/weekly/monthly/once/every_x_days, month_interval (January anchored), monthly_type day_of_month/relative_weekday, week_ordinal 1-5 or -1 (last), monthly_day_of_week 0-6, every_x_days and reference_date, timezone (default Europe/Zurich), hour, days (0=Sunday), day (month), or at (ISO timestamp for once). Scheduling uses the user's keys and may incur charges.",
+    description: `Create a GoodBrief-owned research story or metric tracker. Sources default library-only; explicitly set research_config.sources to web/both for external research. Pass the conversation's relevant context in description/instructions; GoodBrief cannot read your private chat. auto_enrich_schedule is JSON: frequency hourly/daily/weekly/monthly/once/every_x_days, month_interval (January anchored), monthly_type day_of_month/relative_weekday, week_ordinal 1-5 or -1 (last), monthly_day_of_week 0-6, every_x_days and reference_date, timezone (default ${scheduleTimeZone}), hour, days (0=Sunday), day (month), or at (ISO timestamp for once). Scheduling uses the user's keys and may incur charges.`,
     inputSchema: { type: "object", properties: {
       name: { type: "string", maxLength: 200 }, description: { type: "string", maxLength: 10000 }, icon: { type: "string", maxLength: 32 },
-      story_type: { type: "string", enum:['narrative','chat','data'] }, auto_enrich_schedule: { type: ["string", "null"], maxLength: 2000, description: 'JSON schedule. mode auto with frequency weekly/monthly allocates a stable lightly loaded day; mode fixed or omitted preserves exact timing. Default hour 5, timezone Europe/Zurich.' }, metric_config: { type: ["object", "null"] },
+      story_type: { type: "string", enum:['narrative','chat','data'] }, auto_enrich_schedule: { type: ["string", "null"], maxLength: 2000, description: `JSON schedule. mode auto with frequency weekly/monthly allocates a stable lightly loaded day; mode fixed or omitted preserves exact timing. Default hour 5, timezone ${scheduleTimeZone}.` }, metric_config: { type: ["object", "null"] },
       research_config: STORY_POLICY_SCHEMA,
     }, required: ["name"], additionalProperties: false },
     annotations: WRITE, permission: "stories",
   },
   {
     name: "update_story", title: "Edit tracked story",
-    description: "Edit an owned story, its monitoring prompt, summary, schedule, archive state, or metric configuration. auto_enrich_schedule is a JSON string; mode auto with frequency weekly/monthly chooses a stable lightly loaded day on save (month_interval also supported). Example: {\"frequency\":\"weekly\",\"mode\":\"auto\",\"hour\":5,\"timezone\":\"Europe/Zurich\"}. Use mode fixed with days (weekly) or day (monthly) to choose exact timing. Omitted mode preserves fixed timing. Null pauses scheduling without deleting history.",
+    description: `Edit an owned story, its monitoring prompt, summary, schedule, archive state, or metric configuration. auto_enrich_schedule is a JSON string; mode auto with frequency weekly/monthly chooses a stable lightly loaded day on save (month_interval also supported). Example: {"frequency":"weekly","mode":"auto","hour":5,"timezone":"${scheduleTimeZone}"}. Use mode fixed with days (weekly) or day (monthly) to choose exact timing. Omitted mode preserves fixed timing. Null pauses scheduling without deleting history.`,
     inputSchema: { type: "object", properties: {
       story_id: id("Owned story ID."), name: { type: "string", maxLength: 200 }, description: { type: ["string", "null"], maxLength: 10000 },
       icon: { type: "string", maxLength: 32 }, summary: { type: ["string", "null"], maxLength: 100000 }, archived: { type: "boolean" },
-      story_type: { type: "string", enum:['narrative','chat','data'] }, auto_enrich_schedule: { type: ["string", "null"], maxLength: 2000, description: 'JSON schedule. mode auto chooses a stable lightly loaded day for weekly/monthly intervals; mode fixed or omitted keeps chosen days. Default hour 5, timezone Europe/Zurich.' }, metric_config: { type: ["object", "null"] },
+      story_type: { type: "string", enum:['narrative','chat','data'] }, auto_enrich_schedule: { type: ["string", "null"], maxLength: 2000, description: `JSON schedule. mode auto chooses a stable lightly loaded day for weekly/monthly intervals; mode fixed or omitted keeps chosen days. Default hour 5, timezone ${scheduleTimeZone}.` }, metric_config: { type: ["object", "null"] },
       research_config: STORY_POLICY_SCHEMA, expected_version:{type:'integer'},
     }, required: ["story_id"], additionalProperties: false },
     annotations: UPDATE, permission: "stories",

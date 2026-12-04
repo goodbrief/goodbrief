@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "../../lib/cloudResources.js";
 import { isSourceStopped } from "../following.js";
 /**
  * Crawler feed sync adapter. Body moved from routes/feeds.ts POST /crawl
@@ -119,7 +120,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
         const errMsg = `Bright Data crawl failed: ${((err as Error)?.message || String(err)).slice(0, 200)}`;
         if (!hasNoHistory) {
           const now = new Date();
-          const dateStr = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Zurich" });
+          const dateStr = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: scheduleTimeZone });
           await query(
             `INSERT INTO articles (user_id, feed_id, title, url, excerpt, content, published_at, content_source)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 'crawler')`,
@@ -144,7 +145,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           day: "numeric",
           month: "short",
           year: "numeric",
-          timeZone: "Europe/Zurich",
+          timeZone: scheduleTimeZone,
         });
         const errMsg = `Firecrawl returned HTTP ${scrapeResp.status}`;
         await query(
@@ -180,7 +181,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           day: "numeric",
           month: "short",
           year: "numeric",
-          timeZone: "Europe/Zurich",
+          timeZone: scheduleTimeZone,
         });
         await query(
           `INSERT INTO articles (user_id, feed_id, title, url, excerpt, content, published_at, content_source)
@@ -302,7 +303,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
       day: "numeric",
       month: "short",
       year: "numeric",
-      timeZone: "Europe/Zurich",
+      timeZone: scheduleTimeZone,
     });
 
     if (isJsonCrawler && jsonChanged) {

@@ -1,3 +1,4 @@
+import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
 import { errorMessage } from "@/lib/errorMessage";
 import { newsletters, legacyRecapFor } from "@/adapters/registry";
@@ -39,7 +40,7 @@ const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function formatSchedule(schedule: RecapSchedule): string {
   const h = schedule.hour;
-  const hStr = `${h.toString().padStart(2, "0")}:00 (Zurich)`;
+  const hStr = `${h.toString().padStart(2, "0")}:00 (${scheduleTimeZoneLabel})`;
   if (!schedule.days || schedule.days.length === 0) return `Daily at ${hStr}`;
   if (schedule.days.length === 7) return `Daily at ${hStr}`;
   const dayNames = schedule.days.sort((a, b) => a - b).map(d => DAYS_SHORT[d]);
@@ -91,7 +92,7 @@ function RecapSchedulePicker({ value, onChange }: { value: RecapSchedule; onChan
   return (
     <div className="space-y-3">
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-1.5">Time (Zurich)</label>
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-1.5">Time ({scheduleTimeZoneLabel})</label>
         <select
           value={value.hour}
           onChange={(e) => onChange({ ...value, hour: parseInt(e.target.value) })}

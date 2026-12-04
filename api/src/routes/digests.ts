@@ -1,4 +1,5 @@
 import { readerOrigin } from "../lib/publicOrigins.js";
+import { scheduleTimeZone } from "../lib/cloudResources.js";
 import type { UserPreferences, RecapSettings, RecapSourceFilters } from "../lib/userPreferences.js";
 import type { RecapArticle } from "../lib/recapCandidates.js";
 import { adapterRecaps, recapRules, suppliedPhotosFor } from "../adapters/registry.js";
@@ -22,7 +23,7 @@ import { DEFAULT_MODEL_PREFERENCES, getRecapModelPreference } from "../lib/aiMod
 import { htmlToRecapText, stripHtml } from "../lib/xml.js";
 import { callLLM } from "../lib/llm.js";
 import { appendRecapOutputLanguage, DEFAULT_RECAP_OUTPUT_LANGUAGE, publicRecapOutputLanguages, normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
-import {calendarWeekday,shiftCalendarDate,zurichCalendarDate,zurichScheduledInstant} from "../lib/recapCalendar.js";
+import {calendarWeekday,shiftCalendarDate,scheduleWallClock,scheduleCalendarDate,scheduledInstant} from "../lib/recapCalendar.js";
 import { loadRecapDeduplication } from "../lib/recapDeduplication.js";
 import { callRecapModel, publishRecap, releaseRecapGeneration, RecapGenerationDeadlineError, RECAP_WORK_MS, type RecapLease } from "../lib/recapGeneration.js";
 import { claimRecapRecovery, failRecapRecovery, recapFingerprint, recapStep, RECAP_MAX_ATTEMPTS } from "../lib/recapRecovery.js";
@@ -319,26 +320,24 @@ export const DEFAULT_SCHEDULES: Record<string, { hour: number; days: number[] }>
   evening: { hour: 17, days: [] },
 };
 
+// Keep the historical field names for existing consumers of this helper.
 export function getZurichTime(now: Date) {
-  const utcHour = parseInt(
-    new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "UTC" }).format(now),
-  );
-  const zurichHour = parseInt(
-    new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "Europe/Zurich" }).format(now),
-  );
-  const zurichOffsetHours = ((zurichHour - utcHour + 24) % 24);
-  const zurichOffsetStr = `+0${zurichOffsetHours}:00`;
-  const zurichDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(now);
-  const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const zurichWeekdayName = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "Europe/Zurich" }).format(now);
-  const zurichDayIndex = DAY_NAMES.indexOf(zurichWeekdayName);
-  return { zurichHour, zurichOffsetStr, zurichDate, zurichDayIndex };
+  const clock = scheduleWallClock(now);
+  const minutes = Math.round((clock.getTime() - now.getTime()) / 60000);
+  const offsetHours = String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0");
+  const offsetMinutes = String(Math.abs(minutes) % 60).padStart(2, "0");
+  return {
+    zurichHour: clock.getUTCHours(),
+    zurichOffsetStr: `${minutes < 0 ? "-" : "+"}${offsetHours}:${offsetMinutes}`,
+    zurichDate: clock.toISOString().slice(0, 10),
+    zurichDayIndex: clock.getUTCDay(),
+  };
 }
 
-export function scheduleFiresNow(sched: { hour: number; days: number[] }, zurichHour: number, zurichDayIndex: number): boolean {
-  if (sched.hour !== zurichHour) return false;
+export function scheduleFiresNow(sched: { hour: number; days: number[] }, hour: number, dayIndex: number): boolean {
+  if (sched.hour !== hour) return false;
   if (!sched.days || sched.days.length === 0) return true;
-  return sched.days.includes(zurichDayIndex);
+  return sched.days.includes(dayIndex);
 }
 
 /** Most recent scheduled fire at or before now. Hourly cron uses this plus the
@@ -348,12 +347,12 @@ export function getLatestScheduledFire(
   now: Date,
   sched: { hour: number; days: number[] },
 ): { fire: Date; date: string; dayIndex: number } | null {
-  const today=zurichCalendarDate(now);
+  const today=scheduleCalendarDate(now);
   for (let back = 0; back <= 8; back++) {
     const date=shiftCalendarDate(today,-back);
     const dayIndex=calendarWeekday(date);
     if (sched.days?.length && !sched.days.includes(dayIndex)) continue;
-    const fire=zurichScheduledInstant(date,sched.hour);
+    const fire=scheduledInstant(date,sched.hour);
     if (fire.getTime() <= now.getTime()) return { fire, date, dayIndex };
   }
   return null;
@@ -361,10 +360,10 @@ export function getLatestScheduledFire(
 
 /** Walk previous local calendar dates, resolving each at its own UTC offset. */
 export function getPreviousScheduledFire(now: Date, hour: number, days: number[]): Date | null {
-  const today=zurichCalendarDate(now);
+  const today=scheduleCalendarDate(now);
   for (let d = 1; d <= 8; d++) {
     const date=shiftCalendarDate(today,-d);
-    if (!days.length || days.includes(calendarWeekday(date))) return zurichScheduledInstant(date,hour);
+    if (!days.length || days.includes(calendarWeekday(date))) return scheduledInstant(date,hour);
   }
   return null;
 }
@@ -377,8 +376,8 @@ export function getPeriodBounds(
   digestType: string,
   userRecaps: Record<string, PeriodSettings>,
 ): { periodStart: Date; periodEnd: Date; lookbackHours: number } {
-  const periodEnd=zurichScheduledInstant(dt,schedHour);
-  const zurichDayIndex=calendarWeekday(dt);
+  const periodEnd=scheduledInstant(dt,schedHour);
+  const dayIndex=calendarWeekday(dt);
   const from=(periodStart:Date)=>({periodStart,periodEnd,lookbackHours:Math.round((periodEnd.getTime()-periodStart.getTime())/3600000)});
   const periodMode: string = userRecaps[digestType]?.periodMode || "default";
 
@@ -402,12 +401,12 @@ export function getPeriodBounds(
     // Default: paired with evening — but only if evening actually fired yesterday
     const eveningCfg = userRecaps["evening"];
     const eveningHour = eveningCfg?.schedule?.hour ?? DEFAULT_SCHEDULES.evening.hour;
-    const yesterdayIndex = (zurichDayIndex + 6) % 7;
+    const yesterdayIndex = (dayIndex + 6) % 7;
     if (firedOnDay(eveningCfg, DEFAULT_SCHEDULES.evening, yesterdayIndex)) {
-      return from(zurichScheduledInstant(shiftCalendarDate(dt,-1),eveningHour));
+      return from(scheduledInstant(shiftCalendarDate(dt,-1),eveningHour));
     }
     // Evening disabled/skipped: cover the previous local day (23/24/25 hours).
-    return from(zurichScheduledInstant(shiftCalendarDate(dt,-1),schedHour));
+    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour));
   }
 
   if (digestType === "evening") {
@@ -422,11 +421,11 @@ export function getPeriodBounds(
     // Default: paired with morning — but only if morning actually fired today
     const morningCfg = userRecaps["morning"];
     const morningHour = morningCfg?.schedule?.hour ?? DEFAULT_SCHEDULES.morning.hour;
-    if (firedOnDay(morningCfg, DEFAULT_SCHEDULES.morning, zurichDayIndex)) {
-      return from(zurichScheduledInstant(dt,morningHour));
+    if (firedOnDay(morningCfg, DEFAULT_SCHEDULES.morning, dayIndex)) {
+      return from(scheduledInstant(dt,morningHour));
     }
     // Morning disabled/skipped: cover the previous local day (23/24/25 hours).
-    return from(zurichScheduledInstant(shiftCalendarDate(dt,-1),schedHour));
+    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour));
   }
 
   // Recurring recaps: look back to previous scheduled fire time
@@ -498,7 +497,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
     const userIds = [targetUserId];
 
     const now = isRecapJob()&&typeof body.workerGenerationAt==='string'?new Date(body.workerGenerationAt):new Date();
-    const { zurichHour, zurichDate, zurichDayIndex } = getZurichTime(now);
+    const { zurichHour: hour, zurichDate: localDate, zurichDayIndex: dayIndex } = getZurichTime(now);
 
     const explicitDigestType: string | null = customPrompt ? "custom" : body.digestType || null;
     // User/MCP catch-up requests may complete only a due, enabled slot. They
@@ -556,7 +555,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 digestTypesToRun.push(recapId);
                 scheduledFires.set(recapId, latestFire);
               }
-            } else if (scheduleFiresNow(sched, zurichHour, zurichDayIndex)) {
+            } else if (scheduleFiresNow(sched, hour, dayIndex)) {
               digestTypesToRun.push(recapId);
             }
           }
@@ -593,7 +592,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               const sched = recapCfg?.schedule ?? DEFAULT_SCHEDULES[digestType];
               if (sched) {
                 const scheduled = scheduledFires.get(digestType);
-                const bounds = getPeriodBounds(scheduled?.date || zurichDate, sched.hour, digestType, userPrefs.recaps || {});
+                const bounds = getPeriodBounds(scheduled?.date || localDate, sched.hour, digestType, userPrefs.recaps || {});
                 periodStart = bounds.periodStart;
                 periodEnd = bounds.periodEnd;
                 periodLookbackHours = bounds.lookbackHours;
@@ -1192,7 +1191,7 @@ export async function sendDigestEmail(
       return `<li style="margin-bottom:4px;font-size:11px;color:#666"><strong>[${r.ref}]</strong> <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0066cc;text-decoration:none">${escapeHtml(r.title)}</a>${badge} <span style="color:#999">— ${escapeHtml(r.source)}</span></li>`;
     }).join("\n");
 
-    const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Europe/Zurich" }).format(now);
+    const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: scheduleTimeZone }).format(now);
     const emailLanguage = normalizeRecapOutputLanguage(userPrefs.recap_output_language);
     const podcastChip = digestId
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
@@ -1222,7 +1221,7 @@ export async function sendDigestEmail(
       body: JSON.stringify({
         from: "digests@example.com",
         to: [recapEmailAddr],
-        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/Zurich" }).format(now)}`,
+        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: scheduleTimeZone }).format(now)}`,
         html: htmlBody,
         text: [recapLabel, formattedDate, content,
           weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
@@ -1322,7 +1321,7 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
             })
             .join("\n");
 
-          const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Europe/Zurich" }).format(now);
+          const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: scheduleTimeZone }).format(now);
           const reader = readerOrigin();
           const ytPodcastChip = ytDigestId
             ? `<a href="${reader}/?digest=${ytDigestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`

@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,7 @@ export default function XSourceControls({ feed, onFeedsChanged }: { feed: Feed; 
           </select>
         </label>)}
       </div>}
-      <p className="text-[11px] text-muted-foreground">Europe/Zurich. Missed checks catch up. Sync now bypasses this schedule and may incur X charges.</p>
+      <p className="text-[11px] text-muted-foreground">{scheduleTimeZone}. Missed checks catch up. Sync now bypasses this schedule and may incur X charges.</p>
       {news && <label className="block space-y-1"><span>News coverage</span>
         <select className={input} aria-label={`X News coverage for ${feed.title}`} value={freshness} disabled={saving} onChange={event => setFreshness(event.target.value)}>
           <option value="complete">Full seven-day window</option>

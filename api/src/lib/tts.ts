@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "./cloudResources.js";
 import { storageBuckets } from "./storageBuckets.js";
 import { adapterRecaps } from "../adapters/registry.js";
 /**
@@ -81,7 +82,7 @@ function spokenIntro(digestType: string, createdAt: Date): string {
     weekday: "long",
     month: "long",
     day: "numeric",
-    timeZone: "Europe/Zurich",
+    timeZone: scheduleTimeZone,
   });
   return `Here is your ${label} for ${dateStr}.`;
 }

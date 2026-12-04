@@ -105,7 +105,7 @@ export async function syncAllFeeds(): Promise<SyncAllResults> {
             if (!shouldRunSince(cfg, now, feed.sync_last_success_at)) { results.skipped++; return; }
           } else if (adapter.id === "rss") {
             // Optional schedule gating for RSS feeds (e.g. NetCarShow pinned
-            // to daily 06:00 Zurich). Only applies when cfg.frequency is set —
+            // to daily 06:00 in the install zone). Only applies when cfg.frequency is set —
             // plain RSS feeds keep running every tick, throttled by
             // min_hours_between_syncs inside the adapter. NOTE: pair a daily
             // hour pin with min_hours_between_syncs ≤ ~20h, otherwise cron

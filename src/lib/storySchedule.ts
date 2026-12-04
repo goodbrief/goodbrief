@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 export interface StorySchedule {
   frequency: string;
   hour?: number;
@@ -21,7 +22,7 @@ export function formatStorySchedule(raw: unknown): string {
   if (!raw) return 'Manual checks';
   try {
     const s: StorySchedule = typeof raw === 'string' ? JSON.parse(raw) : raw as StorySchedule;
-    const zone = s.timezone || 'Europe/Zurich';
+    const zone = s.timezone || scheduleTimeZone;
     new Intl.DateTimeFormat('en', { timeZone: zone });
     const hour = s.hour ?? 5;
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error();

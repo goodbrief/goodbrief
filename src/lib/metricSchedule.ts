@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 import type { MetricConfig } from "@/types/stories";
 
 export interface MetricEnrichSchedule {
@@ -29,10 +30,10 @@ export function metricEnrichSchedule(frequency: MetricConfig["frequency"]): Metr
 
 export function metricEnrichScheduleLabel(frequency: MetricConfig["frequency"]): string {
   switch (frequency) {
-    case "weekly": return "weekly on Monday at 05:00 (Europe/Zurich)";
-    case "monthly": return "monthly on the 5th at 05:00 (Europe/Zurich)";
-    case "quarterly": return "quarterly on the 5th at 05:00 (Europe/Zurich)";
-    case "annually": return "annually on January 5 at 05:00 (Europe/Zurich)";
-    case "as_available": return "weekly on Monday at 05:00 (Europe/Zurich) (new values as available)";
+    case "weekly": return `weekly on Monday at 05:00 (${scheduleTimeZone})`;
+    case "monthly": return `monthly on the 5th at 05:00 (${scheduleTimeZone})`;
+    case "quarterly": return `quarterly on the 5th at 05:00 (${scheduleTimeZone})`;
+    case "annually": return `annually on January 5 at 05:00 (${scheduleTimeZone})`;
+    case "as_available": return `weekly on Monday at 05:00 (${scheduleTimeZone}) (new values as available)`;
   }
 }

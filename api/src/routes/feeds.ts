@@ -477,7 +477,7 @@ feedsRoutes.get("/polymarket-preview", requireAuth, async (c) => {
 // ─── Polymarket: add a new event feed ───────────────────────────────────────
 // User pastes a polymarket.com event URL; we fetch the event from Gamma, store
 // it as a `feed_type='polymarket'` feed with an extraction_config that drives
-// the per-feed sync schedule (default daily 08:00 Zurich), then run an
+// the per-feed sync schedule (default daily 08:00 in the install zone), then run an
 // immediate fetch so the first snapshot + article land right away.
 
 feedsRoutes.post("/add-polymarket", requireAuth, async (c) => {
@@ -497,7 +497,7 @@ feedsRoutes.post("/add-polymarket", requireAuth, async (c) => {
     const event = await fetchEventBySlug(parsed.slug);
     if (!event) return c.json({ error: "Event not found in Polymarket Gamma API" }, 404);
 
-    // Default schedule = daily 08:00 Zurich. User can edit later via the existing
+    // Default schedule = daily 08:00 in the install zone. User can edit later via the existing
     // crawler edit dialog (we reuse the same extraction_config shape).
     const cfg = {
       event_id: event.id,

@@ -1,3 +1,4 @@
+import { scheduleTimeZone } from "./cloudResources.js";
 import { newsletters } from "../adapters/registry.js";
 import { createHash } from "node:crypto";
 import {USER_SETTINGS_KEYS,projectSettings} from './mcpControlSchema.js';
@@ -285,7 +286,7 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
   if(name==='get_user_settings') {
     scope(scopes,'settings:read');
     const row=await queryOne(`SELECT jsonb_build_object(${USER_SETTINGS_KEYS.map(k=>`'${k}',preferences->'${k}'`).join(',')}) AS settings FROM profiles WHERE user_id=$1`,[userId]);
-    return {settings:projectSettings(row?.settings||{}),defaults:{models:DEFAULT_MODEL_PREFERENCES,prompts:DEFAULT_FEATURE_PROMPTS,recap_prompts:DEFAULT_PROMPTS},schedule_timezone:'Europe/Zurich'};
+    return {settings:projectSettings(row?.settings||{}),defaults:{models:DEFAULT_MODEL_PREFERENCES,prompts:DEFAULT_FEATURE_PROMPTS,recap_prompts:DEFAULT_PROMPTS},schedule_timezone:scheduleTimeZone};
   }
   if(name==='list_user_notifications') {
     scope(scopes,'settings:read');

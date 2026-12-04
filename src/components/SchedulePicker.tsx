@@ -3,7 +3,7 @@
  *
  * Supported modes (controlled by `supportedFrequencies` prop):
  *  - "hourly"        Every hour
- *  - "daily"         Daily at HH:00 (Zurich)
+ *  - "daily"         Daily at HH:00 in the install zone
  *  - "every_x_days"  Every N days from a reference date at HH:00
  *  - "weekly"        Weekly on a chosen day at HH:00
  *  - "monthly"       Monthly: day-of-month OR relative-weekday, every N months
@@ -11,6 +11,7 @@
  * The value type `ScheduleConfig` is the serialisable shape stored in DB.
  */
 
+import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
 import { useState } from "react";
 import { CalendarIcon } from "lucide-react";
 import { format } from "date-fns";
@@ -23,7 +24,7 @@ export type MonthlyType = "day_of_month" | "relative_weekday";
 
 export interface ScheduleConfig {
   frequency: FrequencyType;
-  hour: number;               // 0-23 Zurich time (ignored for hourly)
+  hour: number;               // 0-23 in the install zone (ignored for hourly)
   day_of_week?: number;       // 0=Sun…6=Sat (weekly)
   every_x_days?: number;      // every_x_days
   reference_date?: string;    // ISO date string, every_x_days
@@ -330,7 +331,7 @@ export default function SchedulePicker({ value, onChange, supportedFrequencies, 
       {/* ── Hour picker (all except hourly) ── */}
       {value.frequency !== "hourly" && (
         <div>
-          <label className={labelClass}>Time (Zurich)</label>
+          <label className={labelClass}>Time ({scheduleTimeZoneLabel})</label>
           <select
             value={value.hour ?? 8}
             onChange={(e) => set({ hour: Number(e.target.value) })}
