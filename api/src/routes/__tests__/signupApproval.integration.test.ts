@@ -73,7 +73,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("signup mail and manual appr
       expect(url).toBe("https://api.resend.com/emails");
       expect(init.method).toBe("POST");
       expect(init.headers).toEqual({ Authorization: "Bearer fixture", "Content-Type": "application/json" });
-      return createHash("sha256").update(String(init.body)).digest("hex");
+      const body = String(init.body);
+      const sender = /<([^<>\s]+@[^<>\s]+)>/.exec(JSON.parse(body).from)?.[1];
+      expect(sender).toBeTruthy();
+      // Deployments may substitute the sender address; hash with the public placeholder.
+      return createHash("sha256").update(body.split(sender!).join("accounts@example.com")).digest("hex");
     })).toEqual([
       "305371e9f31fef63110340a6f0a3c19c14d5c53b8866d65e47fa491a6939d238",
       "076bb736984b826faac7373e635571482baa393bec930ad439b66e0dfb4db04d",
