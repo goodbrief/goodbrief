@@ -36,9 +36,20 @@ calling the project up to date.
 
 ## Pull requests and CI
 
-- Open a PR from a branch of this repo for every change; squash-merge after the
-  required checks pass. The PR text says what changed, why, how it was verified
-  (commands and counts) and what is not done. Keep it free of private data.
+- Open a PR from a branch of this repo for every change and wait for required
+  checks. The PR text says what changed, why, how it was verified (commands and
+  counts) and what is not done. Keep it free of private data.
+- Before a public merge, verify the exact PR head and the merge actor. Do not
+  use a server-generated squash commit from a personal profile: the resulting
+  author or committer can differ from the neutral identities checked on the
+  branch. Only use a maintainer-approved merge method with both final identities
+  controlled. If no such path is available, leave the green PR for the
+  maintainer; do not experiment on public main.
+- After an approved merge, fetch the actual public main and run
+  `python3 -B scripts/scan/scan.py range "$before..$after" --ref refs/heads/main`
+  on the pre-merge and resulting SHAs. Do not display raw identity metadata,
+  and do not treat a green PR head as evidence about the resulting commit. If
+  the scan fails, stop and notify the maintainer privately.
 - If the change touches a layer-sensitive file (see AGENTS.md), say so in the title.
 - If the change alters the adapter interface, the schema baseline or sender
   placeholders, the maintainer can run the private overlay check against your
