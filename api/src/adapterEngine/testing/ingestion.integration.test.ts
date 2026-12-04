@@ -16,7 +16,7 @@ import { reprocessRun } from "../reprocess.js";
 import { claim } from "../leases.js";
 import { digestParts } from "../budget.js";
 import { processNextRun, routeMail } from "../worker.js";
-import { issueDefinition } from "./newsletterFixtures.js";
+import { issueDefinition } from "./__tests__/newsletterFixtures.js";
 import { runRecorded } from "./replay.js";
 import type { Definition } from "../types.js";
 

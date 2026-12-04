@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
-import golden from "./fixtures/e2e.expected.json" with { type: "json" };
+import golden from "./e2e.expected.json" with { type: "json" };
 
 interface Result { fixture: string; items: number; identityKeys: number; articles: number; outcome: string }
 type Scenario = keyof typeof golden;

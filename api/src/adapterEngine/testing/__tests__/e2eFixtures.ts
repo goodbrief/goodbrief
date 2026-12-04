@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
-import { validateDefinition } from "../validate.js";
-import layouts from "../examples/saved-search-alerts/layouts.definition.json" with { type: "json" };
-import expected from "../examples/saved-search-alerts/expected.json" with { type: "json" };
-import classified from "./fixtures/classifieds/expected.json" with { type: "json" };
-import snapshot from "./fixtures/snapshot/expected.json" with { type: "json" };
+import { validateDefinition } from "../../validate.js";
+import layouts from "../../examples/saved-search-alerts/layouts.definition.json" with { type: "json" };
+import expected from "../../examples/saved-search-alerts/expected.json" with { type: "json" };
+import classified from "../fixtures/classifieds/expected.json" with { type: "json" };
+import snapshot from "../fixtures/snapshot/expected.json" with { type: "json" };
 import { card, issueDefinition, typedDefinition } from "./newsletterFixtures.js";
-import type { Definition } from "../types.js";
+import type { Definition } from "../../types.js";
 
 export interface MailFixture {
   name: string; subject: string; from: string; html?: string; text?: string; date: string;
@@ -20,7 +20,7 @@ function bindOrigins(text: string) {
 }
 export const savedAlerts = Object.entries(expected).map(([name, { subject, items }], i) => ({
   name, subject, from: "fixture@" + layouts.match.senderDomain, date: new Date(Date.UTC(2040, 2, i + 1)).toISOString(),
-  html: bindOrigins(fixture("../examples/saved-search-alerts/fixtures/" + name + ".html")),
+  html: bindOrigins(fixture("../../examples/saved-search-alerts/fixtures/" + name + ".html")),
   items: items.map(({ title, hero, detailLink, link, priceLabel, specLine }) =>
     ({ title, hero: bindOrigins(hero), detailLink: bindOrigins(detailLink), link: bindOrigins(link), priceLabel, specLine })),
 }));
@@ -37,7 +37,7 @@ export const savedDefinition = validateDefinition({
 
 export const classifieds = (["issue", "empty"] as const).map((name, i) => ({
   name, subject: "Workshop bulletin", date: new Date(Date.UTC(2040, 1, i + 1)).toISOString(), from: "workshop@example.com",
-  html: fixture("./fixtures/classifieds/" + name + ".html"), text: fixture("./fixtures/classifieds/" + name + ".txt"),
+  html: fixture("../fixtures/classifieds/" + name + ".html"), text: fixture("../fixtures/classifieds/" + name + ".txt"),
   expected: classified[name],
 }));
 export const typedAlert: MailFixture = {
@@ -53,7 +53,7 @@ export const crawlDefinition: Definition = {
   extract: { html: { items: "dl", columns: [{ field: "openPlaces", selector: "dd" }] } },
   identity: { fields: ["openPlaces"] },
 };
-export const crawlFixture = { ...snapshot, html: fixture("./fixtures/snapshot/changed.html") };
+export const crawlFixture = { ...snapshot, html: fixture("../fixtures/snapshot/changed.html") };
 
 // Recorded projections for the original field-identity issue and the C4
 // source-identity case, including its unresolved third card.

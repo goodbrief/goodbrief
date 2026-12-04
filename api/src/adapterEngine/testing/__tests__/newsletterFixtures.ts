@@ -1,4 +1,4 @@
-import type { Definition, Field } from "../types.js";
+import type { Definition, Field } from "../../types.js";
 
 export const typedFields: Field[] = [
   { name: "key", type: "text", required: true, filterable: true }, { name: "title", type: "text", required: true, filterable: true },

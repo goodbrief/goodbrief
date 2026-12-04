@@ -5,43 +5,43 @@ import { Context } from "hono";
 import pg, { type Pool } from "pg";
 import { Webhook } from "svix";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useBaselineDatabase } from "../../test/baselineDatabase.js";
-import { adapterEngineMode } from "../../lib/cloudResources.js";
-import { chronologicalSearchSql } from "../../lib/articleSearch.js";
-import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, saveVersion } from "../store.js";
-import { computeListingView } from "../listing/compute.js";
-import { processNextRun } from "../worker.js";
-import type { Definition } from "../types.js";
-import { runRecorded } from "./replay.js";
+import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
+import { adapterEngineMode } from "../../../lib/cloudResources.js";
+import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
+import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, saveVersion } from "../../store.js";
+import { computeListingView } from "../../listing/compute.js";
+import { processNextRun } from "../../worker.js";
+import type { Definition } from "../../types.js";
+import { runRecorded } from "../replay.js";
 import { record, verifyScenario, writeReport } from "./e2eReport.js";
 import { reader } from "./e2eReader.js";
 import { classifieds, crawlDefinition, crawlFixture, mailCorpora, savedAlerts, savedDefinition,
   typedAlert, type MailFixture } from "./e2eFixtures.js";
-import classifiedsDefinition from "../examples/classifieds.definition.json" with { type: "json" };
-import { validateDefinition } from "../validate.js";
+import classifiedsDefinition from "../../examples/classifieds.definition.json" with { type: "json" };
+import { validateDefinition } from "../../validate.js";
 import { issueDefinition, typedDefinition } from "./newsletterFixtures.js";
 
 let pool: Pool;
-vi.mock("../../lib/db.js", () => ({
+vi.mock("../../../lib/db.js", () => ({
   getPool: () => pool, query: (s, p) => pool.query(s, p),
   queryRows: async (s, p) => (await pool.query(s, p)).rows,
   queryOne: async (s, p) => (await pool.query(s, p)).rows[0] ?? null,
 }));
-vi.mock("../../adapters/registered.js", async () => ({
-  adapters: [(await import("../../adapters/examples/classifieds/index.js")).classifieds],
+vi.mock("../../../adapters/registered.js", async () => ({
+  adapters: [(await import("../../../adapters/examples/classifieds/index.js")).classifieds],
 }));
 const signingKey = randomBytes(32).toString("base64"), cronKey = randomUUID();
-vi.mock("../../lib/secrets.js", () => ({ getSecret: async name =>
+vi.mock("../../../lib/secrets.js", () => ({ getSecret: async name =>
   ({ RESEND_WEBHOOK_SECRET: signingKey, CRON_SECRET: cronKey })[name] }));
 const sessions = new Map<string, string>();
-vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async token => {
+vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async token => {
   const uid = sessions.get(token);
   if (!uid) throw new Error("Unknown fixture session");
   return { uid, email_verified: true, exp: Math.floor(Date.now() / 1000) + 3600 };
 } }) }));
 const { hop, scrape } = vi.hoisted(() => ({ hop: vi.fn(), scrape: vi.fn() }));
-vi.mock("../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: hop }));
-vi.mock("../../lib/firecrawl.js", async original => ({ ...await original<object>(),
+vi.mock("../../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: hop }));
+vi.mock("../../../lib/firecrawl.js", async original => ({ ...await original<object>(),
   resolveUserFirecrawlKey: async () => "fixture", scrapeFirecrawl: scrape }));
 
 type Mode = ReturnType<typeof adapterEngineMode>;
@@ -67,7 +67,7 @@ async function bind(s: Source, def: Definition, mode: "active" | "shadow", publi
   return bindFeed(s.owner, { feedId: s.feed, confirmed: true, versionId: version.id, mode, publishMode, includeInSearch }, session);
 }
 async function deliver(s: Source, mail: MailFixture) {
-  const { contentRoutes } = await import("../../routes/content.js");
+  const { contentRoutes } = await import("../../../routes/content.js");
   const body = JSON.stringify({ data: { to: [s.address], from: mail.from, subject: mail.subject,
     html: mail.html, text: mail.text, message_id: mail.name, created_at: mail.date } });
   const date = new Date(), id = randomUUID();
@@ -113,7 +113,7 @@ async function noAdapterSql(work: () => Promise<void>) {
 }
 
 async function replay(s: Source, run: { id: string; generation: number }) {
-  const { contentRoutes } = await import("../../routes/content.js");
+  const { contentRoutes } = await import("../../../routes/content.js");
   return contentRoutes.request(`/adapter-engine/runs/${run.id}/reprocess?generation=${run.generation}`,
     { method: "POST", headers: { Authorization: "Bearer " + s.token } });
 }
@@ -308,7 +308,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
   it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {
     gate("off");
     const legacy = await source("newsletter", "classifieds");
-    const { contentRoutes } = await import("../../routes/content.js");
+    const { contentRoutes } = await import("../../../routes/content.js");
     for (const mail of classifieds) {
       await noAdapterSql(async () => {
         expect(await deliver(legacy, mail)).toMatchObject({ queued: true });
@@ -364,7 +364,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(clock);
     async function sync(s: Source) {
-      const { feedsRoutes } = await import("../../routes/feeds.js");
+      const { feedsRoutes } = await import("../../../routes/feeds.js");
       const res = await feedsRoutes.request("/crawl", { method: "POST",
         headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" },
         body: JSON.stringify({ feed_id: s.feed }),

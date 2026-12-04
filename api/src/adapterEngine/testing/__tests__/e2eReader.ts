@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { expect } from "vitest";
-import { hashOpaque } from "../../lib/mcpAuth.js";
-import { adapterEngineMode } from "../../lib/cloudResources.js";
-import { recordParents, recordArticleGuard } from "../persistence.js";
-import type { AdapterRecordStore, RecordPageQuery, StoredAdapterRecord } from "../recordService.js";
+import { hashOpaque } from "../../../lib/mcpAuth.js";
+import { adapterEngineMode } from "../../../lib/cloudResources.js";
+import { recordParents, recordArticleGuard } from "../../persistence.js";
+import type { AdapterRecordStore, RecordPageQuery, StoredAdapterRecord } from "../../recordService.js";
 
 // A3-independent mount fixture. Read the actual published rows with the public
 // ancestry guard. The record service needs a creation timestamp for its cursor;
@@ -42,9 +42,9 @@ export async function reader(pool: Pool, owner: string, sessionToken: string) {
   await pool.query(`INSERT INTO mcp_oauth_tokens(user_id,client_id,access_token_hash,refresh_token_hash,scope,
     access_expires_at,refresh_expires_at) VALUES ($1,$2,$3,$4,'articles:read',now()+interval '1 hour',now()+interval '1 hour')`,
     [owner, client, hashOpaque(token), hashOpaque(randomUUID())]);
-  const { mountAdapterRecordRoutes } = await import("../routes.js");
-  const { mcpRoutes } = await import("../../routes/mcp.js");
-  const { requireAuth } = await import("../../middleware/auth.js");
+  const { mountAdapterRecordRoutes } = await import("../../routes.js");
+  const { mcpRoutes } = await import("../../../routes/mcp.js");
+  const { requireAuth } = await import("../../../middleware/auth.js");
   const app = new Hono();
   mountAdapterRecordRoutes(app, { store: readStore(pool), requireAuth, gate: adapterEngineMode() !== "off" });
   app.route("/", mcpRoutes);

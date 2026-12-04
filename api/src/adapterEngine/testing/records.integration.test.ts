@@ -20,7 +20,7 @@ import { bindFeed, createDefinition, pauseBinding, readListingPopulation, resolv
 import { processNextRun, routeMail } from "../worker.js";
 import { validateDefinition } from "../validate.js";
 import type { Definition, Value } from "../types.js";
-import { card, typedDefinition as definition, typedFields as fields } from "./newsletterFixtures.js";
+import { card, typedDefinition as definition, typedFields as fields } from "./__tests__/newsletterFixtures.js";
 
 let pool: Pool;
 const getPool = vi.fn(() => pool);
