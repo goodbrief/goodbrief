@@ -6,6 +6,8 @@ answer: "GoodBrief runs on Google Cloud, and a guided Google Cloud setup is bein
 
 GoodBrief targets Google Cloud only. Anyone who wants another cloud can fork it and port it themselves under the MIT license. Other clouds are not supported.
 
+See [how GoodBrief is built on Google Cloud](/self-host/architecture/) for the services behind these requirements and the paths requests and files take between them.
+
 | Responsibility | What the application expects |
 | --- | --- |
 | Reader and API | A browser frontend and reachable typed API with configured application and API origins. |
