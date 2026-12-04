@@ -1,0 +1,13 @@
+{
+  "url": "https://example.com/rates",
+  "asOf": "2030-04-12T12:00:00Z",
+  "complete": {
+    "records": [
+      { "date": "2030-04-12", "term": "Short", "basisPoints": 250 },
+      { "date": "2030-04-12", "term": "Long", "basisPoints": 375 }
+    ]
+  },
+  "partial": { "records": [], "reason": "missing-term" },
+  "wrong-locale": { "records": [], "reason": "locale-mismatch" },
+  "stale-date": { "records": [], "reason": "date-mismatch" }
+}

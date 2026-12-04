@@ -1,0 +1,16 @@
+Workshop bulletin
+
+Task lamp | https://example.com/listings/lamp
+USD 18.00
+Pickup: 1 Example Row
+
+Shelving unit | https://example.com/listings/shelf
+USD 42.50
+Pickup: 2 Example Row
+
+Task lamp with shade | https://example.com/listings/lamp
+USD 18.00
+Pickup: 1 Example Row
+
+Map drawer | https://example.com/listings/drawer
+Pickup: 3 Example Row

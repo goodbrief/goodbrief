@@ -1,0 +1,11 @@
+{
+  "issue": {
+    "asReceived": [],
+    "publisherRecords": [
+      { "key": "lamp", "title": "Task lamp with shade" },
+      { "key": "shelf", "title": "Shelving unit" },
+      { "key": "drawer", "title": "Map drawer" }
+    ]
+  },
+  "empty": { "asReceived": [], "publisherRecords": [] }
+}

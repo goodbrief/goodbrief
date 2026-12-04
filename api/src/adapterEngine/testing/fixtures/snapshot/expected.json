@@ -1,0 +1,11 @@
+{
+  "url": "https://example.com/availability",
+  "previous": { "openPlaces": 4 },
+  "unchanged": { "records": [], "articles": [] },
+  "changed": {
+    "records": [{ "openPlaces": 6 }],
+    "articles": [
+      { "content_source": "crawler", "content": "<p>Open places increased from 4 to 6.</p>" }
+    ]
+  }
+}
