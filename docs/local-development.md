@@ -23,6 +23,12 @@ Run `npm run typecheck`, `npm test` and `npm run build` in each application
 workspace. The API integration suites require `MCP_TEST_DATABASE_URL` for
 a disposable localhost database named `mcp_test` with database creation rights.
 
+Hosted authentication recovery snapshots require a dedicated software Cloud
+KMS symmetric key in `AUTH_RECOVERY_KMS_KEY`. Grant the API writer only
+encryption on this key, not decryption; keep recovery access separate. This
+key is not the provider-credential key. Unit tests use synthetic snapshots
+and a fake KMS transport; local development needs no cloud key.
+
 ## Privacy checks before pushing
 
 Run `scripts/hooks/install.sh` once per clone to set its local `core.hooksPath`.

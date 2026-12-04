@@ -26,8 +26,9 @@ vi.mock("../../middleware/auth.js", () => ({
 }));
 import { authRoutes } from "../auth.js";
 import { migrateProviderKeys } from "../../lib/providerKeyMigration.js";
-import { clearProviderKeyCache, decryptPreferenceKeys, decryptProviderKey, KEY_ENVELOPE_PREFIX } from "../../lib/providerKeyEncryption.js";
+import { clearProviderKeyCache, decryptProviderKey, KEY_ENVELOPE_PREFIX } from "../../lib/providerKeyEncryption.js";
 import { getUserAIPreferences, resolveLLMCredential } from "../../lib/llmCredentials.js";
+import { resolveUserXBearerToken } from "../../lib/xCredentials.js";
 import { SAVED_KEY } from "../../lib/keySettings.js";
 const patch = (body: unknown, user = "alice") => authRoutes.request("/preferences", { method: "PATCH", headers: { Authorization: user, "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const stored = async (user = "alice") => (await state.pool.query("SELECT preferences FROM profiles WHERE user_id=$1", [user])).rows[0].preferences;
@@ -44,12 +45,23 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
   afterAll(async () => { clearProviderKeyCache(); vi.unstubAllEnvs(); if (state.pool) { await state.pool.query("DROP SCHEMA encrypted_preferences_test CASCADE"); await state.pool.end(); } });
   it("migrates without changing settings or values and is idempotent", async () => {
     const original = await stored();
-    expect(await migrateProviderKeys(state.pool, true)).toEqual({ profiles: 2, encrypted: 0, legacy: 3 });
-    expect(JSON.stringify(await stored())).not.toContain("legacy-a");
-    clearProviderKeyCache();
-    expect(await decryptPreferenceKeys("alice", await stored())).toEqual(original);
-    expect(await migrateProviderKeys(state.pool, true)).toEqual({ profiles: 2, encrypted: 3, legacy: 0 });
-    expect(await migrateProviderKeys(state.pool, false)).toEqual({ profiles: 2, encrypted: 3, legacy: 0 });
+    const previous = process.env.REQUIRE_ENCRYPTED_PROVIDER_KEYS;
+    vi.stubEnv("REQUIRE_ENCRYPTED_PROVIDER_KEYS", "true");
+    try {
+      await expect(getUserAIPreferences("alice")).rejects.toThrow("Saved credential encryption is unavailable");
+      expect(await migrateProviderKeys(state.pool, false)).toEqual({ profiles: 2, encrypted: 0, legacy: 3 });
+      expect(await stored()).toEqual(original);
+      expect(await migrateProviderKeys(state.pool, true)).toEqual({ profiles: 2, encrypted: 0, legacy: 3 });
+      expect(JSON.stringify(await stored())).not.toContain("legacy-a");
+      clearProviderKeyCache();
+      const decoded = await getUserAIPreferences("alice");
+      expect(decoded).toEqual(original);
+      const credential = { userId: "alice", provider: "gemini" as const };
+      expect((await resolveLLMCredential(credential)).key).toBe("legacy-a");
+      expect((await resolveLLMCredential(credential, decoded)).key).toBe("legacy-a");
+      expect(await migrateProviderKeys(state.pool, true)).toEqual({ profiles: 2, encrypted: 3, legacy: 0 });
+      expect(await migrateProviderKeys(state.pool, false)).toEqual({ profiles: 2, encrypted: 3, legacy: 0 });
+    } finally { vi.stubEnv("REQUIRE_ENCRYPTED_PROVIDER_KEYS", previous); }
   });
   it("API replacements encrypt, masked reads stay masked and body owner cannot target another profile", async () => {
     const bob = await stored("bob");
@@ -112,5 +124,15 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     expect(await stored()).toEqual(fixture);
     await migrateProviderKeys(state.pool, true);
     expect((await stored()).api_keys.gemini.startsWith(KEY_ENVELOPE_PREFIX)).toBe(true);
+  });
+  it("uses the decoded owner-bound X key without attempting to decrypt it twice", async () => {
+    const previous = process.env.REQUIRE_ENCRYPTED_PROVIDER_KEYS;
+    vi.stubEnv("REQUIRE_ENCRYPTED_PROVIDER_KEYS", "true");
+    try {
+      expect((await patch({ api_keys: { x_bearer: "synthetic-x-token" } })).status).toBe(200);
+      const decoded = await getUserAIPreferences("alice");
+      expect(await resolveUserXBearerToken("alice")).toBe("synthetic-x-token");
+      expect(await resolveUserXBearerToken("alice", decoded)).toBe("synthetic-x-token");
+    } finally { vi.stubEnv("REQUIRE_ENCRYPTED_PROVIDER_KEYS", previous); }
   });
 });

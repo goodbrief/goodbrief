@@ -148,9 +148,9 @@ authRoutes.post("/x-oauth", requireAuth, async (c) => {
       });
 
       if (!tokenRes.ok) {
-        const err = await tokenRes.text();
-        console.error("Token exchange failed:", err);
-        return c.json({ error: `Token exchange failed: ${tokenRes.status} — ${err}` }, 502);
+        await tokenRes.body?.cancel().catch(() => undefined);
+        console.warn("X OAuth token exchange failed", { status: tokenRes.status });
+        return c.json({ error: `X OAuth token exchange failed (HTTP ${tokenRes.status}).` }, 502);
       }
 
       const tokenData = (await tokenRes.json());
@@ -178,7 +178,8 @@ authRoutes.post("/x-oauth", requireAuth, async (c) => {
         );
 
         if (!followingRes.ok) {
-          console.error("Following fetch failed:", await followingRes.text());
+          await followingRes.body?.cancel().catch(() => undefined);
+          console.warn("X following fetch failed", { status: followingRes.status });
           break;
         }
 
@@ -246,8 +247,8 @@ authRoutes.post("/x-oauth", requireAuth, async (c) => {
     }
 
     return c.json({ error: "Unknown action" }, 400);
-  } catch (err: unknown) {
-    console.error("x-oauth error:", err);
+  } catch {
+    console.warn("X OAuth request failed");
     return c.json({ error: "Internal server error" }, 500);
   }
 });

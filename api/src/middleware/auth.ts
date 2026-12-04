@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import type { DecodedIdToken } from "firebase-admin/auth";
+import { OAuth2Client } from "google-auth-library";
 import type { Context, Next } from "hono";
 import { getAuth } from "../lib/firebase.js";
 import { getSecret } from "../lib/secrets.js";
@@ -27,29 +28,27 @@ setInterval(() => {
 }, 60_000);
 
 /* ─── OIDC verification (Cloud Scheduler service-account tokens) ──────────── */
-// All Scheduler jobs sign tokens with audience = the Cloud Run service base URL
-// and from this specific service account. Previously the code only checked the
-// SA email — any Google-signed OIDC token for this SA (regardless of audience)
-// passed. Audit flagged. Now we assert aud + iss + email_verified too.
+// Google publishes rotating signing keys, cached by the SDK. Verify here:
+// never forward the presented bearer to a tokeninfo URL or log it.
 const EXPECTED_OIDC_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
+const schedulerTokenVerifier = new OAuth2Client();
 
 export async function verifySchedulerOIDC(token: string): Promise<boolean> {
   try {
     const audience = process.env.CLOUD_RUN_API_URL;
     const project = process.env.GCP_PROJECT;
-    if (!audience || !project) return false;
-    const res = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`,
-    );
-    if (!res.ok) return false;
-    const info = await res.json();
-    // Google's tokeninfo returns email_verified as a string "true"/"false"; SA tokens have it true.
-    const emailVerified = info.email_verified === true || info.email_verified === "true";
+    if (!audience || !project || token.length > 8192
+      || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return false;
+    const ticket = await schedulerTokenVerifier.verifyIdToken({ idToken: token, audience });
+    const info = ticket.getPayload();
+    if (!info) return false;
     return (
       info.email === `goodbrief-api@${project}.iam.gserviceaccount.com` &&
-      emailVerified &&
+      info.email_verified === true &&
       info.aud === audience &&
-      EXPECTED_OIDC_ISSUERS.has(info.iss)
+      EXPECTED_OIDC_ISSUERS.has(info.iss) &&
+      typeof info.sub === "string" && info.sub.length > 0 &&
+      Number.isSafeInteger(info.exp) && info.exp > Math.floor(Date.now() / 1000)
     );
   } catch {
     return false;

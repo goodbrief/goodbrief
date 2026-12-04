@@ -150,9 +150,8 @@ export function resolveGeminiQuotaFallbacks(opts: {
  * The single credential-policy boundary for every AI provider.
  *
  * Resolution returns the key and its source together, so accounting never has
- * to infer ownership by re-reading and comparing secrets. `preferences` may be
- * supplied by a caller that already loaded the profile (TTS); all other paths
- * load it here.
+ * to infer ownership by re-reading and comparing secrets. Callers may supply
+ * preferences already decoded by getUserAIPreferences; never pass stored rows.
  */
 export async function resolveLLMCredential(
   opts: {
@@ -162,7 +161,7 @@ export async function resolveLLMCredential(
     model?: string;
     feature?: string;
   },
-  preferences?: UserPreferences,
+  decodedPreferences?: UserPreferences,
 ): Promise<ResolvedLLMCredential> {
   const capability = opts.capability || "standard";
 
@@ -170,7 +169,7 @@ export async function resolveLLMCredential(
     throw new Error("Authenticated AI credential resolution requires a userId");
   }
 
-  const prefs = preferences ? await decryptPreferenceKeys(opts.userId, preferences) : await getUserAIPreferences(opts.userId);
+  const prefs = decodedPreferences ?? await getUserAIPreferences(opts.userId);
   const keys = prefs.api_keys || {};
 
   if (capability === "stt") {

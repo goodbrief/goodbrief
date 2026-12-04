@@ -30,6 +30,7 @@ function extractImageFromHtml(html: string): string | null {
 }
 
 contentRoutes.post("/newsletter", async (c) => {
+  let stage: "verify" | "resolve-source" | "load-content" | "persist" = "verify";
   try {
     const rawBody = await c.req.text();
     const svixHeaders = {
@@ -48,6 +49,7 @@ contentRoutes.post("/newsletter", async (c) => {
       return c.json({ error: "Unauthorized" }, 401);
     }
 
+    stage = "resolve-source";
     const payload = JSON.parse(rawBody);
     const emailData = payload.data || payload;
 
@@ -58,8 +60,6 @@ contentRoutes.post("/newsletter", async (c) => {
       subject,
       created_at: emailDate,
     } = emailData;
-
-    console.log(`Newsletter: From=${fromEmail}, To=${JSON.stringify(toAddresses)}, Subject=${subject}`);
 
     const toList: string[] = Array.isArray(toAddresses)
       ? toAddresses
@@ -93,16 +93,15 @@ contentRoutes.post("/newsletter", async (c) => {
     }
 
     if (!feed) {
-      console.error("No matching newsletter feed found for:", toList);
+      console.warn("Newsletter delivery did not match a source");
       return c.json({ error: "No matching feed" }, 404);
     }
 
     // ACK without downloading/storing new mail; the publisher subscription is unchanged.
     if (isSourceStopped(feed)) return c.json({ success: true, skipped: true, reason: "Source stopped" });
 
-    console.log(`Matched feed: ${feed.id} (${feed.title}) for user ${feed.user_id}, subtype: ${feed.feed_subtype}`);
-
     // Fetch email content from Resend API
+    stage = "load-content";
     let htmlBody = "";
     let textBody = "";
 
@@ -133,12 +132,11 @@ contentRoutes.post("/newsletter", async (c) => {
           }
           // Resend also provides message_id at top level sometimes
           if (!messageId && emailContent.message_id) messageId = emailContent.message_id;
-          console.log(`Fetched email: html=${htmlBody.length}, text=${textBody.length} chars, message_id=${messageId || "none"}`);
         } else {
-          console.error(`Resend API error: ${contentRes.status}`);
+          console.warn("Newsletter content fetch failed", { status: contentRes.status });
         }
-      } catch (fetchErr: unknown) {
-        console.error("Failed to fetch email from Resend:", (fetchErr as Error).message);
+      } catch {
+        console.warn("Newsletter content fetch or decoding failed");
       }
     } else {
       htmlBody = emailData.html || "";
@@ -153,6 +151,7 @@ contentRoutes.post("/newsletter", async (c) => {
       publishedAt = new Date().toISOString();
     }
 
+    stage = "persist";
     // Structured newsletter workers claim the queued row after webhook acknowledgement.
     if (newsletterFor(feed.feed_subtype)) {
       await query(
@@ -162,7 +161,6 @@ contentRoutes.post("/newsletter", async (c) => {
         [feed.id, feed.user_id, subject, htmlBody, textBody, publishedAt, messageId,
          emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
       );
-      console.log(`Structured newsletter queued (pending) for async processing: feed=${feed.id}`);
       return c.json({ success: true, queued: true });
     }
 
@@ -195,15 +193,15 @@ contentRoutes.post("/newsletter", async (c) => {
         [feed.id, insertedArticle?.id, feed.user_id, subject, htmlBody, textBody, publishedAt, 0,
          messageId, emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
       );
-    } catch (rawErr) {
-      console.error("Failed to store raw email:", rawErr);
+    } catch {
+      console.warn("Newsletter recovery copy could not be stored");
     }
 
-    console.log(`Newsletter article created: "${articleTitle}"`);
     return c.json({ success: true, title: articleTitle });
-  } catch (err: unknown) {
-    console.error("process-newsletter error:", err);
-    await logError("process-newsletter", err);
+  } catch {
+    // SQL, JSON and provider exceptions may contain mail content or credentials.
+    // Keep the failed stage in the existing operational alert pipeline.
+    await logError({ functionName: "process-newsletter", message: "Newsletter processing failed", details: { stage } });
     return c.json({ error: "An unexpected error occurred." }, 500);
   }
 });

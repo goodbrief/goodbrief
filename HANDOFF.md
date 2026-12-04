@@ -1,23 +1,19 @@
 # Handoff
 
-Branch content/unserve-marketing-landing is based on main e180225 and
-implements issue #21. The marketing landing HTML and script moved from
-the application public directory to site/index.html and
-site/open-source/landing.js. Both files match the previous public copies
-byte for byte. site/README.md records the operator upload mapping,
-including the shared favicon still stored under public/.
+The audit hardening batch preserves raw inbound email and changes only what
+enters operational logs. Webhook signature checks and source processing are
+unchanged. Scheduler ID tokens are verified with Google's library and public
+signing keys, without sending bearer tokens to a tokeninfo endpoint.
 
-The Auth footer now points at the marketing homepage instead of the
-removed application path. The application robots file disallows all
-crawling. No special redirect was added; unknown paths still use the
-existing SPA fallback. A repository search no longer finds an
-application reference to the old path.
+Authentication recovery snapshots now require a separate KMS key. The
+encryption path is fail-closed; old snapshots need the explicit legacy
+recovery path. Saved provider keys can require authenticated envelopes after
+a successful legacy-value check. The strict setting is optional for upgrades;
+see docs/provider-key-encryption.md.
 
-Lint passed with 0 errors and 44 warnings. Typecheck passed. Frontend
-tests: 377 passed, 5 skipped (77 files passed, 2 skipped). The
-production frontend build completed and its output directory contained
-neither open-source/index.html nor open-source/landing.js. A full
-worktree privacy scan and a whitespace check passed.
+Regression tests cover these paths with synthetic inputs. Review exact-head
+CI and both commit identities before merging. Keep protected main rules
+active. No schema or dependency changes are included.
 
-Open: merge only after review and green CI. This change is not a
-release. Self-hosting with Docker Compose is still planned, not built.
+The marketing assets live under site/; the application has no copy of the
+landing page. Self-hosting with Docker Compose is still planned, not built.
