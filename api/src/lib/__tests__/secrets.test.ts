@@ -49,6 +49,17 @@ describe("native rotating service secret mounts", () => {
     state.readFile.mockResolvedValue("fixed-fixture");
     expect(await getSecret("RESEND_API_KEY")).toBe("fixed-fixture");
   });
+  it("treats only a missing or empty optional mail mount as unset", async () => {
+    const { getSecret } = await import("../secrets.js");
+    vi.stubEnv("RESEND_API_KEY", "stale-fixture");
+    state.readFile.mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" })).mockResolvedValueOnce("");
+    expect(await getSecret("RESEND_API_KEY", "optional")).toBe("");
+    expect(await getSecret("RESEND_API_KEY", "optional")).toBe("");
+    state.readFile.mockRejectedValueOnce(Object.assign(new Error(), { code: "EACCES" })).mockResolvedValueOnce("x".repeat(65537));
+    for (let i = 0; i < 2; i++) {
+      await expect(getSecret("RESEND_API_KEY", "optional")).rejects.toThrow("Required service secret is unavailable: RESEND_API_KEY");
+    }
+  });
   it("supports declared local env fixtures without network or filesystem access", async () => {
     vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("X_CLIENT_ID", "local-fixture");
     const { getSecret } = await import("../secrets.js");

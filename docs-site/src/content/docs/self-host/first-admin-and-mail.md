@@ -1,0 +1,30 @@
+---
+title: "How do I approve the first administrator and later signups?"
+description: "Grant the first GoodBrief administrator access and review verified signups with or without Resend."
+answer: "Sign up in the reader, verify your email with Firebase, then run the operator command for that account. Later signups need administrator approval within 24 hours. You can review them in the reader when signup mail is unavailable."
+---
+
+## Grant the first administrator
+
+1. Create the account in the reader, complete Firebase email verification and return to the reader so GoodBrief creates the pending profile.
+2. Use a trusted operator environment with the compiled API and access to the same installation's Firebase project and database. Set `GCP_PROJECT` and supply Firebase Admin application default credentials that can read and list users and update custom claims. Supply `DATABASE_URL` through the environment. The operator's database role needs to read and update profiles, lock and write admin roles, and insert audit entries.
+3. From the `api` directory, run one command for the intended account. Use its exact signup email or Firebase UID.
+
+```sh
+node dist/scripts/promoteFirstAdmin.js --email reader@example.com
+```
+
+To select by UID, replace `--email reader@example.com` with `--uid '<firebase-uid>'`. Sign out and back in to refresh the Firebase token, then open **Settings → Administration → Users**.
+
+The command checks existing database roles and Firebase admin claims. It approves the selected profile, clears its pending link and records the role and audit entry in one transaction. It then adds the Firebase `admin` claim while preserving other claims. If the claim update fails, the database role already grants access. Rerun for the same account after restoring Firebase access. A completed run can be repeated.
+
+If another admin exists, the command stops. Use `--force` only for an intentional additional grant. The verified-email, enabled-account and profile checks still apply.
+
+## Review a signup
+
+Firebase handles email verification independently of Resend. A verified signup stays pending until approved. Its approval window ends 24 hours after signup. Daily cleanup rejects and deletes expired requests.
+
+- With signup mail configured, GoodBrief sends a review link to `SIGNUP_APPROVAL_EMAIL`. Open the link and confirm the decision. GoodBrief sends an approval confirmation to the verified user.
+- Without the `RESEND_API_KEY` secret or a signup approval recipient, open **Settings → Administration → Users**. Enter the exact pending signup email and choose **Approve signup**. The reader checks for approval while the user waits. With the Resend key absent, GoodBrief skips signup notifications and logs a notice.
+
+In production the API reads the optional Resend key from its Secret Manager mount. A failed read of a configured mount requires operator attention. See the [Google Cloud architecture](/self-host/architecture/) and the [self-host setup tracker](https://github.com/goodbrief/goodbrief/issues/39).

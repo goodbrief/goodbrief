@@ -11,7 +11,8 @@ import { MARKET_SYMBOL, marketOffHoursError, type MarketOffHoursSettings } from 
 import { logError } from "../lib/errorLogger.js";
 import { llmCapStatus } from "../lib/llmUsage.js";
 import { deleteUserAccount, deletionAuditId } from "../lib/userDeletion.js";
-import { rejectExpiredSignups } from "../lib/rejectedSignup.js";
+import { signupRequestMail } from "../lib/signupMail.js";
+import { APPROVAL_WINDOW_SQL, rejectExpiredSignups } from "../lib/rejectedSignup.js";
 import { adminHealthSnapshot } from '../lib/adminHealthReport.js';
 import { adminIncidentState } from '../lib/adminIncidentState.js';
 import {NOTIFICATION_BACKLOG_SQL} from '../lib/notificationHealth.js';
@@ -22,6 +23,37 @@ adminRoutes.get('/housekeeping-report',requireAuth,requireAdmin,async c=>{c.head
 adminRoutes.get('/incidents',requireAuth,requireAdmin,async c=>{
   c.header('Cache-Control','no-store');
   return c.json({incidents:await adminIncidentState(),notification_backlog:await boundedOne(NOTIFICATION_BACKLOG_SQL),window_hours:72});
+});
+
+// The dashboard can approve an exact verified email when signup mail is unavailable.
+adminRoutes.post("/approve-signup", requireAuth, requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.email !== "string" || !body.email.trim() || body.email.length > 254) {
+    return c.json({ error: "Enter the signup email address." }, 400);
+  }
+  try {
+    if (await signupRequestMail()) return c.json({ error: "Use the approval email for this installation." }, 409);
+    const user = await getAuth().getUserByEmail(body.email.trim());
+    if (user.emailVerified !== true || !user.email || user.disabled) {
+      return c.json({ error: "Approval requires an enabled account with a verified email." }, 409);
+    }
+    const { rows } = await query(
+      `UPDATE profiles SET approved = true, approval_token = NULL
+       WHERE user_id = $1 AND approved = false AND approval_token IS NOT NULL AND ${APPROVAL_WINDOW_SQL}
+       RETURNING user_id, display_name`, [user.uid],
+    );
+    if (!rows.length) return c.json({ error: "This signup is no longer pending or has expired." }, 409);
+    await logError({ source: "auth", functionName: "audit-approve-signup", level: "info",
+      message: "Administrator approved a signup", details: { audit_id: deletionAuditId(user.uid), actor: deletionAuditId(c.get("userId")) } });
+    const { sendApprovalConfirmation } = await import("./auth.js");
+    await sendApprovalConfirmation(rows[0].user_id, rows[0].display_name);
+    return c.json({ approved: true });
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === "auth/invalid-email") return c.json({ error: "Enter a valid signup email address." }, 400);
+    if (code === "auth/user-not-found") return c.json({ error: "Signup account not found." }, 404);
+    return c.json({ error: "Could not check the signup or mail configuration." }, 503);
+  }
 });
 
 // Destructive maintenance: Scheduler OIDC only, never a shared cron bearer.
@@ -256,7 +288,11 @@ adminRoutes.get("/error-logs", requireAuth, requireAdmin, async (c) => {
         return bTime - aTime;
       });
 
-      return c.json({ users });
+      // An unreadable mount is an operational error, never permission to switch modes.
+      let manualApproval = false;
+      try { manualApproval = !await signupRequestMail(); }
+      catch { console.error("Could not check RESEND_API_KEY for manual signup approval."); }
+      return c.json(manualApproval ? { users, manual_approval: true } : { users });
     }
 
     return c.json({ error: "Unknown action" }, 400);

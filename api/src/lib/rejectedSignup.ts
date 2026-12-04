@@ -1,11 +1,12 @@
 import {getPool,query,queryOne,queryRows} from "./db.js";
 import {deleteUserAccount,deletionAuditId} from "./userDeletion.js";
 import {getAuth} from "./firebase.js";
-import {getSecret} from "./secrets.js";
+import {noticeMissingSignupMail, signupMailKey} from "./signupMail.js";
 import {escapeHtml} from "./html.js";
 import {logError} from "./errorLogger.js";
 
-export const APPROVAL_WINDOW_SQL = "created_at > NOW() - INTERVAL '24 hours' AND signup_rejected_at IS NULL";
+export const APPROVAL_INTERVAL_SQL = "INTERVAL '24 hours'";
+export const APPROVAL_WINDOW_SQL = `created_at > NOW() - ${APPROVAL_INTERVAL_SQL} AND signup_rejected_at IS NULL`;
 export const REJECTION_CLAIM_SQL = `UPDATE profiles
   SET approval_token=NULL, approval_email_sent=true,
       signup_rejected_at=COALESCE(signup_rejected_at,NOW()), updated_at=NOW()
@@ -48,24 +49,30 @@ export async function rejectSignup(userId:string,token:string|null=null) {
       await getAuth().updateUser(userId,{disabled:true});
       await getAuth().revokeRefreshTokens(userId);
     }
+    let mailUnavailable = false;
     let emailSent=!!profile.rejection_email_sent_at;
     // Do not email an unverified address supplied by a stranger.
     if(!emailSent && firebaseUser?.emailVerified && firebaseUser.email) {
-      const key=await getSecret("RESEND_API_KEY");
-      const response=await fetch("https://api.resend.com/emails",{
-        method:"POST",signal:AbortSignal.timeout(15000),
-        headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json","Idempotency-Key":`signup-rejection-${auditId}`},
-        body:JSON.stringify({from:"GoodBrief <accounts@example.com>",to:[firebaseUser.email],subject:"Your GoodBrief signup",
-          html:`<p>Hi ${escapeHtml(profile.display_name||"there")},</p><p>Thank you for your interest in GoodBrief. GoodBrief is currently a private tool for personal use and is not accepting external accounts, so we're unable to approve your signup.</p><p>No access was granted.</p><p>Best,<br>GoodBrief</p>`}),
-      });
-      if(!response.ok) throw new Error(`Rejection email returned ${response.status}`);
-      await query("UPDATE profiles SET rejection_email_sent_at=NOW() WHERE user_id=$1 AND approved=false",[userId]);
-      emailSent=true;
+      const key=await signupMailKey();
+      if (!key) {
+        mailUnavailable = true;
+        noticeMissingSignupMail();
+      } else {
+        const response=await fetch("https://api.resend.com/emails",{
+          method:"POST",signal:AbortSignal.timeout(15000),
+          headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json","Idempotency-Key":`signup-rejection-${auditId}`},
+          body:JSON.stringify({from:"GoodBrief <accounts@example.com>",to:[firebaseUser.email],subject:"Your GoodBrief signup",
+            html:`<p>Hi ${escapeHtml(profile.display_name||"there")},</p><p>Thank you for your interest in GoodBrief. GoodBrief is currently a private tool for personal use and is not accepting external accounts, so we're unable to approve your signup.</p><p>No access was granted.</p><p>Best,<br>GoodBrief</p>`}),
+        });
+        if(!response.ok) throw new Error(`Rejection email returned ${response.status}`);
+        await query("UPDATE profiles SET rejection_email_sent_at=NOW() WHERE user_id=$1 AND approved=false",[userId]);
+        emailSent=true;
+      }
     }
     await purgeRejectedSignup(userId);
     await logError({source:"api",functionName:"audit-deny-user-complete",level:"warn",
       message:`Signup rejected and erased (${auditId})`,details:{audit_id:auditId,automatic:token===null,rejection_email_sent:emailSent,account_deleted:true}});
-    return {displayName:profile.display_name,emailSent};
+    return {displayName:profile.display_name,emailSent,...(mailUnavailable && {mailUnavailable:true})};
   } catch(error:unknown) {
     await logError({source:"api",functionName:"audit-deny-user-purge-failed",level:"error",
       message:`Signup rejection needs retry (${auditId})`,details:{audit_id:auditId,automatic:token===null}});

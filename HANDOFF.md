@@ -7,14 +7,7 @@ defaults equal the previous values. The reader build reads VITE_API_URL as
 a strict origin and renders the CSP in _headers from it. All settings are
 listed in docs-site self-host/deployment-settings.md.
 
-Branch gcp/issue-33 (#33): API_INGRESS selects the API ingress. Unset or
-empty keeps edge-worker, today's EDGE_GATE behavior, secrets, client
-address and podcast redirect. load-balancer checks the exact API_BASE_URL
-authority, returns 404 for public routes on the native host, keeps
-Scheduler and Tasks delivery and takes the client address from the load
-balancer's X-Forwarded-For suffix. infra/firebase-hosting holds an example
-Firebase Hosting config rendered from the same headers template. Docs:
-self-host/reader-and-api-ingress.
+Branch gcp/issue-29 (29): Branch gcp/issue-29 adds api/src/scripts/promoteFirstAdmin.ts (one-time first-admin command: verified account by email or UID, refuses if an admin exists unless --force, idempotent, audited) and makes signup mail optional: with RESEND_API_KEY and SIGNUP_APPROVAL_EMAIL set, mail is byte-identical; without them signups stay pending and admins approve in Settings > Administration > Users. Placeholder counts unchanged (auth.ts 2, rejectedSignup.ts 1). Docs: self-host/first-admin-and-mail.
 
 Next (#39): the remaining phase-2 issues (first admin, ingress, database
 roles, backup job, time zone), then the install guide (#37) and the

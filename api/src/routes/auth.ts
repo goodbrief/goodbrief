@@ -1,4 +1,5 @@
 import { readerOrigin } from "../lib/publicOrigins.js";
+import { noticeMissingSignupMail, signupMailKey, signupRequestMail } from "../lib/signupMail.js";
 import { requiredEnv } from "../lib/deploymentEnv.js";
 import { Hono } from "hono";
 import crypto from "node:crypto";
@@ -786,7 +787,12 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
   // Email is verified but not approved — send admin approval email (once)
   if (!profile.approval_email_sent && profile.approval_token) {
     try {
-      const resendKey = await getSecret("RESEND_API_KEY");
+      const mail = await signupRequestMail();
+      if (!mail) {
+        noticeMissingSignupMail();
+        return c.json({ approved: false, approval_mail_disabled: true });
+      }
+      const resendKey = mail.key;
       const baseUrl = requiredEnv("API_BASE_URL");
       const approveUrl = `${baseUrl}/api/auth/approve/${profile.approval_token}`;
       const denyUrl = `${baseUrl}/api/auth/deny/${profile.approval_token}`;
@@ -797,7 +803,7 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
         headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           from: "GoodBrief <accounts@example.com>",
-          to: [requiredEnv("SIGNUP_APPROVAL_EMAIL")],
+          to: [mail.recipient],
           subject: `New signup needs approval: ${userEmail || profile.display_name}`,
           html: `<p><strong>${safeDisplayName}</strong> (${safeUserEmail}) signed up for GoodBrief and verified their email.</p>
 <p>Approval expires 24 hours after signup, at ${escapeHtml(new Date(new Date(profile.created_at).getTime()+24*60*60*1000).toISOString())}. Unapproved requests are automatically rejected and deleted during daily cleanup.</p>
@@ -897,14 +903,25 @@ authRoutes.post("/approve/:token", async (c) => {
     </body></html>`);
   }
 
-  // Send confirmation email to the user
+  await sendApprovalConfirmation(profile.user_id, profile.display_name);
+
+  return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
+    <h2 style="color:#22c55e">✓ Account Approved</h2>
+    <p><strong>${escapeHtml(profile.display_name || "User")}</strong> can now use GoodBrief.</p>
+  </body></html>`);
+});
+
+export async function sendApprovalConfirmation(userId: string, displayName: string | null) {
   try {
-    const { getAuth: fbAuth } = await import("../lib/firebase.js");
-    const fbUser = await fbAuth().getUser(profile.user_id).catch(() => null);
+    const fbUser = await getAuth().getUser(userId).catch(() => null);
     const userEmail = fbUser?.email;
 
     if (userEmail) {
-      const resendKey = await getSecret("RESEND_API_KEY");
+      const resendKey = await signupMailKey();
+      if (!resendKey) {
+        noticeMissingSignupMail();
+        return;
+      }
       await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
@@ -912,7 +929,7 @@ authRoutes.post("/approve/:token", async (c) => {
           from: "GoodBrief <accounts@example.com>",
           to: [userEmail],
           subject: "Your GoodBrief account is approved!",
-          html: `<p>Hi ${escapeHtml(profile.display_name || "there")},</p>
+          html: `<p>Hi ${escapeHtml(displayName || "there")},</p>
 <p>Your GoodBrief account has been approved. You can now sign in and start using the app.</p>
 <p><a href="${readerOrigin()}" style="display:inline-block;padding:12px 24px;background:#111;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Open GoodBrief</a></p>
 <p style="color:#888;font-size:12px;margin-top:16px">— GoodBrief</p>`,
@@ -922,12 +939,7 @@ authRoutes.post("/approve/:token", async (c) => {
   } catch (emailErr) {
     console.error("Failed to send approval confirmation:", emailErr);
   }
-
-  return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
-    <h2 style="color:#22c55e">✓ Account Approved</h2>
-    <p><strong>${escapeHtml(profile.display_name || "User")}</strong> can now use GoodBrief.</p>
-  </body></html>`);
-});
+}
 
 /* ─── Deny user (unauthenticated, token-based) ──────────────────────────── */
 
@@ -975,7 +987,7 @@ authRoutes.post("/deny/:token", async (c) => {
     const result=await rejectSignup(profile.user_id,token);
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
       <h2>${result ? "Account Denied" : "Already handled or in progress"}</h2>
-      ${result ? `<p>The signup, login and associated data have been deleted.</p><p>${result.emailSent ? "A rejection email was sent." : "No email was sent to an unverified or unavailable address."}</p>` : "<p>No additional action was taken.</p>"}
+      ${result ? `<p>The signup, login and associated data have been deleted.</p><p>${result.emailSent ? "A rejection email was sent." : result.mailUnavailable ? "Signup mail is not configured." : "No email was sent to an unverified or unavailable address."}</p>` : "<p>No additional action was taken.</p>"}
     </body></html>`);
   } catch {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">

@@ -16,8 +16,11 @@ const cache = new Map<string, { value: string; exp: number }>();
  * Native mount access needs no SDK, token request or broad secret enumeration.
  * Missing/empty/oversized values fail closed without logging provider data.
  */
-export async function getSecret(name: string): Promise<string> {
+export function getSecret(name: string): Promise<string>;
+export function getSecret(name: "RESEND_API_KEY", mode: "optional"): Promise<string>;
+export async function getSecret(name: string, mode?: "optional"): Promise<string> {
   if (!names.has(name)) throw new Error("Unsupported service secret");
+  const optionalMail = mode === "optional" && name === "RESEND_API_KEY";
   if (process.env.NODE_ENV !== "production") {
     return process.env[name] || "";
   }
@@ -31,8 +34,10 @@ export async function getSecret(name: string): Promise<string> {
   let value: string;
   try {
     value = await readFile(`${SECRET_ROOT}/${name}/value`, "utf8");
+    if (!value.length && optionalMail) return "";
     if (!value.length || Buffer.byteLength(value, "utf8") > 65536) throw new Error();
-  } catch {
+  } catch (error) {
+    if (optionalMail && (error as NodeJS.ErrnoException).code === "ENOENT") return "";
     // Do not fall back to potentially stale startup env values or old cache.
     throw new Error(`Required service secret is unavailable: ${name}`);
   }

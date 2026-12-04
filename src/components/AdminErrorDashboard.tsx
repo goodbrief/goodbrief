@@ -96,6 +96,9 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
   const [stats, setStats] = useState<Stats | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [manualApproval, setManualApproval] = useState(false);
+  const [approvalEmail, setApprovalEmail] = useState("");
+  const [approving, setApproving] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "logs" | "api" | "cron" | "auth" | "client" | "pwa" | "users" | "llm">("overview");
   const [filterLevel, setFilterLevel] = useState<string>("");
@@ -179,6 +182,7 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
       if (resp.ok) {
         const data = await resp.json();
         setUsers(data.users || []);
+        setManualApproval(data.manual_approval === true);
       } else {
         throw new Error(`HTTP ${resp.status}`);
       }
@@ -188,6 +192,21 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
       setUsersLoading(false);
     }
   }, [toast]);
+
+  const approveSignup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setApproving(true);
+    try {
+      await http.post<{ approved: true }>("/api/admin/approve-signup", { email: approvalEmail.trim() });
+      setApprovalEmail("");
+      toast({ title: "Signup approved" });
+      await fetchUsers();
+    } catch (err) {
+      toast({ title: "Could not approve signup", description: errorMessage(err), variant: "destructive" });
+    } finally {
+      setApproving(false);
+    }
+  };
 
   // Fetch stable unread error count from the typed admin endpoint — not
   // affected by tab/filter changes.
@@ -584,6 +603,19 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
               {/* ── Users tab ── */}
               {activeTab === "users" && (
                 <div className="space-y-4">
+                  {manualApproval && (
+                    <form onSubmit={approveSignup} className="flex flex-wrap items-end gap-2">
+                      <label className="flex flex-col gap-1 text-xs">
+                        Pending signup email
+                        <input type="email" required value={approvalEmail} onChange={e => setApprovalEmail(e.target.value)}
+                          className="rounded-lg bg-secondary px-3 py-2" />
+                      </label>
+                      <button type="submit" disabled={approving || !approvalEmail.trim()}
+                        className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50">
+                        {approving ? "Approving…" : "Approve signup"}
+                      </button>
+                    </form>
+                  )}
                   {/* Summary bar */}
                   <div className="grid grid-cols-3 gap-3">
                     {[

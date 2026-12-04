@@ -4,8 +4,9 @@ const state=vi.hoisted(()=>({sql:vi.fn(),release:vi.fn(),getUser:vi.fn(),deleteU
 vi.mock("../db.js",()=>({queryOne:vi.fn(),queryRows:vi.fn(),query:vi.fn(),getPool:()=>({connect:async()=>({query:state.sql,release:state.release})})}));
 vi.mock("../userDeletion.js",()=>({deleteUserAccount:vi.fn(),deletionAuditId:()=>"hash-only"}));
 vi.mock("../firebase.js",()=>({getAuth:()=>state}));
-vi.mock("../secrets.js",()=>({getSecret:async()=>"test-only"}));
+vi.mock("../secrets.js",()=>({getSecret:vi.fn(async()=>"test-only")}));
 vi.mock("../errorLogger.js",()=>({logError:vi.fn()}));
+import {getSecret} from "../secrets.js";
 import {queryOne,queryRows,query} from "../db.js";
 import {deleteUserAccount} from "../userDeletion.js";
 import {purgeRejectedSignup,rejectSignup,rejectExpiredSignups} from "../rejectedSignup.js";
@@ -68,6 +69,13 @@ describe("rejected signup purge",()=>{
     expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string).html).toContain("&lt;Test&gt;");
     expect(vi.mocked(query).mock.invocationCallOrder[0]).toBeLessThan(state.deleteUser.mock.invocationCallOrder[0]);
     expect(state.deleteUser.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deleteUserAccount).mock.invocationCallOrder[0]);
+  });
+  it("finishes a claimed rejection when signup mail is unconfigured",async()=>{
+    vi.mocked(queryOne).mockResolvedValue({user_id:"uid",approved:false,approval_token:null});
+    vi.mocked(getSecret).mockResolvedValueOnce("");
+    expect(await rejectSignup("uid")).toMatchObject({emailSent:false});
+    expect(fetch).not.toHaveBeenCalled();
+    expect(deleteUserAccount).toHaveBeenCalledExactlyOnceWith("uid");
   });
   it("keeps failed email delivery retryable without deleting the identity",async()=>{
     vi.mocked(queryOne).mockResolvedValue({user_id:"uid"});

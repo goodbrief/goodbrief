@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), approve: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => "test-token" }));
-vi.mock("@/lib/http", () => ({ http: { get: async () => ({ count: 0 }) } }));
+vi.mock("@/lib/http", () => ({ http: { get: async () => ({ count: 0 }), post: mocks.approve } }));
 vi.mock("./LlmUsagePanel", () => ({ default: () => null }));
 import AdminErrorDashboard from "./AdminErrorDashboard";
 const stats = (count = 3) => new Response(JSON.stringify({ errorStats: { api: { error: count } }, criticalCount: count, userCount: 3, feedCount: 215, articleCount: 100 }));
@@ -37,5 +37,27 @@ describe("admin dashboard period accuracy", () => {
     await act(async () => release(stats(99)));
     expect(screen.queryByText(/99 critical/)).toBeNull();
     expect(screen.getByText("1 historical priority log entry across all time")).toBeTruthy();
+  });
+});
+
+describe("signup approvals in Administration", () => {
+  it.each([true, false])("shows manual review only when the API enables it (%s)", async manual => {
+    vi.mocked(fetch).mockImplementation(async url => {
+      if (String(url).includes("action=list_users")) {
+        return Response.json(manual ? { users: [], manual_approval: true } : { users: [] });
+      }
+      return String(url).includes("action=stats") ? stats() : Response.json({ logs: [] });
+    });
+    render(<AdminErrorDashboard open onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Users" }));
+    await screen.findByText("No users found");
+    if (!manual) {
+      expect(screen.queryByRole("button", { name: "Approve signup" })).toBeNull();
+      return;
+    }
+    fireEvent.change(screen.getByLabelText("Pending signup email"), { target: { value: "reader@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve signup" }));
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledExactlyOnceWith("/api/admin/approve-signup", { email: "reader@example.com" }));
+    expect(mocks.toast).toHaveBeenCalledWith({ title: "Signup approved" });
   });
 });

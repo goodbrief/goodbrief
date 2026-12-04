@@ -3,9 +3,13 @@ import { Clock, LogOut, Rss } from "lucide-react";
 import { getIdToken } from "@/lib/firebase-auth";
 
 export default function PendingApproval({
+  mailDisabled,
+  onMailDisabled,
   onSignOut,
   onApproved,
 }: {
+  mailDisabled: boolean;
+  onMailDisabled: (disabled: boolean) => void;
   onSignOut: () => void;
   onApproved: () => void;
 }) {
@@ -25,6 +29,7 @@ export default function PendingApproval({
           const data = await res.json();
           if (data.approved) onApproved();
           else if(data.expired) setExpired(true);
+          else onMailDisabled(data.approval_mail_disabled === true);
         }
         else if(res.status===401) setExpired(true);
       } catch {
@@ -43,7 +48,7 @@ export default function PendingApproval({
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [onApproved,expired]);
+  }, [onApproved, onMailDisabled, expired]);
 
   return (
     <div className="min-h-[100dvh] flex items-center justify-center bg-background px-4">
@@ -58,7 +63,7 @@ export default function PendingApproval({
 
         <h2 className="text-lg font-semibold mb-2">{expired ? "Approval Request Expired" : "Account Pending Approval"}</h2>
         <p className="text-sm text-muted-foreground mb-6">
-          {expired ? "This request is no longer available for approval. No access was granted." : "Your account is being reviewed. You'll receive an email once it's approved. Signups must be approved within 24 hours; expired requests are rejected and deleted during daily cleanup."}
+          {expired ? "This request is no longer available for approval. No access was granted." : mailDisabled ? "Your account is being reviewed. Check back here for approval within 24 hours of signup." : "Your account is being reviewed. You'll receive an email once it's approved. Signups must be approved within 24 hours; expired requests are rejected and deleted during daily cleanup."}
         </p>
 
         <button

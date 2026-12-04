@@ -60,6 +60,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   >{children}</AccountSecurityGate>;
   const { toast } = useToast();
   const [approved, setApproved] = useState<boolean | null>(null);
+  const [approvalMailDisabled, setApprovalMailDisabled] = useState(false);
   // BYOK onboarding (accounts after 2026-07-23 never use shared keys)
   const [byokPrompt, setByokPrompt] = useState(false);
   const [mcpAuthorizationRequest] = useState(() => {
@@ -285,6 +286,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
               if (cancelled) return;
               const ok = !!data.approved;
               setApproved(ok);
+              setApprovalMailDisabled(data.approval_mail_disabled === true);
               const hasAiKey = data.has_ai_key ?? data.has_gemini_key;
               if (ok && data.byok && !hasAiKey && !sessionStorage.getItem("gb-byok-later")) {
                 setByokPrompt(true);
@@ -614,7 +616,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
     );
   }
 
-  if (approved === false) return gateContent(<PendingApproval onSignOut={signOut} onApproved={() => { if (user) localStorage.setItem(`gb_approved_${user.id}`, "1"); setApproved(true); }} />);
+  if (approved === false) return gateContent(<PendingApproval mailDisabled={approvalMailDisabled} onMailDisabled={setApprovalMailDisabled} onSignOut={signOut} onApproved={() => { if (user) localStorage.setItem(`gb_approved_${user.id}`, "1"); setApproved(true); }} />);
 
   // Tags are a FILTER on whatever article list is showing (All/Unread/Starred,
   // a feed, a category) — not a separate view. Toggled from the chip row in
