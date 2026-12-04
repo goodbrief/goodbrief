@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ log: vi.fn() }));
 vi.mock("../../lib/errorLogger.js", () => ({ logError: state.log }));
 import { createSecurityReportsRoutes, sanitizeCspReport } from "../securityReports.js";
 import { requestBodyLimit } from "../../middleware/requestLimits.js";
 const body = { "document-uri": "https://app.goodbrief.co/?article=private-id&token=private-token", "effective-directive": "script-src-elem", "blocked-uri": "https://secret-host.example/private?secret=abc", "source-file": "https://app.goodbrief.co/assets/private.js?key=abc", "script-sample": "secret source", "original-policy": "secret policy", referrer: "https://private.example/" };
 beforeEach(() => state.log.mockReset().mockResolvedValue(undefined));
+afterEach(() => vi.unstubAllEnvs());
 const post = (app: ReturnType<typeof createSecurityReportsRoutes>, value: unknown, headers = {}) => app.request("/csp", { method: "POST", headers: { "Content-Type": "application/csp-report", ...headers }, body: JSON.stringify(value) });
 describe("privacy-bounded browser CSP telemetry", () => {
   it("retains only fixed-vocabulary categories and no identifying input", () => {
@@ -38,4 +39,19 @@ describe("privacy-bounded browser CSP telemetry", () => {
     expect((await app.request("/csp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "sensitive malformed" })).status).toBe(400);
     expect(state.log).not.toHaveBeenCalled();
   });
+});
+
+it("accepts reports only from configured readers and classifies the configured API", async () => {
+  const reader = "https://reader.example.com";
+  const alias = "https://alias.example.net";
+  const api = "https://api.example.net";
+  vi.stubEnv("APP_ORIGIN", reader);
+  vi.stubEnv("ADDITIONAL_READER_ORIGINS", alias);
+  vi.stubEnv("API_BASE_URL", api);
+  const app = createSecurityReportsRoutes();
+  const report = { "csp-report": { ...body, "document-uri": alias + "/page", "blocked-uri": api + "/api/private", "source-file": reader } };
+  expect((await post(app, report, { Origin: alias })).status).toBe(204);
+  expect(state.log).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ source: "app", blocked: "api" }) }));
+  expect(sanitizeCspReport({ "csp-report": body })).toBeNull();
+  expect((await post(app, report, { Origin: new URL(body["document-uri"]).origin })).status).toBe(403);
 });

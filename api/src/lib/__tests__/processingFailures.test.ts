@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { processingFailureEmail, processingFailureReason } from "../processingFailures.js";
 import { PodcastSttInputError } from "../podcastSttModels.js";
@@ -8,6 +8,14 @@ import {StoryDeadlineError} from '../storyExecution.js';
 import { GeminiSttHttpError } from '../geminiSttRouting.js';
 
 describe("safe processing failure explanations", () => {
+  it("preserves the previous story activity URL in text and HTML processing alerts", () => {
+    vi.stubEnv("APP_ORIGIN", undefined);
+    try {
+      const mail = processingFailureEmail({ title: "Example", story_id: "story-id" });
+      expect(mail.text).toContain("View story activity in GoodBrief: https://app.goodbrief.co/?story=story-id&storyTab=activity");
+      expect(mail.html).toContain('href="https://app.goodbrief.co/?story=story-id&amp;storyTab=activity"');
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('explains confirmed research truncation without blaming network or billing',()=>{
     const error=new Error('Research generation reached its output limit');
     expect(storyFailureCode(error)).toBe('response_truncated');

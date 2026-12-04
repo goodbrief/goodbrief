@@ -1,20 +1,21 @@
 # Handoff
 
-Branch gcp/bucket-settings (issue #30, part of #39) makes the six Cloud
-Storage bucket names optional API settings: attachments, imports, parser
-inputs, audio, backups and the recovery vault. The new module is
-api/src/lib/storageBuckets.ts. Upload, import, parse, playback, backup and
-account erasure read it. The Python parser reads the same parser-input
-setting. Unset or empty settings keep the previous names, including the
-older attachment variables and their lookup order. Invalid names fail closed
-with an error naming the setting.
+Main carries the Google Cloud configuration work for #39. Region, queue,
+recap job, Scheduler caller and parser service names (#28) and the six
+storage bucket names (#30) are optional API settings whose defaults equal
+the previous literals. Changing a bucket binding does not move objects.
 
-Tests assert the previous bucket for each path by default and cover
-overrides. Changing a bucket binding does not move stored objects or saved
-audio references. API typecheck, tests (1,738) and build passed locally.
-Root tests and build could not start locally because of an SWC cache
-permission limit, so check them in CI. The settings and the CORS and IAM
-needs are in docs-site self-host/deployment-settings.md.
+Branch gcp/origin-settings (#32, partial) derives reader and API origins
+from settings. publicOrigins.ts validates APP_ORIGIN, API_BASE_URL and
+PUBLIC_API_BASE and adds ADDITIONAL_READER_ORIGINS and WEBAUTHN_RP_ID.
+CORS, passkeys, CSP reports, podcast, image and research links use them.
+The reader build reads VITE_API_URL as a strict origin and renders the CSP
+in _headers from it. Defaults keep the previous hosted values, proven by
+tests including the built headers.
 
-Next (#39): origins (#32), first-admin command, ingress, database roles,
-backup job, time-zone setting, install guide and agent install prompt.
+Not done: hosted reader links in seven layer-sensitive mail and alert
+files, and the edge Worker's compiled preflight list.
+
+All settings are listed in docs-site self-host/deployment-settings.md.
+Next (#39): first-admin command, ingress, database roles, backup job,
+time-zone setting, then the install guide and the agent install prompt.

@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import type { ExtractedMetricPoint } from "./metricStory.js";
 import type { MetricStory, MetricSeriesResult } from "./metricProgress.js";
 import {query,queryOne} from './db.js';
@@ -77,7 +78,7 @@ If no newer value is available, return found=false.`;
         AND (cardinality($3::uuid[])=0 OR feed_id=ANY($3::uuid[]))
         AND (cardinality($4::uuid[])=0 OR EXISTS(SELECT 1 FROM article_tags t WHERE t.article_id=articles.id AND t.tag_id=ANY($4::uuid[])))
         ORDER BY published_at DESC LIMIT 20`,[story.user_id,story.name,policy.feed_ids,policy.tag_ids]);
-  const librarySources=library.map(a=>({url:`https://app.goodbrief.co/?article=${a.id}`,title:a.title}));
+  const librarySources=library.map(a=>({url:`${readerOrigin()}/?article=${a.id}`,title:a.title}));
   const groundedResult = policy.sources==='library'?{text:JSON.stringify(library),sources:librarySources}:await storyModelCall(story.signal,signal=>{
     story.on_metric_call?.(true);
     return callLLM({

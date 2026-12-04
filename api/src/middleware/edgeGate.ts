@@ -3,7 +3,7 @@
  * (2026-06-12; the GCLB cost ~$19/month purely to enable
  * ingress=internal-and-cloud-load-balancing).
  *
- * Topology: Cloudflare Worker on api-app.goodbrief.co/* injects
+ * Topology: Cloudflare Worker on the public API route injects
  * `X-Edge-Token: <EDGE_TOKEN>` and forwards to the public *.run.app URL.
  * This middleware rejects anything that arrives without that header UNLESS
  * the caller presents a trusted service bearer — those keep their direct

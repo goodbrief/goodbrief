@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isKnownSourceImageDecoy } from "../imageCache.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cacheImageViaDirectFetch, isKnownSourceImageDecoy } from "../imageCache.js";
 
 function jfif(units: number, xDensity: number, yDensity: number, quantPrefix?: string): Buffer {
   const bytes = Buffer.alloc(64);
@@ -60,4 +60,26 @@ describe("NetCarShow decoy detection", () => {
   it("does not apply the source-specific signature to other hosts", () => {
     expect(isKnownSourceImageDecoy("https://publisher.example/photo.jpg", jfif(0, 1, 1))).toBe(false);
   });
+});
+
+const storedFile = vi.hoisted(() => vi.fn(() => ({ exists: async () => [true] })));
+vi.mock("@google-cloud/storage", () => ({
+  Storage: class { bucket() { return { file: storedFile }; } },
+}));
+
+afterEach(() => vi.unstubAllEnvs());
+
+it("reuses the existing image object and preserves its public URL with the old settings", async () => {
+  const source = "https://publisher.example/photo.jpg";
+  const filename = "1f7992c0772ce268660864a0ce3a3c0da6b326fd.jpg";
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("PUBLIC_API_BASE", undefined);
+  const path = "/api/storage/cached-image/" + filename;
+  expect(await cacheImageViaDirectFetch(source)).toBe("https://api-app.goodbrief.co" + path);
+  vi.stubEnv("API_BASE_URL", "https://api.example.net");
+  vi.stubEnv("PUBLIC_API_BASE", "");
+  expect(await cacheImageViaDirectFetch(source)).toBe("https://api.example.net" + path);
+  vi.stubEnv("PUBLIC_API_BASE", "https://images.example.org");
+  expect(await cacheImageViaDirectFetch(source)).toBe("https://images.example.org" + path);
+  expect(storedFile.mock.calls).toEqual(Array(3).fill([`cached-images/${filename.slice(0, 2)}/${filename}`]));
 });

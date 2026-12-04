@@ -10,9 +10,9 @@
 import { storageBuckets } from "./storageBuckets.js";
 import { createHash } from "crypto";
 import { fetchBinaryViaBrightData, type BrightDataCredential } from "./brightdata.js";
+import { imageApiOrigin } from "./publicOrigins.js";
 import { safeFetch } from "./ssrf.js";
 
-const PUBLIC_BASE = process.env.PUBLIC_API_BASE || "https://api-app.goodbrief.co";
 
 async function getStorage() {
   const { Storage } = await import("@google-cloud/storage");
@@ -108,7 +108,7 @@ function objectPath(hash: string, ext: string): string {
 
 /** Returns the public URL we want browsers to load. */
 function publicUrl(hash: string, ext: string): string {
-  return `${PUBLIC_BASE}/api/storage/cached-image/${hash}${ext}`;
+  return `${imageApiOrigin()}/api/storage/cached-image/${hash}${ext}`;
 }
 
 type BinaryFetcher = (url: string) => Promise<{ bytes: Buffer; contentType: string }>;

@@ -1,11 +1,14 @@
 import { StartupTimings } from "./lib/startup.js";
-import { publicApiOrigin, publicAppOrigin } from "./lib/publicOrigins.js";
+import { imageApiOrigin, publicApiOrigin, publicAppOrigin, readerOrigins, webauthnConfig } from "./lib/publicOrigins.js";
 
 async function start() {
   const timing = new StartupTimings();
   await timing.step("public_origins", () => {
     publicApiOrigin();
     publicAppOrigin();
+    readerOrigins();
+    if (process.env.NODE_ENV === "production" || process.env.WEBAUTHN_RP_ID) webauthnConfig();
+    imageApiOrigin();
   });
   const { app } = await timing.step("application_import", () => import("./app.js"));
   const { initFirebase } = await import("./lib/firebase.js");

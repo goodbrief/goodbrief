@@ -1,3 +1,4 @@
+import { webauthnConfig } from "../lib/publicOrigins.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -11,20 +12,13 @@ import { isRecentSecurityLogin, securityEvidence, securitySessionAllowed, webaut
 
 declare module "hono" { interface ContextVariableMap { securityToken: DecodedIdToken; } }
 
+export { webauthnConfig };
+
 export const accountSecurityRoutes = new Hono();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const B64 = /^[A-Za-z0-9_-]+$/;
 const ALGORITHMS = [-7, -257]; // ES256 and RS256, available on supported Node/browser runtimes.
 const fail = () => new HTTPException(400, { message: "Verification failed or expired. Please start again." });
-
-export function webauthnConfig() {
-  // Local credentials never share the production RP. Merely setting NODE_ENV
-  // to development must not enable localhost on a real Firebase project.
-  if (process.env.NODE_ENV !== "production" && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-    return { rpID: "localhost", origins: ["http://localhost:5173", "http://localhost:8080"] };
-  }
-  return { rpID: "app.goodbrief.co", origins: ["https://app.goodbrief.co"] };
-}
 
 accountSecurityRoutes.use("*", async (c, next) => {
   c.header("Cache-Control", "private, no-store");

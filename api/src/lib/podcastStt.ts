@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import type { UsageResponse } from "./llmUsage.js";
 import type { GeminiCandidate } from "./llm.js";
 import { resolveLLMCredential, getUserAIPreferences, resolveGeminiQuotaFallbacks } from "./llmCredentials.js";
@@ -485,7 +486,7 @@ export async function transcribePodcast(opts: {
       headers: {
         Authorization: `Bearer ${credential.key}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://app.goodbrief.co",
+        "HTTP-Referer": readerOrigin(),
         "X-Title": "GoodBrief",
       },
       body: JSON.stringify({

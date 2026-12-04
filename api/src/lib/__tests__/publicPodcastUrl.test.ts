@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { legacyPodcastRedirect, publicPodcastFeedUrl } from "../publicPodcastUrl.js";
+import { legacyPodcastRedirect, publicPodcastEnclosureUrl, publicPodcastFeedUrl } from "../publicPodcastUrl.js";
 
 const token = "00000000-0000-4000-8000-000000000001";
 const serviceHost = ["goodbrief-api-fixture", "run.app"].join(".");
@@ -11,11 +11,12 @@ afterEach(() => vi.unstubAllEnvs());
 describe("Canonical public podcast URL", () => {
   it("uses the configured public origin and a safe production default", () => {
     expect(publicPodcastFeedUrl(token)).toBe(publicUrl);
+    expect(publicPodcastEnclosureUrl("episode", "proof")).toBe("https://api-app.goodbrief.co/api/podcast/audio/episode/proof");
     vi.stubEnv("API_BASE_URL", "");
     expect(publicPodcastFeedUrl(token)).toBe(publicUrl);
   });
   it.each([
-    origin, "https://attacker.example", "https://api-app.goodbrief.co.attacker.example",
+    origin, "https://*.example.com", "http://reader.example.com",
     "https://user:@api-app.goodbrief.co", "https://api-app.goodbrief.co/prefix",
     "https://api-app.goodbrief.co?next=evil", "https://api-app.goodbrief.co#evil", "http://localhost:8080",
   ])("fails closed for an unsafe production destination: %s", (base) => {
@@ -49,4 +50,19 @@ describe("Legacy origin repair is a fixed-destination redirect, never access", (
   ])("does not redirect unsupported requests: %s %s", (method, url) => {
     expect(legacyPodcastRedirect(method, url)).toBeNull();
   });
+});
+
+it("repairs saved subscriptions to the configured public API without trusting the request host", () => {
+  const api = "https://api.example.net";
+  const native = ["renamed-fixture", "run.app"].join(".");
+  vi.stubEnv("API_BASE_URL", api);
+  vi.stubEnv("CLOUD_RUN_API_URL", `https://${native}`);
+  expect(publicPodcastEnclosureUrl("id/1", "proof")).toBe(api + "/api/podcast/audio/id%2F1/proof");
+  for (const host of [native, serviceHost]) {
+    expect(legacyPodcastRedirect("GET", `http://${host}/api/podcast/${token}?next=elsewhere`)).toBe(api + "/api/podcast/" + token);
+  }
+  expect(legacyPodcastRedirect("GET", `https://other-${native}/api/podcast/${token}`)).toBeNull();
+  expect(legacyPodcastRedirect("GET", `https://${native}:8443/api/podcast/${token}`)).toBeNull();
+  vi.stubEnv("CLOUD_RUN_API_URL", "invalid");
+  expect(() => publicPodcastFeedUrl(token)).toThrow(/CLOUD_RUN_API_URL: expected an HTTPS origin/);
 });

@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import { queryOne,queryRows } from './boundedReadDb.js';
 import { escapeHtml } from './html.js';
 import { adminIncidentState } from './adminIncidentState.js';
@@ -28,7 +29,7 @@ export function adminReportText(report: { generated_at: string; since: string; t
  lines.push('','PASTE-IN HANDOFF',
   'Please investigate the candidates above in the GoodBrief repository and authenticated admin logs. Verify whether each still reproduces, identify the affected API/model/schema, fix confirmed causes, and add regression tests. Keep tenant boundaries and BYOK intact; never include credential values in output. Do not re-enable suspended work indiscriminately.',
   '',`Measurement coverage: source-health counters since ${report.coverage.health_since||'not measured yet'}; first-read tracking began with this feature. Error retention may be shorter than this report window. Raw log entries may contain multiple records for one failed job.`,
-  'Full detail and refresh: https://app.goodbrief.co/?panel=admin');
+  `Full detail and refresh: ${readerOrigin()}/?panel=admin`);
  return lines.join('\n');
 }
 export async function adminHealthSnapshot() {
@@ -60,5 +61,5 @@ export async function adminHealthSnapshot() {
 }
 export function adminHealthEmail(snapshot:{ text: string }) {
  return {subject:'GoodBrief quarterly admin review — system health and action list',text:snapshot.text,
-  html:`<!doctype html><html lang="en"><head><title>GoodBrief system review</title></head><body style="font-family:Arial,sans-serif;line-height:1.6"><h1>Quarterly system review</h1><p>Copy the briefing below into a maintenance session, or open the <a href="https://app.goodbrief.co/?panel=admin">admin dashboard</a>.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit">${escapeHtml(snapshot.text)}</pre></body></html>`};
+  html:`<!doctype html><html lang="en"><head><title>GoodBrief system review</title></head><body style="font-family:Arial,sans-serif;line-height:1.6"><h1>Quarterly system review</h1><p>Copy the briefing below into a maintenance session, or open the <a href="${readerOrigin()}/?panel=admin">admin dashboard</a>.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit">${escapeHtml(snapshot.text)}</pre></body></html>`};
 }

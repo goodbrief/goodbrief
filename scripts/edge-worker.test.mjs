@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { CORS_POLICY as policy } from '../api/src/lib/publicOrigins.ts';
 import worker, { CORS_POLICY } from '../infra/edge-worker/worker.js';
 
 const originalFetch = globalThis.fetch;
@@ -11,9 +11,7 @@ function preflight(extra = {}) {
     Origin:origin, 'Access-Control-Request-Method':'GET',
     'Access-Control-Request-Headers':'authorization, content-type', ...extra}});
 }
-test('edge and origin have exactly the same narrow CORS policy', () => {
-  const source = readFileSync(new URL('../api/src/lib/corsPolicy.ts', import.meta.url),'utf8');
-  const policy = JSON.parse(source.match(/export const CORS_POLICY = (\{[\s\S]*?\});/)[1]);
+test('edge and origin have exactly the same default CORS policy', () => {
   assert.deepEqual(CORS_POLICY,policy);
   assert.equal(policy.maxAge,600);
   assert.ok(!JSON.stringify(policy).includes('*'));

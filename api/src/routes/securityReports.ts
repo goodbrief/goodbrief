@@ -2,11 +2,10 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createHmac, randomBytes } from "node:crypto";
 import { logError } from "../lib/errorLogger.js";
+import { deliveryApiOrigin, readerOrigins } from "../lib/publicOrigins.js";
 
-const APP_ORIGIN = "https://app.goodbrief.co";
 const directives = new Set(["default-src", "script-src", "script-src-elem", "script-src-attr", "style-src", "style-src-elem", "style-src-attr", "img-src", "font-src", "connect-src", "media-src", "frame-src", "worker-src", "child-src", "object-src", "base-uri", "form-action", "frame-ancestors", "manifest-src", "navigate-to"]);
 const knownOrigins = new Map([
-  [APP_ORIGIN, "app"], ["https://api-app.goodbrief.co", "api"],
   ["https://storage.googleapis.com", "storage"], ["https://fonts.googleapis.com", "google-fonts"],
   ["https://fonts.gstatic.com", "google-fonts"], ["https://static.cloudflareinsights.com", "cloudflare"],
   ["https://www.youtube.com", "youtube"], ["https://www.youtube-nocookie.com", "youtube"],
@@ -23,13 +22,17 @@ function resourceClass(value: unknown): string {
   if (value.startsWith("data:")) return "data";
   if (value.startsWith("blob:")) return "blob";
   const parsed = origin(value);
+  if (parsed === deliveryApiOrigin()) return "api";
+  if (parsed && readerOrigins().includes(parsed)) return "app";
   return parsed ? knownOrigins.get(parsed) || "external" : "unknown";
 }
 export function sanitizeCspReport(input: { type?: string; body?: Record<string, string>; "csp-report"?: Record<string, string> }): Record<string, string> | null {
   if (!input || typeof input !== "object") return null;
   if (input.type !== undefined && input.type !== "csp-violation") return null;
   const body = input["csp-report"] || input.body;
-  if (!body || origin(body.documentURL ?? body["document-uri"]) !== APP_ORIGIN) return null;
+  if (!body) return null;
+  const documentOrigin = origin(body.documentURL ?? body["document-uri"]);
+  if (!documentOrigin || !readerOrigins().includes(documentOrigin)) return null;
   const directive = body.effectiveDirective ?? body["effective-directive"];
   if (!directives.has(directive)) return null;
   // Fixed-vocabulary values only. Even attacker-controlled hostnames can carry
@@ -45,7 +48,7 @@ export function createSecurityReportsRoutes() {
   const callers = new Map<string, number>(), seen = new Map<string, number>();
   routes.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
-    if (c.req.header("Origin") && c.req.header("Origin") !== APP_ORIGIN) return c.body(null, 403);
+    if (c.req.header("Origin") && !readerOrigins().includes(c.req.header("Origin"))) return c.body(null, 403);
     const nowMinute = Math.floor(Date.now() / 60_000);
     if (minute !== nowMinute) { minute = nowMinute; total = 0; callers.clear(); }
     // Edge gate protects this header in production. No IP is persisted/logged.

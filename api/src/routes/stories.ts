@@ -1,4 +1,5 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { publicApiOrigin } from "../lib/publicOrigins.js";
 import { Hono } from "hono";
 import { randomUUID } from 'node:crypto';
 import { proposeStoryChange, proposeStoryDraft } from '../lib/storyChatControl.js';
@@ -375,7 +376,7 @@ storiesRoutes.post("/summarize-youtube", requireAuth, async (c) => {
     await resolveProcessingFailure(userId, `youtube:${article.id}`);
 
     // Trigger YouTube recap (fire-and-forget)
-    const baseUrl = process.env.API_BASE_URL || `http://localhost:${process.env.PORT || 8080}`;
+    const baseUrl = publicApiOrigin();
     const cronSecret = await getSecret("CRON_SECRET");
     fetch(`${baseUrl}/api/digests/youtube-recap`, {
       method: "POST",

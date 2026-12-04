@@ -11,6 +11,7 @@
  * one adapter + a branch in resolveProvider. Native YouTube video analysis stays
  * Gemini-only; PDF and image attachments are translated for either provider.
  */
+import { readerOrigin } from "./publicOrigins.js";
 import {
   getUserAIPreferences,
   LLMKeyRequiredError,
@@ -641,7 +642,7 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "https://app.goodbrief.co",
+          "HTTP-Referer": readerOrigin(),
           "X-Title": "GoodBrief",
           "X-OpenRouter-Title": "GoodBrief",
         },
@@ -732,7 +733,7 @@ export async function* callLLMStream(req: LLMRequest & { userId: string }): Asyn
     const url = attempt.provider === "gemini" ? geminiNativeUrl(attempt.model, true) : OPENROUTER_URL;
     const headers: Record<string, string> = attempt.provider === "gemini"
       ? { "x-goog-api-key": key, "Content-Type": "application/json" }
-      : { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://app.goodbrief.co", "X-Title": "GoodBrief", "X-OpenRouter-Title": "GoodBrief" };
+      : { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": readerOrigin(), "X-Title": "GoodBrief", "X-OpenRouter-Title": "GoodBrief" };
     const body = attempt.provider === "gemini" ? geminiBody(activeReq) : openRouterBody(activeReq, true);
     try {
       if (attempt.fallbackKind) console.warn(`[llm-fallback] ${req.feature || "unknown"}: streaming via ${attempt.fallbackKind}${attempt.model !== req.model ? ` (${attempt.model})` : ""}`);

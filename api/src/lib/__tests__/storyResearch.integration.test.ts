@@ -1,6 +1,6 @@
 import type { LLMRequest } from "../llm.js";
 import type { Pool } from "pg";
-import {beforeAll,beforeEach,describe,it,expect,vi} from 'vitest';
+import {afterEach,beforeAll,beforeEach,describe,it,expect,vi} from 'vitest';
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 const state=vi.hoisted(()=>({pool:null as Pool | null,llm:vi.fn()}));
 vi.mock('../db.js',()=>({getPool:()=>state.pool,query:(s:string,p:unknown[])=>state.pool.query(s,p),
@@ -29,6 +29,7 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     await state.pool.query("INSERT INTO feeds(id,user_id,title,url) VALUES ('00000000-0000-4000-8000-000000000010','alice','Source','https://example.test/rss')");
     await state.pool.query(`INSERT INTO articles(feed_id,user_id,title,url,content,excerpt,published_at) VALUES('00000000-0000-4000-8000-000000000010','alice','Tesla approval','https://example.test/tesla','An official approval','Tesla approval',now())`);
   });
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(()=>{state.llm.mockReset();vi.mocked(syncStoryMetrics).mockReset();vi.mocked(dispatchStoryRun).mockClear();vi.mocked(reportProcessingFailure).mockClear();});
   function responses(material=true,complete=true){
     state.llm.mockImplementation(async(req:LLMRequest)=>{
@@ -148,7 +149,9 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     await state.pool.query(`INSERT INTO articles(feed_id,user_id,title,url,excerpt,published_at,content_source)
       VALUES((SELECT id FROM feeds WHERE user_id='bob' LIMIT 1),'bob','Private rareterm','https://example.test/bob','rareterm',now(),'feed'),
       ($1,'alice','Generated rareterm','story-update://excluded','rareterm',now(),'story_update')`,[feed]);
+    vi.stubEnv("APP_ORIGIN", "https://reader.example.com");
     const hits=await libraryEvidence('alice',s,storyPolicy({feed_ids:[feed],tag_ids:[tag]}),['rareterm']);
+    expect(hits[0].url).toBe(`https://reader.example.com/?article=${old.id}`);
     expect(hits.map(x=>x.article_id)).toEqual([old.id]);expect(hits[0].text).toBe('Native full text');
     expect(await libraryEvidence('bob',s,storyPolicy({feed_ids:[feed]}),['rareterm'])).toEqual([]);
   });

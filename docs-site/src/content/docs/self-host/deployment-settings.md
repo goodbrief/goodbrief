@@ -1,7 +1,7 @@
 ---
-title: "Which Google Cloud names can I configure?"
-description: "Optional API settings for the region, Cloud Tasks queue, recap job, Scheduler caller, parser service and storage buckets of a Google Cloud installation."
-answer: "Optional settings select Google Cloud resources, including six physical storage buckets. Unset or empty settings use the defaults below. An invalid value stops the affected feature with an error that names the setting."
+title: "Which deployment settings can I configure?"
+description: "Configure Google Cloud resource names, storage buckets, reader and API origins, passkey identity and browser security headers."
+answer: "The API reads Google Cloud resource names, storage buckets and public origins from its environment. The reader takes its public API origin at build time. Unset or empty settings use the defaults below. An invalid value stops the affected feature with an error that names the setting."
 ---
 
 Set these environment variables on the API. Set the same `RECAP_JOB_NAME` on the recap job, so the job recognizes the name Cloud Run supplies in `CLOUD_RUN_JOB`. The API still needs `GCP_PROJECT`, `CLOUD_RUN_API_URL` and `PDF_WORKER_URL` for the features that use them.
@@ -39,5 +39,23 @@ GoodBrief accepts names of 3–63 characters using lowercase letters, digits, hy
 - The import processor uses `GCS_IMPORTS_BUCKET`. Historically both `note-attachments` and `imports` used the note bucket at the proxy, even when the processor used a different bucket. Set `STORAGE_BUCKET_IMPORTS` to use the same physical bucket for import uploads, processing and erasure.
 - The parser service also recognizes its existing `INPUT_BUCKET` variable. The API previously used the literal parser bucket.
 - Changing a binding directs future reads and writes to the selected bucket. Plan any object move separately. Stored audio references in both `gs://` and `https://storage.googleapis.com/` form must name the selected audio bucket and the episode owner. Moving audio to another bucket also requires updating those references.
+
+## Origins
+
+Set the reader and API addresses on the API service and on jobs that generate links. Supply the browser API address when building the static reader. An origin contains a scheme, a hostname and an optional port. Use HTTPS for hosted origins. A trailing slash is optional. Paths, credentials, wildcards, queries and fragments are rejected. An empty value has the same effect as an unset value. [Google Cloud architecture](/self-host/architecture/)
+
+| Setting | Default | What it controls | Who sets it |
+| --- | --- | --- | --- |
+| `APP_ORIGIN` | Existing hosted reader. Local MCP and attachment links use `http://localhost:8080`. | Primary reader for API CORS, passkeys, CSP reports, research citations, quarterly admin review links and provider attribution. | Every installation with its own reader, for example `https://reader.example.com`. |
+| `ADDITIONAL_READER_ORIGINS` | Empty | Comma-separated exact HTTPS origins for API CORS and CSP reports. Only listed origins within the RP domain can also use passkeys. | Operators with reader aliases. The primary origin is always included. |
+| `WEBAUTHN_RP_ID` | Primary reader hostname | Passkey relying party. To keep an existing parent-domain RP after a reader move, include the HTTPS origin of that exact RP host in the reader list. Passkeys stay bound to the RP under which they were registered. | Operators retaining an existing RP on the reader's parent domain. The local Firebase Auth emulator uses its separate localhost RP and two local origins. |
+| `API_BASE_URL` | Required at API startup in production. The local API defaults to `http://localhost:<PORT>` (port 8080 by default). Standalone podcast and image generators historically default to the hosted public API. | Public API, OAuth issuer, podcast feed, enclosures, new image links and CSP resource classification. | Every hosted installation, for example `https://api.example.net`. |
+| `PUBLIC_API_BASE` | `API_BASE_URL` for image links | Existing override for newly generated cached-image URLs. The object key and previously stored URLs are preserved. | Operators serving the public cached-image route on another origin. |
+| `CLOUD_RUN_API_URL` | No default | Native service URL used by Scheduler and Cloud Tasks. For saved podcast subscriptions, its exact Cloud Run hostname can return the fixed public feed redirect. The two historical native hostname formats still work. | Operators using those services or repairing subscriptions to a renamed native service. |
+| `VITE_API_URL` | Same-origin browser requests. The built security headers retain the historical hosted API destination when unset. | Browser API calls, the API entry in CSP `connect-src`, and both browser CSP reporting endpoints. | Set at reader build time to the same public origin as `API_BASE_URL`. Local development supports loopback HTTP. |
+
+The standalone edge Worker's preflight allowlist is compiled into its script. Operators using that Worker must align its exact reader origins separately. Changing the API environment or the example JSON alone does not update a running Worker.
+
+Approval and digest mail, immediate admin and processing alerts, source-health review mail, and the podcast channel's reader and artwork links still use the hosted reader in their sender templates. A self-hosted installation using these features can still send links with local record identifiers to the hosted reader.
 
 See the [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39) for the remaining self-hosting work.

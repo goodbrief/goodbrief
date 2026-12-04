@@ -3,6 +3,7 @@
   "account_id": "your-account-id",
   "zone_id": "your-zone-id",
   "script_name": "example-edge",
+  "_reader_policy": "Set CORS_POLICY.origins in the standalone Worker to your exact reader list, for example [\"https://reader.example.com\"]. Match APP_ORIGIN and ADDITIONAL_READER_ORIGINS on the API.",
   "route": "api.example.com/*",
   "origin_host": "origin.example.com",
   "compatibility_date": "2026-01-01",

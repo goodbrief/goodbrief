@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import type { MetricStory, MetricProgress } from "./metricProgress.js";
 import { randomUUID } from 'node:crypto';
 import {storyLibrarySearch} from './storyLibrarySearch.js';
@@ -159,7 +160,7 @@ export async function libraryEvidence(userId:string,story:Pick<MetricStory,"id">
     ORDER BY sa.created_at DESC LIMIT 25`,[story.id,userId,p.feed_ids,p.tag_ids]);
   rows.push(...linked);
   return [...new Map(rows.map(r=>[r.id,r])).values()].slice(0,60).map((r,i)=>({id:`L${i+1}`,title:r.title,
-    url:`https://app.goodbrief.co/?article=${r.id}`,article_id:r.id,text:htmlToTextForAI(r.body||r.excerpt||'').slice(0,7000)}));
+    url:`${readerOrigin()}/?article=${r.id}`,article_id:r.id,text:htmlToTextForAI(r.body||r.excerpt||'').slice(0,7000)}));
 }
 
 /** One leased execution path for manual, scheduled and MCP entrypoints. */

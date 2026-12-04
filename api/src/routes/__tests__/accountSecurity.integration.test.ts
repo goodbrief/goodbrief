@@ -1,6 +1,6 @@
 import type { SecurityClaims } from "../../lib/accountSecurity.js";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 const state = vi.hoisted(() => ({ pool: null as Pool | null, users: new Map<string, { uid: string; emailVerified: boolean; disabled: boolean; multiFactor: { enrolledFactors: { uid: string; factorId: string }[] } }>(), decoded: {} as SecurityClaims & { uid?: string; email?: string; email_verified?: boolean }, mint: vi.fn(),
@@ -40,13 +40,13 @@ function cbor(value: unknown): Buffer {
   const entries = value instanceof Map ? [...value] : Object.entries(value);
   return Buffer.concat([prefix(5, entries.length), ...entries.flatMap(([key, item]) => [cbor(key), cbor(item)])]);
 }
-function authenticator() {
+function authenticator(registeredOrigin = origin, registeredRp = rpID) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const jwk = publicKey.export({ format: "jwk" });
   const cose = cbor(new Map<number, number | Buffer>([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x!, "base64url")], [-3, Buffer.from(jwk.y!, "base64url")]]));
   const id = randomBytes(32).toString("base64url");
-  const data = (challenge: string, type: string, custom: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false, ...custom }));
-  const authData = (flags: number, counter: number, rp = rpID) => {
+  const data = (challenge: string, type: string, custom: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ type, challenge, origin: registeredOrigin, crossOrigin: false, ...custom }));
+  const authData = (flags: number, counter: number, rp = registeredRp) => {
     const count = Buffer.alloc(4); count.writeUInt32BE(counter);
     return Buffer.concat([createHash("sha256").update(rp).digest(), Buffer.from([flags]), count]);
   };
@@ -54,7 +54,7 @@ function authenticator() {
     const length = Buffer.from([0, 32]);
     const attestation = cbor({ fmt: "none", attStmt: {}, authData: Buffer.concat([authData(flags, 0), Buffer.alloc(16), length, Buffer.from(id, "base64url"), cose]) });
     return { id, rawId: id, type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: data(challenge, "webauthn.create", custom).toString("base64url"), attestationObject: attestation.toString("base64url"), transports: ["internal"] } };
-  }, assert(challenge: string, counter: number, custom: Record<string, unknown> = {}, flags = 5, rp = rpID, userId = "alice") {
+  }, assert(challenge: string, counter: number, custom: Record<string, unknown> = {}, flags = 5, rp = registeredRp, userId = "alice") {
     const clientData = data(challenge, "webauthn.get", custom), ad = authData(flags, counter, rp);
     return { id, rawId: id, type: "public-key", clientExtensionResults: {}, response: { clientDataJSON: clientData.toString("base64url"), authenticatorData: ad.toString("base64url"), userHandle: webauthnUserHandle(userId).toString("base64url"), signature: sign("sha256", Buffer.concat([ad, createHash("sha256").update(clientData).digest()]), privateKey).toString("base64url") } };
   } };
@@ -66,6 +66,7 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
     vi.spyOn(Date, "now").mockImplementation(() => fixtureTime);
   });
   afterAll(() => vi.restoreAllMocks());
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(async () => {
     state.barrier = false; state.waiters = [];
     fixtureTime += 60_001; // separate availability-limit windows, not authorization
@@ -74,9 +75,9 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
     state.users.set("alice", { uid: "alice", emailVerified: true, disabled: false, multiFactor: { enrolledFactors: [] } });
     state.mint.mockReset().mockResolvedValue("synthetic-custom-token");
   });
-  const enroll = async (device: ReturnType<typeof authenticator>) => {
-    const options = await (await post("/passkeys/register/options")).json();
-    const response = await post("/passkeys/register/verify", { id: options.id, name: "Fixture passkey", credential: device.register(options.options.challenge) });
+  const enroll = async (device: ReturnType<typeof authenticator>, reader = origin) => {
+    const options = await (await post("/passkeys/register/options", {}, true, reader)).json();
+    const response = await post("/passkeys/register/verify", { id: options.id, name: "Fixture passkey", credential: device.register(options.options.challenge) }, true, reader);
     expect(response.status).toBe(200);
     return (await state.pool.query("SELECT * FROM auth_passkeys")).rows[0];
   };
@@ -90,6 +91,23 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
     expect(state.mint).toHaveBeenLastCalledWith("alice", expect.objectContaining({ goodbrief_passkey: key.id }));
     expect(result.headers.get("Cache-Control")).toContain("no-store");
     expect(Number((await state.pool.query("SELECT counter FROM auth_passkeys")).rows[0].counter)).toBe(1);
+  });
+  it("verifies a stored passkey from an explicit reader alias with its original RP ID", async () => {
+    const rp = "reader.example.com";
+    const first = "https://" + rp;
+    const alias = "https://new.reader.example.com";
+    vi.stubEnv("APP_ORIGIN", first);
+    const device = authenticator(first, rp);
+    await enroll(device, first);
+
+    vi.stubEnv("APP_ORIGIN", alias);
+    vi.stubEnv("ADDITIONAL_READER_ORIGINS", first);
+    vi.stubEnv("WEBAUTHN_RP_ID", rp);
+    expect((await post("/passkeys/authenticate/options", {}, false, origin)).status).toBe(403);
+    const options = await (await post("/passkeys/authenticate/options", {}, false, alias)).json();
+    expect(options.options.rpId).toBe(rp);
+    const credential = device.assert(options.options.challenge, 1, { origin: alias });
+    expect((await post("/passkeys/authenticate/verify", { id: options.id, credential }, false, alias)).status).toBe(200);
   });
   it("does not activate passkey protection when token signing is unavailable", async () => {
     const device = authenticator();
