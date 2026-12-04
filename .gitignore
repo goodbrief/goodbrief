@@ -64,3 +64,4 @@ scripts/personal/
 infra/edge-worker/deployment.json
 docs/internal/
 .private/
+/install-progress.md

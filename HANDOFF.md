@@ -22,11 +22,15 @@ docs-site self-host/deployment-settings.md.
 - Install config: config/install.schema.json, config/install.example.env
   and scripts/install-config.mjs validate one install config file
   (docs-site self-host/install-config).
-
 - Images (#31): infra/images/api/Dockerfile (targets app and tools) and
   infra/images/parser/Dockerfile (GOOGLE_RUNTIME_IMAGE chosen per region),
   built without credentials by .github/workflows/images.yml. Production
   keeps its own recipes; api/ and parser/ Dockerfiles are unchanged.
 
-Next (#39): the install guide (#37) and the coding-agent install prompt
-(#38), then a rehearsal on a new project.
+- Install guide (#37): docs-site self-host/install-guide, 14 ordered
+  steps, each ending with a read-only success check; Human steps mark
+  billing, Firebase console, passwords, DNS and certificate waits. Agents
+  log progress in the gitignored /install-progress.md.
+
+Next (#39): the coding-agent install prompt (#38), then a rehearsal on a
+new project.
