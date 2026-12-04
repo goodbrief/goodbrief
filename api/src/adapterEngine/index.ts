@@ -6,3 +6,5 @@ export { normalizeNetwork, safeFetchOptions } from "./network.js";
 export { runDefinitionPreview } from "./preview.js";
 export { validateDefinition } from "./validate.js";
 export type { Definition, PreviewDeps, PreviewInput, PreviewResult } from "./types.js";
+export { computeListingView } from "./listing/compute.js";
+export type { ListingDefinition, ListingDeps, ListingState } from "./listing/types.js";

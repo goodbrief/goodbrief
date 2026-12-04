@@ -15,7 +15,7 @@ export function invalid(pointer: string, reason: string): never {
 
 export function child(pointer: string, key: string | number) {
   // Untrusted property names also occur in diagnostics.
-  const short = String(key).slice(0, 48).replace(/[\p{C}]/gu, "?").replaceAll("~", "~0").replaceAll("/", "~1");
+  const short = String(key).slice(0, 48).replace(/[\p{C}]/gu, "?").replace(/~/g, "~0").replace(/\//g, "~1");
   return pointer + "/" + short;
 }
 

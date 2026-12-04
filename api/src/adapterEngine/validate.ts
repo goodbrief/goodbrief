@@ -1,4 +1,5 @@
 import { registry } from "./helpers/registry.js";
+import { validateListing } from "./listing/validate.js";
 import { prepareHelpers } from "./helpers/prepare.js";
 import { child, invalid, safeName } from "./limits.js";
 import { validateMatch } from "./match.js";
@@ -43,6 +44,7 @@ function checkedDefinition(value: unknown): Definition {
   for (const key of ["identity", "diff", "library", "view"] as const) {
     if (def[key]?.fields) references(def[key].fields, "/" + key + "/fields");
   }
+  if (def.view?.listing) validateListing(def.view.listing, def.fields);
   if (def.publish && !names.has(def.publish.titleField)) invalid("/publish/titleField", "unknown field");
   const { html, json, lines } = def.extract;
   const format = html ? "html" : json ? "json" : "lines";

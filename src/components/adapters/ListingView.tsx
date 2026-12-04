@@ -1,0 +1,85 @@
+import { useMemo, useState } from "react";
+import { Grid2X2, List, Tag } from "lucide-react";
+import { computeListingView } from "../../../api/src/adapterEngine/listing/compute";
+import type { FilterValue, ListingDefinition, ListingDeps, ListingState, TimeWindow } from "../../../api/src/adapterEngine/listing/types";
+import type { Row } from "../../../api/src/adapterEngine/helpers/types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ListingStatistics } from "./ListingStatistics";
+
+export interface ListingViewProps {
+  viewDefinition: ListingDefinition;
+  records: readonly Row[];
+  deps: ListingDeps;
+}
+
+const icons = { grid: Grid2X2, list: List, tag: Tag };
+const windows: Record<TimeWindow, string> = {
+  all: "All dates", last3Months: "Last 3 months", last6Months: "Last 6 months",
+  last12Months: "Last 12 months", last24Months: "Last 24 months",
+};
+
+export function ListingView({ viewDefinition, records, deps }: ListingViewProps) {
+  const [state, setState] = useState<ListingState>({});
+  const model = useMemo(() => computeListingView(viewDefinition, records, state, deps), [viewDefinition, records, state, deps]);
+  const Icon = icons[model.icon];
+  function change(name: string, value: FilterValue) {
+    setState(prev => ({ ...prev, page: 1, filters: { ...prev.filters, [name]: value } }));
+  }
+  return <section aria-label={model.label} className="min-w-0 space-y-5">
+    <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon aria-hidden size={18} />{model.label}</h2>
+    <div className="flex flex-wrap items-end gap-3">{model.filters.map(({ kind, name, label, options }) => {
+      const raw = state.filters?.[name];
+      if (kind === "range") {
+        const range = typeof raw === "object" ? raw : {};
+        return <fieldset key={name}><legend>{label}</legend><div className="flex gap-2">
+          {(["min", "max"] as const).map(side => <label key={side} className="w-24 text-sm">
+            {side === "min" ? "Minimum" : "Maximum"}
+            <Input type="number" step="any" value={range[side] ?? ""} onChange={e =>
+              change(name, { ...range, [side]: e.target.value === "" ? undefined : e.target.valueAsNumber })} />
+          </label>)}</div></fieldset>;
+      }
+      if (kind === "contains") return <label key={name}>{label}
+        <Input maxLength={128} value={typeof raw === "string" ? raw : ""} onChange={e => change(name, e.target.value)} />
+      </label>;
+      const time = kind === "timeWindow";
+      const value = Object.prototype.hasOwnProperty.call(model.appliedFilters, name)
+        ? String(model.appliedFilters[name]) : time ? "all" : "";
+      // Prefix every real option so the empty choice cannot collide with listing text.
+      return <div key={name}><span>{label}</span><Select value={"v" + value} onValueChange={v => change(name, v.slice(1))}>
+        <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+        <SelectContent>{(time ? options : ["", ...options]).map(option =>
+          <SelectItem key={option} value={"v" + option}>{time ? windows[option] : option || "All"}</SelectItem>)}</SelectContent>
+      </Select></div>;
+    })}
+      {viewDefinition.dedup && <label className="flex items-center gap-2">
+        <input type="checkbox" checked={model.dedup} onChange={e => {
+          const dedup = e.target.checked;
+          setState(prev => ({ ...prev, page: 1, dedup }));
+        }} />{viewDefinition.dedup.label}
+      </label>}
+    </div>
+    <p role="status">{model.total} {model.total === 1 ? "listing" : "listings"}</p>
+    <ul aria-label="Listings" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{model.cards.map((card, i) =>
+      <li key={i} className="min-w-0"><Card><CardContent className="space-y-2 break-words p-4">
+        {card.image && <img src={card.image} alt="" loading="lazy" crossOrigin="anonymous" referrerPolicy="no-referrer"
+          className="h-32 w-full rounded object-cover" />}
+        <h3 className="font-medium">{card.link ?
+          <a href={card.link} target="_blank" rel="noopener noreferrer" className="underline">{card.title || "View listing"}</a>
+          : card.title}</h3>
+        {card.subtitle && <p className="text-sm text-muted-foreground">{card.subtitle}</p>}
+        {card.price && <p>{card.price}</p>}
+        {card.badges.length > 0 && <div className="flex flex-wrap gap-1">{card.badges.map((b, j) =>
+          <Badge key={j} variant="secondary">{b}</Badge>)}</div>}
+      </CardContent></Card></li>)}</ul>
+    {model.pages > 1 && <nav aria-label="Listing pages" className="flex items-center gap-2">
+      <Button variant="outline" disabled={model.page === 1} onClick={() => setState(prev => ({ ...prev, page: model.page - 1 }))}>Previous</Button>
+      <span>{model.page} / {model.pages}</span>
+      <Button variant="outline" disabled={model.page === model.pages} onClick={() => setState(prev => ({ ...prev, page: model.page + 1 }))}>Next</Button>
+    </nav>}
+    {model.statistics.map((block, i) => <ListingStatistics key={i} block={block} />)}
+  </section>;
+}

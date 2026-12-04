@@ -1,5 +1,8 @@
 // Closed JSON Schema (draft 2020-12) for adapter definitions. Kept as a TypeScript module so
 // it ships with the compiled API; images copy only TypeScript sources.
+import { listingSchema, periodProperties } from "./listing/schema.js";
+import { timeWindows } from "./listing/types.js";
+
 const definitionSchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Offline adapter definition",
@@ -294,7 +297,7 @@ const definitionSchema = {
       "properties": {
         "dateField": {"$ref": "#/$defs/fieldName"},
         "fallbackField": {"$ref": "#/$defs/fieldName"},
-        "window": {"enum": ["all", "last3Months", "last6Months", "last12Months", "last24Months"]}
+        "window": {"enum": [...timeWindows]}
       },
       "required": ["dateField", "window"]
     },
@@ -359,12 +362,8 @@ const definitionSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "dateField": {"$ref": "#/$defs/fieldName"},
-        "fallbackField": {"$ref": "#/$defs/fieldName"},
-        "period": {"enum": ["month", "week", "day"]},
-        "zone": {"type": "string", "minLength": 1, "maxLength": 64},
-        "dropFirst": {"type": "boolean"},
-        "format": {"enum": ["YYYY-MM", "YY-MM"]}
+        ...periodProperties,
+        "zone": {"type": "string", "minLength": 1, "maxLength": 64}
       },
       "required": ["dateField", "period", "zone"]
     },
@@ -382,6 +381,7 @@ const definitionSchema = {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "listing": listingSchema,
         "fields": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/fieldName"}},
         "statistics": {
           "type": "array",

@@ -220,3 +220,50 @@ deletes the new tables and their indexes. Published articles stay in their feeds
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-ingestion.down.sql
 ```
+
+### Offline listing view
+
+A version 1 definition may also declare `view.listing`. Its own `version: 1`,
+`label` and `card.title` are required. Card slots reference declared fields.
+Title and subtitle take text or enum fields, price takes a numeric or money
+field, and link and image take URL fields. Up to eight fields can supply badges.
+The optional icon is `list`, `tag` or `grid`.
+
+```json
+{
+  "version": 1,
+  "label": "Classifieds",
+  "icon": "tag",
+  "card": { "title": "title", "badges": ["key"] },
+  "filters": [
+    { "kind": "contains", "name": "search", "label": "Title",
+      "step": { "helper": "normalizeText", "params": { "field": "title" } } }
+  ],
+  "statistics": [
+    { "kind": "summary", "label": "Summary",
+      "measures": [{ "label": "Listings", "step": { "helper": "count", "params": {} } }] }
+  ]
+}
+```
+
+Filters have unique names. An enum select uses `groupByField` on an enum field.
+An inclusive numeric range uses `plausibleRange` with the field in the definition
+and either or both bounds in reader state. Text search uses normalized literal
+containment. A time window uses `inTimeWindow` with its configured default.
+An optional dedup toggle supplies a label, a `dedupByFields` step and an optional
+`defaultEnabled` flag. Filters run before deduplication so a matching earlier
+edition remains visible. Enum options come from the full input.
+
+Summary and grouped-table blocks accept up to eight labeled metrics. Grouped
+tables support `minGroupSize` and a `mapLabel` for the grouping field.
+Time series and trends use `groupByPeriod` with the reader's injected time zone.
+Histograms can apply `percentileClip` before counting buckets. See the
+[listing types](../api/src/adapterEngine/listing/types.ts) for all block shapes.
+
+Pass a validated listing, its owner's coerced records, reader state and
+`{now, timeZone, network}` to `computeListingView`. Supply epoch milliseconds
+and the owning definition's normalized URL policy. Omitting the policy suppresses
+links and images. Input is limited to 5,000 records and 8,388,608 UTF-16 code
+units of field text. Statistics cover all matching records, independent of
+the one-based card page (default 50, maximum 200). The unregistered reader
+component accepts this same listing, records and dependencies as props.

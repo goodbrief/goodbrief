@@ -1,4 +1,5 @@
 import type { Derive, Predicate, Ref, Selection, Statistic, ViewStep } from "./helpers/types.js";
+import type { ListingDefinition } from "./listing/types.js";
 
 export type Locale = "de-CH" | "de-DE" | "en-US" | "fr-CH";
 export interface Field {
@@ -52,7 +53,7 @@ export interface Definition {
   diff?: Projection;
   publish?: { titleField: string };
   library?: Projection;
-  view?: { fields?: string[]; statistics?: { name: string; pipeline: Ref<ViewStep>[] }[] };
+  view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; pipeline: Ref<ViewStep>[] }[] };
   prompts?: { instruction: string };
   network?: Network;
   resolveLinks?: Ref<"resolveRedirects">;

@@ -84,7 +84,7 @@ export function compileHelper<N extends Exclude<HelperName, "resolveRedirects">>
     }
   }
   for (const key of ["field", "numerator", "denominator", "dateField", "fallbackField"] as const) {
-    if (Object.hasOwn(ref.params, key)) checkField(ref.params[key], key);
+    if (Object.prototype.hasOwnProperty.call(ref.params, key)) checkField(ref.params[key], key);
   }
   if ("fields" in ref.params) {
     const seen = new Set<string>();
