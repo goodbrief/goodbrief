@@ -31,6 +31,9 @@ docs-site self-host/deployment-settings.md.
   steps, each ending with a read-only success check; Human steps mark
   billing, Firebase console, passwords, DNS and certificate waits. Agents
   log progress in the gitignored /install-progress.md.
+- Install prompt (#38): docs-site self-host/install-prompt, a
+  ready-to-paste prompt for coding agents that follows the guide, handles
+  common failures and resumes from /install-progress.md.
 
-Next (#39): the coding-agent install prompt (#38), then a rehearsal on a
-new project.
+Next (#39): a rehearsal on a new project (needs a billed test project and
+a test domain from the maintainer).
