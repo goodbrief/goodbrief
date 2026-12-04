@@ -85,6 +85,21 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     expect((await patch({ api_keys: { gemini: (await stored("bob")).api_keys.gemini } })).status).toBe(400);
     expect((await patch({ newsletter_config: { resend_api_key: "gbkey:v9:bad" } })).status).toBe(400);
   });
+  it("rejects invalid API time zones without changing preferences and clears only the owner zone", async () => {
+    const original = await stored(), other = await stored("bob");
+    for (const clear of [null, ""]) {
+      expect((await patch({time_zone:"America/New_York"})).status).toBe(200);
+      for (const value of ["Invalid/Zone", "+03:00", "−08:00", " ", 42, false]) {
+        const response = await patch({time_zone:value, theme:"rejected"});
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({error:expect.stringContaining("time_zone")});
+      }
+      expect(await stored()).toEqual({...original,time_zone:"America/New_York"});
+      expect((await patch({time_zone:clear})).status).toBe(200);
+      expect(await stored()).toEqual({...original,time_zone:null});
+      expect(await stored("bob")).toEqual(other);
+    }
+  });
   it("persists recap novelty settings for the owner only and rejects non-boolean switches", async () => {
     const bob = await stored("bob");
     const recaps = { morning: { enabled: true, deduplicate: true, periodMode: "since_last_run" }, evening: { enabled: true, deduplicate: false } };

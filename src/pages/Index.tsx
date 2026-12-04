@@ -33,6 +33,8 @@ import type { Story } from "@/types/stories";
 import { useToast } from "@/hooks/use-toast";
 import { http } from "@/lib/http";
 import { useRouteField } from "@/hooks/useAppRoute";
+import { useSessionTimeZone } from "@/hooks/useSessionTimeZone";
+import { ReaderTimeZoneContext } from "@/hooks/useReaderTimeZone";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const SettingsWorkspace = lazy(() => import("@/components/settings/SettingsWorkspace"));
@@ -102,6 +104,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const [topStoriesOn, setTopStoriesOn] = useState(() => {
     try { return localStorage.getItem("gb-top-mode") === "1"; } catch { return false; }
   });
+  const readerTimeZone = useSessionTimeZone(user?.id, securityRevision);
   const [topStoriesEnabled, setTopStoriesEnabled] = useState(false);
   const [topClusters, setTopClusters] = useState<TopCluster[]>(() => {
     try { return JSON.parse(localStorage.getItem("gb-top-clusters") || "[]"); } catch { return []; }
@@ -698,6 +701,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   };
 
   return gateContent(
+    <ReaderTimeZoneContext.Provider value={readerTimeZone}>
     <div className="flex h-[100dvh] overflow-hidden bg-background">
       {/* Desktop sidebar */}
       {!isMobile && <div className="hidden md:flex w-64 border-r border-border flex-shrink-0 overflow-hidden">
@@ -922,6 +926,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
         </div>
       </div>
     </div>
+    </ReaderTimeZoneContext.Provider>
   );
 };
 

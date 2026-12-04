@@ -1,4 +1,5 @@
-import { scheduleCalendarDate, scheduleWallClock } from "../lib/recapCalendar.js";
+import { scheduleTimeZone } from "../lib/cloudResources.js";
+import { scheduleWallClock } from "../lib/recapCalendar.js";
 
 /**
  * Frequency scheduling for cron-dispatched feeds (crawler + polymarket).
@@ -26,8 +27,7 @@ export interface ZurichClock {
   date: Date;
 }
 
-function scheduleClock(now: Date): ZurichClock {
-  const date = scheduleWallClock(now);
+function clockFields(date: Date): ZurichClock {
   return {
     hour: date.getUTCHours(),
     dayOfWeek: date.getUTCDay(),
@@ -37,6 +37,10 @@ function scheduleClock(now: Date): ZurichClock {
   };
 }
 
+function scheduleClock(now: Date, timeZone = scheduleTimeZone): ZurichClock {
+  return clockFields(scheduleWallClock(now, timeZone));
+}
+
 // This exported helper historically exposed the wall time through local Date
 // getters. Scheduling itself uses UTC fields so the host zone cannot shift a slot.
 export function zurichClock(now: Date): ZurichClock {
@@ -44,8 +48,8 @@ export function zurichClock(now: Date): ZurichClock {
   return { ...clock, date: new Date(clock.date.toISOString().slice(0, -1)) };
 }
 
-export function shouldRunNow(cfg: Record<string, unknown>, now: Date): boolean {
-  const clock = scheduleClock(now);
+export function shouldRunNow(cfg: Record<string, unknown>, now: Date, timeZone = scheduleTimeZone): boolean {
+  const clock = scheduleClock(now,timeZone);
   const frequency = cfg.frequency || cfg.schedule || "daily";
   const targetHour: number = typeof cfg.hour === "number" ? cfg.hour : 8;
 
@@ -91,8 +95,8 @@ export function shouldRunNow(cfg: Record<string, unknown>, now: Date): boolean {
   return true;
 }
 
-function localSlotKey(date: Date): string {
-  return scheduleWallClock(date).toISOString().slice(0, 13);
+function localSlotKey(date: Date,timeZone:string): string {
+  return scheduleWallClock(date,timeZone).toISOString().slice(0, 13);
 }
 
 /**
@@ -101,24 +105,28 @@ function localSlotKey(date: Date): string {
  * has completed successfully. A failed quota-limited run therefore remains
  * due on later ticks, while a success in the slot suppresses duplicates.
  */
-export function shouldRunSince(cfg: Record<string, unknown>, now: Date, lastSuccess?: Date | string | null): boolean {
+export function shouldRunSince(cfg: Record<string, unknown>, now: Date, lastSuccess?: Date | string | null, personalZone?: string): boolean {
+  const timeZone = personalZone ?? scheduleTimeZone;
   const frequency = cfg.frequency || cfg.schedule || "daily";
-  const successKey = lastSuccess ? localSlotKey(lastSuccess instanceof Date ? lastSuccess : new Date(lastSuccess)) : "";
-  const current = scheduleClock(now);
-  if (frequency === "hourly") return successKey < localSlotKey(now);
+  const successKey = lastSuccess ? localSlotKey(lastSuccess instanceof Date ? lastSuccess : new Date(lastSuccess),timeZone) : "";
+  const current = scheduleClock(now,timeZone);
+  if (frequency === "hourly") return successKey < localSlotKey(now,timeZone);
   const targetHour: number = typeof cfg.hour === "number" ? cfg.hour : 8;
 
   for (let back = 0; back <= 400; back++) {
-    const probe = new Date(now.getTime() - back * 86400000);
-    const clock = scheduleClock(probe);
+    // Preserve the historical feed scan. For a personal metric calendar,
+    // walk civil dates so the DST offset cannot move a probe past midnight.
+    const clock = personalZone === undefined
+      ? scheduleClock(new Date(now.getTime() - back * 86400000), timeZone)
+      : clockFields(new Date(current.date.getTime() - back * 86400000));
     if (back === 0 && current.hour < targetHour) continue;
     let matches = false;
     if (frequency === "daily") matches = true;
     else if (frequency === "weekly") matches = clock.dayOfWeek === (typeof cfg.day_of_week === "number" ? cfg.day_of_week : 1);
     else if (frequency === "every_x_days") {
       const xDays = typeof cfg.every_x_days === "number" ? cfg.every_x_days : 3;
-      const ref = new Date(`${cfg.reference_date || scheduleCalendarDate(now)}T00:00:00Z`);
-      const day = new Date(`${scheduleCalendarDate(probe)}T00:00:00Z`);
+      const ref = new Date(`${cfg.reference_date || current.date.toISOString().slice(0, 10)}T00:00:00Z`);
+      const day = new Date(`${clock.date.toISOString().slice(0, 10)}T00:00:00Z`);
       const daysSinceRef = Math.floor((day.getTime() - ref.getTime()) / 86400000);
       matches = daysSinceRef >= 0 && daysSinceRef % xDays === 0;
     } else if (frequency === "monthly") {
@@ -138,9 +146,9 @@ export function shouldRunSince(cfg: Record<string, unknown>, now: Date, lastSucc
           }
         }
       }
-    } else return shouldRunNow(cfg, now);
+    } else return shouldRunNow(cfg, now,timeZone);
     if (!matches) continue;
-    const day = scheduleCalendarDate(probe);
+    const day = clock.date.toISOString().slice(0, 10);
     return successKey < `${day}T${String(targetHour).padStart(2, "0")}`;
   }
   return false;

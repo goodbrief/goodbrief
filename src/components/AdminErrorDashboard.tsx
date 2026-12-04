@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
@@ -85,11 +86,12 @@ function timeAgoShort(iso: string): string {
   return `${d}d ago`;
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+function formatDate(iso: string,timeZone?: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { timeZone, year: "numeric", month: "short", day: "numeric" });
 }
 
 export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErrorDashboardProps) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const [logs, setLogs] = useState<ErrorLog[]>([]);
@@ -706,7 +708,7 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
                             </div>
                             {/* Joined */}
                             <div>
-                              <span className="text-[11px] text-muted-foreground">{formatDate(u.created_at)}</span>
+                              <span className="text-[11px] text-muted-foreground">{formatDate(u.created_at,timeZone)}</span>
                             </div>
                           </div>
                         ))

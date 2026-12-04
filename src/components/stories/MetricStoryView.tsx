@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { EnrichmentResponse, StoryRunsPage } from "@/types/stories";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState, useEffect, useCallback,useRef } from "react";
@@ -5,6 +6,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, ReferenceLine,
 } from "recharts";
+import { metricCheckTime } from "@/lib/readerCalendar";
 import { format, parseISO } from "date-fns";
 import {
   TrendingUp, TrendingDown, Minus, Plus, Trash2, Loader2,
@@ -115,6 +117,7 @@ export default function MetricStoryView({ story, onStoryUpdated }: Props) {
 }
 
 function MetricDatasetPanel({ story, onStoryUpdated, datasetKey = "main" }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [hiddenSeries, setHiddenSeries] = useState<string[]>([]);
   const { toast } = useToast();
   const cfg = story.metricConfig;
@@ -519,7 +522,7 @@ function MetricDatasetPanel({ story, onStoryUpdated, datasetKey = "main" }: Prop
                       {v.isAiSourced && <Bot className="w-3 h-3 text-primary/60 flex-shrink-0" />}
                     </div>
                     {v.observationWarning&&<p className="text-xs text-destructive">{v.observationWarning}</p>}
-                    {!!v.revisionHistory?.length&&<details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{v.revisionHistory.length} previous revision(s)</summary>{v.revisionHistory.map((revision,index)=><p key={index}>{formatValue(Number(revision.value),unit,valueType)} · {revision.source_label} · corrected {new Date(revision.corrected_at).toLocaleString()}</p>)}</details>}
+                    {!!v.revisionHistory?.length&&<details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{v.revisionHistory.length} previous revision(s)</summary>{v.revisionHistory.map((revision,index)=><p key={index}>{formatValue(Number(revision.value),unit,valueType)} · {revision.source_label} · corrected {new Date(revision.corrected_at).toLocaleString(undefined, { timeZone })}</p>)}</details>}
                     {v.sourceLabel && (
                       <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1">
                         {v.sourceLabel}
@@ -628,13 +631,13 @@ function MetricDatasetPanel({ story, onStoryUpdated, datasetKey = "main" }: Prop
       )}
 
       {/* ── Auto-enrich note ── */}
-      {cfg?.lastSync && <p className={`text-xs ${["error", "incomplete"].includes(cfg.lastSync.status) ? "text-destructive" : "text-muted-foreground"}`}>Last sync: {cfg.lastSync.status} · {cfg.lastSync.reason} ({format(parseISO(cfg.lastSync.checkedAt), "d MMM yyyy, HH:mm")})</p>}
-      {cfg?.dataSource !== "manual" && cfg?.automaticSync?.nextRetryAt && <p className="text-xs text-muted-foreground">Automatic retry: {format(parseISO(cfg.automaticSync.nextRetryAt), "d MMM yyyy, HH:mm")} or the next scheduler tick after that. Other completed charts will not be searched again this interval. Manual sync is available now.</p>}
+      {cfg?.lastSync && <p className={`text-xs ${["error", "incomplete"].includes(cfg.lastSync.status) ? "text-destructive" : "text-muted-foreground"}`}>Last sync: {cfg.lastSync.status} · {cfg.lastSync.reason} ({metricCheckTime(cfg.lastSync.checkedAt, timeZone)})</p>}
+      {cfg?.dataSource !== "manual" && cfg?.automaticSync?.nextRetryAt && <p className="text-xs text-muted-foreground">Automatic retry: {metricCheckTime(cfg.automaticSync.nextRetryAt, timeZone)} or the next scheduler tick after that. Other completed charts will not be searched again this interval. Manual sync is available now.</p>}
       {story.storyType!=='data'&&cfg?.lastSync?.status==='incomplete'&&!cfg?.automaticSync?.nextRetryAt&&<p className="text-xs text-muted-foreground">Missing series will be checked at the next story run. Use Sync chart for an earlier check without regenerating the report.</p>}
       {datasetKey === "main" && !cfg?.lastSync && story.lastEnrichedAt && (
         <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 px-1">
           <Zap className="w-3 h-3 text-primary" />
-          Last checked for new data: {format(parseISO(story.lastEnrichedAt), "d MMM yyyy, HH:mm")}
+          Last checked for new data: {metricCheckTime(story.lastEnrichedAt, timeZone)}
         </p>
       )}
     </div>

@@ -16,6 +16,7 @@ import { automaticWorkAllowed } from './sourceHealth.js';
 import { logError } from './errorLogger.js';
 import { DEFAULT_FEATURE_PROMPTS } from './featurePrompts.js';
 import { appendRecapOutputLanguage } from './recapLanguage.js';
+import { storedTimeZone } from "./scheduleTimeZone.js";
 import {syncStoryMetrics} from './storyMetrics.js';
 import {metricDatasets} from './metricDatasets.js';
 import {metricProgress,MetricWorkPendingError,MetricIncompleteError} from './metricProgress.js';
@@ -217,7 +218,7 @@ export async function executeStoryRun(userId:string,runId:string) {
         target_dataset_key:run.result?.dataset_key,execution_mode:run.trigger==='manual'?'interactive':'automatic',
         metric_progress:checkpoint.metric_progress,save_metric_progress:saveCheckpoint,
         before_metric_series:()=>{if(p.publish_updates&&Date.now()>=researchUntil)throw new MetricWorkPendingError();},
-        on_metric_call:(search:boolean)=>{if(metricCalls>=16||search&&metricSearches>=8)throw new MetricWorkPendingError();metricCalls++;if(search)metricSearches++;}},run.trigger==='manual');}
+        on_metric_call:(search:boolean)=>{if(metricCalls>=16||search&&metricSearches>=8)throw new MetricWorkPendingError();metricCalls++;if(search)metricSearches++;}},run.trigger==='manual',storedTimeZone(prefs.time_zone) ?? undefined);}
       catch(error){if(!(error instanceof MetricWorkPendingError)||run.result?.mode==='charts'||!p.publish_updates)throw error;
         metricResult={status:'incomplete',reason:'Chart work slice reached; completed observations retained',datasets:[],added:0};}
       trackerOutcome=metricResult;checkpoint.metrics=metricResult;await saveCheckpoint();
@@ -424,6 +425,7 @@ export async function dispatchStoryResearch(userId?:string) {
     await reportProcessingFailure({userId:r.user_id,job:`story:${r.story_id}`,storyId:r.story_id,runId:r.id,title:'Followed story',stage:'Story research',error:new Error('Repeated execution timeout'),automatic:true,outcome:'stopped'});
   }
   const stories=await queryRows(`SELECT id,user_id,research_config,auto_enrich_schedule,last_enriched_at,story_type,metric_config,created_at,schedule_start_at,
+    (SELECT preferences->>'time_zone' FROM profiles WHERE user_id=stories.user_id) AS time_zone,
     EXISTS(SELECT 1 FROM story_runs r WHERE r.story_id=stories.id AND r.user_id=stories.user_id) AS has_runs FROM stories
     WHERE archived=false AND auto_enrich_schedule IS NOT NULL AND ($1::text IS NULL OR user_id=$1)`,[userId||null]);
   for(const story of stories) {
@@ -431,8 +433,9 @@ export async function dispatchStoryResearch(userId?:string) {
       if(!await automaticWorkAllowed(story.user_id,`story:${story.id}`))continue;
       const p=storyPolicy(story.research_config);
       if(p.expires_at&&Date.parse(p.expires_at)<=Date.now())continue;
-      if(story.story_type==='data'&&!metricDatasets(story.metric_config).some(d=>metricDatasetDue(d,metricSchedule(story.auto_enrich_schedule),new Date(),story.last_enriched_at)))continue;
-      const schedule=storySchedule(story.auto_enrich_schedule);if(!schedule)continue;
+      const timeZone = storedTimeZone(story.time_zone) ?? undefined;
+      if(story.story_type==='data'&&!metricDatasets(story.metric_config).some(d=>metricDatasetDue(d,metricSchedule(story.auto_enrich_schedule),new Date(),story.last_enriched_at,timeZone)))continue;
+      const schedule=storySchedule(story.auto_enrich_schedule,timeZone);if(!schedule)continue;
       const slot=storySlot(schedule);if(!slot)continue;
       // Only migrated success stamps count. Manual runs never consume an automatic slot.
       if(!story.has_runs&&story.last_enriched_at&&storySlot(schedule,new Date(story.last_enriched_at))===slot)continue;

@@ -16,8 +16,9 @@ vi.mock("../../lib/secrets.js", () => ({ getSecret: async () => "fixture" }));
 vi.mock("../../lib/firebase.js", () => ({
   getAuth: () => ({ getUser: async () => ({ emailVerified: true, email: "reader@example.com" }) }),
 }));
+const episodePrefs = vi.hoisted(() => ({ time_zone: null as string | null, youtube_episode_recap: { emailEnabled:true } }));
 vi.mock("../../lib/gemini.js", () => ({
-  getUserPrefs: async () => ({ youtube_episode_recap: { emailEnabled: true } }),
+  getUserPrefs: async () => episodePrefs,
 }));
 vi.mock("../../middleware/auth.js", () => ({
   requireAuth: (async (c, next) => {
@@ -139,3 +140,23 @@ it("rejects an invalid APP_ORIGIN before rendering a processing email", () => {
   vi.stubEnv("APP_ORIGIN", "https://reader.example.com/path");
   expect(() => processingFailureEmail({})).toThrow(/Invalid deployment setting APP_ORIGIN: expected an HTTPS origin/);
 });
+
+it.each([[null, "Sunday, 8 March 2026"], ["America/New_York", "Saturday, 7 March 2026"]])(
+  "keeps the installation episode mail date unless the owner selects a zone (%s)", async (zone, date) => {
+    vi.useFakeTimers({toFake:["Date"]});
+    try {
+      vi.setSystemTime(new Date("2026-03-08T04:30:00Z"));
+      episodePrefs.time_zone = zone;
+      vi.stubGlobal("fetch", send.mockReset().mockResolvedValue(new Response()));
+      vi.mocked(queryOne).mockReset().mockResolvedValueOnce({id:"item",ai_summary:"Summary"})
+        .mockResolvedValueOnce(null).mockResolvedValueOnce({id:"episode"});
+      const response = await digestsRoutes.request("/youtube-recap", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({article_id:"item"}),
+      });
+      expect(response.status).toBe(200);
+      expect(sentMail().html).toContain(date);
+    } finally {
+      episodePrefs.time_zone = null;
+      vi.useRealTimers();
+    }
+  });

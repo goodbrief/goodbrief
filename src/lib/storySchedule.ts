@@ -18,11 +18,11 @@ export interface StorySchedule {
 }
 
 /** Display the canonical story schedule, including pre-workspace field names. */
-export function formatStorySchedule(raw: unknown): string {
+export function formatStorySchedule(raw: unknown, defaultZone = scheduleTimeZone): string {
   if (!raw) return 'Manual checks';
   try {
     const s: StorySchedule = typeof raw === 'string' ? JSON.parse(raw) : raw as StorySchedule;
-    const zone = s.timezone || scheduleTimeZone;
+    const zone = s.timezone || defaultZone;
     new Intl.DateTimeFormat('en', { timeZone: zone });
     const hour = s.hour ?? 5;
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error();

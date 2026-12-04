@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { Modal } from "@/components/ui/modal";
 import { useEffect, useState, useMemo } from "react";
 import { http } from "@/lib/http";
@@ -161,7 +162,8 @@ function extractSections(data: Record<string, unknown>): Section[] {
  */
 function buildSeriesTimeline(
   dps: DataPoint[],
-  seriesKey: string
+  seriesKey: string,
+  timeZone?: string,
 ): { timestamp: string; value: number }[] {
   const [secKey, rId, col] = seriesKey.split("|");
   return dps
@@ -191,7 +193,7 @@ function buildSeriesTimeline(
 
       if (value === undefined) return null;
       return {
-        timestamp: new Date(dp.extracted_at).toLocaleDateString("en-GB", {
+        timestamp: new Date(dp.extracted_at).toLocaleDateString("en-GB", { timeZone,
           day: "numeric",
           month: "short",
         }),
@@ -227,11 +229,12 @@ function SeriesGraphModal({
   dps: DataPoint[];
   onClose: () => void;
 }) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [, rId, col] = seriesKey.split("|");
   // If rId is a plain numeric index fallback, omit it — just show the column name
   const isNumericId = /^\d+$/.test(rId);
   const label = isNumericId ? col.replace(/_/g, " ") : `${rId} · ${col.replace(/_/g, " ")}`;
-  const data = buildSeriesTimeline(dps, seriesKey);
+  const data = buildSeriesTimeline(dps, seriesKey, timeZone);
 
 
   return (
@@ -370,6 +373,7 @@ function SectionTable({
 // ── main component ────────────────────────────────────────────────────────────
 
 export default function CrawlerDataPanel({ feed, refreshKey }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [dataPoints, setDataPoints] = useState<DataPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
@@ -402,7 +406,7 @@ export default function CrawlerDataPanel({ feed, refreshKey }: Props) {
   if (!schema) return null;
 
   const latestTs = dataPoints.length
-    ? new Date(dataPoints[dataPoints.length - 1].extracted_at).toLocaleString()
+    ? new Date(dataPoints[dataPoints.length - 1].extracted_at).toLocaleString(undefined, { timeZone })
     : null;
 
   return (

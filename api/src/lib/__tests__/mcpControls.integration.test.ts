@@ -8,6 +8,8 @@ vi.mock('../db.js',()=>({getPool:()=>state.pool,query:(sql:string,args:unknown[]
   queryRows:async(sql:string,args:unknown[])=>(await state.pool.query(sql,args)).rows}));
 vi.mock('../secrets.js',()=>({getSecret:async()=>''}));
 vi.mock('../firebase.js',()=>({getAuth:()=>({verifyIdToken:vi.fn()})}));
+import { executeReadTool } from '../mcpReadTools.js';
+import { scheduleTimeZone } from '../cloudResources.js';
 import {executeControl} from '../mcpControlTools.js';
 const url=process.env.MCP_TEST_DATABASE_URL;
 describe.skipIf(!url)('MCP user controls through real UI routes and PostgreSQL',()=>{
@@ -34,6 +36,20 @@ describe.skipIf(!url)('MCP user controls through real UI routes and PostgreSQL',
     expect(rows[0].preferences.model_preferences).toEqual({podcast_summary:'existing',digest:'new-model'});
     expect(rows[0].preferences.api_keys.gemini).toBe('test-secret-not-returned');
     expect(rows[1].preferences.model_preferences.digest).toBe('bob-private');
+  });
+  it('reads and writes the owner time zone through MCP and clears to the installation default', async () => {
+    const read = (owner: string) => executeReadTool(owner, new Set(['settings:read']), 'get_user_settings', {});
+    const write = (time_zone: unknown) => executeControl('alice', 'update_user_settings', {settings:{time_zone}}, new Set(['settings','ai_actions']));
+    const fallback = {settings:{time_zone:null},schedule_timezone:scheduleTimeZone};
+    expect(await read('alice')).toMatchObject(fallback);
+    for (const clear of [null, '']) {
+      await write('Asia/Tokyo');
+      for (const invalid of ['Bad/Zone', '+05:30', ' ', 7]) await expect(write(invalid)).rejects.toThrow('time_zone');
+      expect(await read('alice')).toMatchObject({settings:{time_zone:'Asia/Tokyo'},schedule_timezone:'Asia/Tokyo'});
+      expect(await read('bob')).toMatchObject(fallback);
+      await write(clear);
+      expect(await read('alice')).toMatchObject(fallback);
+    }
   });
   it('can reset a custom prompt without erasing other feature prompts',async()=>{
     const rights=new Set(['settings','ai_actions']);

@@ -1,4 +1,4 @@
-import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { StorySchedule } from "@/lib/storySchedule";
 import { errorMessage } from "@/lib/errorMessage";
 import { useEffect, useRef, useState } from 'react';
@@ -25,11 +25,12 @@ export interface MonitoringDraft {
 
 /** Compact editorial controls; advanced details stay out of the reading surface. */
 export default function StoryMonitoring({story,onChanged,onDraftChange,onDraftSave,draftBusy=false}:{story:Story;onChanged:()=>void;onDraftChange?:(value: Partial<MonitoringDraft>)=>void;onDraftSave?:(value: Partial<MonitoringDraft>)=>Promise<void>;draftBusy?:boolean}) {
+  const { zone, draftZone } = useReaderTimeZone();
   const isDraft=!!onDraftSave;
   const [open,setOpen]=useState(isDraft),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [config,setConfig]=useState({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});
   const [name,setName]=useState(story.name),[brief,setBrief]=useState(story.description);
-  const [schedule,setSchedule]=useState<StorySchedule>(()=>{try{return JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1};}catch{return {frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1};}});
+  const [schedule,setSchedule]=useState<StorySchedule>(()=>{try{return JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:draftZone,days:[1],day:1};}catch{return {frequency:'daily',hour:5,timezone:draftZone,days:[1],day:1};}});
   const [globalModels,setGlobalModels]=useState<Record<string,string>|null>(null);
   useEffect(()=>{if(!open)return;let live=true;Promise.all([fetchUserPreferences(),fetchAISettingsDefaults()]).then(([prefs,defaults])=>{if(live)setGlobalModels({...defaults.models,...prefs.model_preferences});}).catch(()=>{if(live)setGlobalModels(null);});return()=>{live=false;};},[open]);
   const modelName=(id:string)=>AVAILABLE_MODELS.find(m=>m.value===id)?.label||id;
@@ -38,7 +39,7 @@ export default function StoryMonitoring({story,onChanged,onDraftChange,onDraftSa
   const [enabled,setEnabled]=useState(!!story.autoEnrichSchedule);
   const [draftVersion,setDraftVersion]=useState(story.configVersion);
   const draftStoryId=useRef(story.id);
-  useEffect(()=>{const changedStory=draftStoryId.current!==story.id;if(open&&!changedStory&&!isDraft)return;draftStoryId.current=story.id;if(changedStory){setOpen(isDraft);setError('');}setConfig({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});setName(story.name);setBrief(story.description);setEnabled(!!story.autoEnrichSchedule);setDraftVersion(story.configVersion);try{setSchedule(JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1});}catch{setSchedule({frequency:'daily',hour:5,timezone:scheduleTimeZone,days:[1],day:1});}},[story.id,story.configVersion,open,isDraft]);
+  useEffect(()=>{const changedStory=draftStoryId.current!==story.id;if(open&&!changedStory&&(!isDraft||draftVersion===story.configVersion))return;draftStoryId.current=story.id;if(changedStory){setOpen(isDraft);setError('');}setConfig({...DEFAULT_RESEARCH_CONFIG,...story.researchConfig});setName(story.name);setBrief(story.description);setEnabled(!!story.autoEnrichSchedule);setDraftVersion(story.configVersion);try{setSchedule(JSON.parse(story.autoEnrichSchedule||'null')||{frequency:'daily',hour:5,timezone:draftZone,days:[1],day:1});}catch{setSchedule({frequency:'daily',hour:5,timezone:draftZone,days:[1],day:1});}},[story.id,story.configVersion,open,isDraft,draftZone,draftVersion]);
   useEffect(()=>{onDraftChange?.({name,description:brief,research_config:config,auto_enrich_schedule:enabled?JSON.stringify(schedule):null});},[name,brief,config,schedule,enabled,onDraftChange]);
   const edit=<K extends keyof typeof config>(key: K, value: typeof config[K])=>setConfig(p=>({...p,[key]:value}));
   const save=async()=>{
@@ -56,7 +57,7 @@ export default function StoryMonitoring({story,onChanged,onDraftChange,onDraftSa
   return <section className="border-b border-border pb-5 mb-5">
     {!isDraft&&<div className="flex items-start justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">{story.icon} {story.name}</h1>
-        <p className="text-sm text-muted-foreground mt-2">{story.researchConfig?.sources==='web'?'Web research':story.researchConfig?.sources==='both'?'GoodBrief + web':'GoodBrief only'} · {story.archived?'Paused':formatStorySchedule(story.autoEnrichSchedule)} · {story.researchConfig?.publication==='always'?'Every report':'Material changes only'}</p>
+        <p className="text-sm text-muted-foreground mt-2">{story.researchConfig?.sources==='web'?'Web research':story.researchConfig?.sources==='both'?'GoodBrief + web':'GoodBrief only'} · {story.archived?'Paused':formatStorySchedule(story.autoEnrichSchedule, zone)} · {story.researchConfig?.publication==='always'?'Every report':'Material changes only'}</p>
       </div><div className="flex gap-1">
         <Button size="sm" variant="outline" onClick={run} disabled={busy}>{busy?<Loader2 className="w-4 h-4 animate-spin"/>:<Play className="w-4 h-4"/>}<span className="ml-1">Check now</span></Button>
         <Button size="sm" variant="ghost" onClick={()=>setOpen(!open)} aria-expanded={open}><Settings2 className="w-4 h-4 mr-1"/>Monitoring</Button>

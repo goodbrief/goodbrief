@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 export interface MarketOffHoursQuote {
   formattedPrice?: string;
   kind: "futures" | "pre" | "post";
@@ -12,6 +13,7 @@ export interface MarketOffHoursQuote {
   expiresAt: number;
 }
 export default function MarketOffHours({ quote, snapshot = false }: { quote?: MarketOffHoursQuote; snapshot?: boolean }) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   if (!quote || !Number.isFinite(quote.price) || !Number.isFinite(quote.change) ||
       !Number.isFinite(quote.asOf) || !Number.isFinite(quote.expiresAt) ||
       (!snapshot && quote.expiresAt <= Date.now())) return null;
@@ -28,7 +30,7 @@ export default function MarketOffHours({ quote, snapshot = false }: { quote?: Ma
   if (!Number.isFinite(date.getTime())) return null;
   const proxy = quote.proxyFor ? ` (custom proxy for ${quote.proxyFor})`
     : quote.proxy && !snapshot ? " (proxy, not the Nasdaq Composite)" : "";
-  const detail = `${quote.label}${proxy} (${quote.symbol}): ${snapshot ? snapshotPrice : `${price} ${quote.currency}`}, ${change} vs ${baseline}. As of ${date.toLocaleString()}. Quotes may be delayed.`;
+  const detail = `${quote.label}${proxy} (${quote.symbol}): ${snapshot ? snapshotPrice : `${price} ${quote.currency}`}, ${change} vs ${baseline}. As of ${date.toLocaleString(undefined, { timeZone })}. Quotes may be delayed.`;
   return (
     <div className="mt-1 grid min-w-0 grid-cols-[auto_minmax(0,1fr)_4rem] items-baseline gap-x-2 text-[10px] leading-tight"
       role="note" aria-label={detail} title={detail}>

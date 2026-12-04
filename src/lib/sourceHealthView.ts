@@ -111,8 +111,8 @@ export const healthReasons: Record<string,string> = {
  size:'Source exceeds the download size limit; not an unsupported format',
  temporary:'Processing or network failure',
 };
-export const healthDate = (value: string) => value && Number.isFinite(new Date(value).getTime())
- ? new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
+export const healthDate = (value: string,timeZone?: string) => value && Number.isFinite(new Date(value).getTime())
+ ? new Date(value).toLocaleDateString(undefined,{timeZone,day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 export function healthAge(value: string) {
  if(!value || !Number.isFinite(new Date(value).getTime())) return '';
  const days=Math.floor((Date.now()-new Date(value).getTime())/86400000);

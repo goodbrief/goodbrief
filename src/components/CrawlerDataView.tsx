@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { useEffect, useState } from "react";
 import { http } from "@/lib/http";
 import { BarChart2, Table2, ChevronDown, ChevronUp, TrendingUp } from "lucide-react";
@@ -18,10 +19,10 @@ function isNumeric(val: unknown): val is number {
   return typeof val === "number" && !isNaN(val);
 }
 
-function flattenForChart(dataPoints: DataPoint[]): { timestamp: string; [key: string]: unknown }[] {
+function flattenForChart(dataPoints: DataPoint[], timeZone?: string): { timestamp: string; [key: string]: unknown }[] {
   return dataPoints.map((dp) => {
     const flat: Record<string, unknown> = {
-      timestamp: new Date(dp.extracted_at).toLocaleDateString("en-GB", {
+      timestamp: new Date(dp.extracted_at).toLocaleDateString("en-GB", { timeZone,
         day: "numeric", month: "short",
       }),
     };
@@ -65,6 +66,7 @@ const CHART_COLORS = [
 ];
 
 export default function CrawlerDataView({ feed }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [dataPoints, setDataPoints] = useState<DataPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -91,7 +93,7 @@ export default function CrawlerDataView({ feed }: Props) {
   const schema = feed.extractionConfig?.json_schema as Record<string, unknown> | null | undefined;
   if (!schema) return null;
 
-  const flatData = flattenForChart(dataPoints);
+  const flatData = flattenForChart(dataPoints, timeZone);
   const numericKeys = getNumericKeys(flatData);
   const hasChartData = numericKeys.length > 0 && dataPoints.length > 1;
 
@@ -225,7 +227,7 @@ export default function CrawlerDataView({ feed }: Props) {
                     </tbody>
                   </table>
                   <div className="px-2.5 py-1.5 bg-secondary/30 text-muted-foreground text-[10px]">
-                    Latest extraction · {new Date(dataPoints[dataPoints.length - 1].extracted_at).toLocaleString()}
+                    Latest extraction · {new Date(dataPoints[dataPoints.length - 1].extracted_at).toLocaleString(undefined, { timeZone })}
                   </div>
                 </div>
               )}

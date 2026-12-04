@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -42,6 +43,7 @@ const DIRECTION_OPTIONS = [
 ] as const;
 
 export default function CreateStoryDialog({ open, onOpenChange, onCreated }: Props) {
+  const { zone } = useReaderTimeZone();
   const { toast } = useToast();
   const [mode, setMode] = useState<Mode>("follow");
   const [name, setName] = useState("");
@@ -92,7 +94,7 @@ export default function CreateStoryDialog({ open, onOpenChange, onCreated }: Pro
         };
         const schedule = JSON.stringify(metricEnrichSchedule(metricFrequency));
         const story = await createStory(name.trim(), description.trim(), "📈", schedule, "data", cfg,{sources:'web',publish_updates:false});
-        toast({ title: "Story created", description: `"${story.name}" will check ${metricEnrichScheduleLabel(metricFrequency)}` });
+        toast({ title: "Story created", description: `"${story.name}" will check ${metricEnrichScheduleLabel(metricFrequency, zone)}` });
         reset(); onOpenChange(false); onCreated(story);
       }
     } catch (err: unknown) {
@@ -259,7 +261,7 @@ export default function CreateStoryDialog({ open, onOpenChange, onCreated }: Pro
             </div>
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground px-1">
               <Zap className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-              <span>Grounded search will check for a new data point <strong className="text-foreground">{metricEnrichScheduleLabel(metricFrequency)}</strong></span>
+              <span>Grounded search will check for a new data point <strong className="text-foreground">{metricEnrichScheduleLabel(metricFrequency, zone)}</strong></span>
             </div>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => setMode("data_step1")}><ChevronLeft className="w-4 h-4 mr-1" />Back</Button>

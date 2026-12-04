@@ -2,11 +2,11 @@ import type { LLMRequest } from "../llm.js";
 import type { Pool } from "pg";
 import {afterEach,beforeAll,beforeEach,describe,it,expect,vi} from 'vitest';
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
-const state=vi.hoisted(()=>({pool:null as Pool | null,llm:vi.fn()}));
+const state=vi.hoisted(()=>({pool:null as Pool | null,llm:vi.fn(),prefs:vi.fn(async () => ({} as {time_zone?:string}))}));
 vi.mock('../db.js',()=>({getPool:()=>state.pool,query:(s:string,p:unknown[])=>state.pool.query(s,p),
   queryRows:async(s:string,p:unknown[])=>(await state.pool.query(s,p)).rows,queryOne:async(s:string,p:unknown[])=>(await state.pool.query(s,p)).rows[0]||null}));
 vi.mock('../llm.js',()=>({callLLM:state.llm}));
-vi.mock('../gemini.js',()=>({getUserPrefs:async()=>({})}));
+vi.mock('../gemini.js',()=>({getUserPrefs:state.prefs}));
 vi.mock('../aiModels.js',()=>({getModelPreference:()=> 'gemini-test'}));
 vi.mock('../sourceHealth.js',()=>({automaticWorkAllowed:async()=>true}));
 vi.mock('../errorLogger.js',()=>({logError:vi.fn()}));
@@ -233,6 +233,14 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     await expect(proposeStoryChange('bob',s.id,'Change it')).rejects.toThrow('not found');
     await saveStory('alice',{auto_enrich_schedule:null},s.id);
   });
+  it('keeps the installation zone in story setup guidance and uses the saved zone for a personal draft', async () => {
+    for (const zone of [undefined, 'Asia/Tokyo']) {
+      state.prefs.mockResolvedValueOnce({time_zone:zone});
+      state.llm.mockResolvedValueOnce({text:JSON.stringify({action:'none',explanation:'Choose a schedule.',changes_json:'{}'})});
+      await proposeStoryDraft('alice',{name:'Fixture draft'},'Choose a schedule');
+      expect(state.llm.mock.lastCall[0].system).toContain('weekly Auto spread at 05:00 '+(zone || 'Europe/Zurich')+'.');
+    }
+  });
   it('uses the same assistant for setup without creating a story, history or a run',async()=>{
     const before=(await state.pool.query('SELECT count(*) FROM stories')).rows[0].count;
     state.llm.mockResolvedValue({text:JSON.stringify({action:'edit',explanation:'A precise monitoring brief',suggestions:['Only confirmed availability','Include official announcements'],changes_json:JSON.stringify({name:'Swiss tyres',description:'Track 235/40 R19 96Y, orderable in Switzerland. Preserve baseline CHF 232.77.',research_config:{criteria:'Verified stock and shipping'}})})});
@@ -298,6 +306,20 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     expect(three.next_before).toBeNull();
     await expect(listStoryRuns('bob',s.id,one.next_before!,2)).rejects.toThrow('cursor');
     expect((await listStoryRuns('alice',s.id,undefined,2,true)).runs).toEqual([]);
+  });
+  it('saves and dispatches implicit story zones per owner while honoring explicit zones', async () => {
+    for (const [owner, zone] of [['zone-west','America/New_York'],['zone-east','Asia/Tokyo']]) {
+      await state.pool.query('INSERT INTO profiles(user_id,preferences) VALUES ($1,$2)',[owner,{time_zone:zone}]);
+      const story = await saveStory(owner,{name:'Fixture schedule',auto_enrich_schedule:'daily'});
+      expect(JSON.parse(story.auto_enrich_schedule).timezone).toBe(zone);
+      // A pre-existing schedule with no stored zone must also use the owner's clock.
+      await state.pool.query("UPDATE stories SET auto_enrich_schedule='daily',schedule_start_at=now()-interval '3 days' WHERE id=$1",[story.id]);
+      await dispatchStoryResearch(owner);
+      const rows = (await state.pool.query('SELECT run_key FROM story_runs WHERE user_id=$1 AND story_id=$2',[owner,story.id])).rows;
+      expect(rows).toEqual([{run_key:expect.stringContaining('scheduled:'+zone+':')}]);
+      const explicit = await saveStory(owner,{name:'Fixed calendar',auto_enrich_schedule:JSON.stringify({frequency:'daily',timezone:'UTC'})});
+      expect(JSON.parse(explicit.auto_enrich_schedule).timezone).toBe('UTC');
+    }
   });
   it('manual checks do not consume an already-due scheduled slot',async()=>{
     responses(false);const s=await saveStory('alice',{name:'Tesla',auto_enrich_schedule:JSON.stringify({frequency:'hourly'})});

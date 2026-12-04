@@ -1,8 +1,10 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { useEffect,useState } from 'react';
 import { http } from '@/lib/http';
 import { Button } from '@/components/ui/button';
 type Incident={fingerprint:string;operation:string;category:string;model:string;status:string;action:string;attempts:number;last_seen:string;latest_log_id:string;email_status:string};
 export default function AdminIncidents({onInspect}:{onInspect:(id:string)=>void}) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [items,setItems]=useState<Incident[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(true);
   const [blocked,setBlocked]=useState(0);
   async function load(){setBusy(true);setError('');try{const data=await http.get<{incidents:Incident[];notification_backlog?:{blocked:number}}>('/api/admin/incidents');if(!Array.isArray(data.incidents))throw new Error('Invalid status');setItems(data.incidents);setBlocked(Number(data.notification_backlog?.blocked||0));}catch{setError('Incident status could not be loaded. This is not confirmation that everything is healthy.');}finally{setBusy(false);}}
@@ -11,7 +13,7 @@ export default function AdminIncidents({onInspect}:{onInspect:(id:string)=>void}
   const row=(i:Incident)=><li key={i.fingerprint} className="py-3 border-b last:border-0 space-y-1">
     <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium text-sm">{i.operation} · {i.category.replace(/_/g,' ')}</span><button className="text-sm text-primary underline" onClick={()=>onInspect(i.latest_log_id)}>Inspect log</button></div>
     <p className="text-sm text-muted-foreground">{i.action}</p>
-    <p className="text-xs text-muted-foreground">{i.attempts} recorded executions · Last failure {new Date(i.last_seen).toLocaleString()} · {i.model}</p>
+    <p className="text-xs text-muted-foreground">{i.attempts} recorded executions · Last failure {new Date(i.last_seen).toLocaleString(undefined, { timeZone })} · {i.model}</p>
     <p className="text-xs">{i.email_status==='sent'?'Email accepted by mail provider':i.email_status==='uncertain'?'Email delivery unconfirmed — inspect mail configuration':i.email_status==='pending'?'Email queued':i.status==='action_required'?'Notification due at the next evaluation':'No email: recurrence threshold not reached'}</p>
   </li>;
   return <section aria-label="Current system incidents" className="space-y-3">

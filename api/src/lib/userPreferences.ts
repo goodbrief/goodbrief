@@ -45,6 +45,7 @@ export interface UserPreferences extends Record<string, unknown> {
   podcast_episode_recap?: RecapSettings;
   youtube_episode_recap?: RecapSettings;
   recaps?: Record<string, RecapSettings>;
+  time_zone?: string | null;
   recap_output_language?: string;
   recap_source_filters?: RecapSourceFilters;
   recap_extras?: Record<string, {

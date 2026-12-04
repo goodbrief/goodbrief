@@ -1,3 +1,4 @@
+import { userTimeZone } from "./scheduleTimeZone.js";
 import { scheduleTimeZone } from "./cloudResources.js";
 import { newsletters } from "../adapters/registry.js";
 import { createHash } from "node:crypto";
@@ -47,7 +48,7 @@ const searchKinds = ["article","recap","story",...searchableLibraryKinds];
 export const readToolDefinitions = [
   def('get_recap_status','Read your own current recap execution status, scheduled slot, attempt count, retry time and uncertain provider usage. Queued is not completed. No checkpoint text, tokens, secrets or other users. Stopped runs require explicit user consent before generate_recap scheduled=true retryFailed=true.', ['recaps:read'],{}),
   def('get_x_usage','Read your own X API request attempts and returned News/posts/users/media by source and operation. 7/30/90 UTC days, only since tracking was enabled. Counts include repeated reads; not invoice units or guaranteed billable costs. No provider payloads, tokens or other users.', ['articles:read'], { days: { type:'integer',enum:[7,30,90],default:30 },feed_id:id }),
-  def('get_user_settings','Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. Supplied groups in update_user_settings replace that group except the documented per-key merges.', ['settings:read'],{}),
+  def('get_user_settings','Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, the stored settings.time_zone and effective schedule_timezone, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. Supplied groups in update_user_settings replace that group except the documented per-key merges.', ['settings:read'],{}),
   def('list_user_notifications','Read your own processing and personal-key notifications, including delivery state, pending retries and recovery notices. Paginated over retained history; never returns administrator incidents, security records, raw errors or credentials. Requires settings:read; article/story/recap details also require their respective read scopes. Use get_source_health and apply_source_health_decisions for current status and permitted recovery actions; an old notification is not proof the problem still exists.', ['settings:read'],pageProperties),
   def('get_source_health','Read current source reliability, silent newsletters/feeds, suspended work, cleanup deadlines, review settings and recent lifecycle history. No network probes or writes. 7/30/90-day statistics; recent history limits are explicit, not a complete audit export. Stories require stories:read, usage requires settings:read, recap counts require recaps:read. Use work_key/version for safe cleanup decisions. Silence is not proof a source is dead.', ['articles:read'], {days:{type:'integer',enum:[7,30,90],default:90}}),
   def("search", `Search all retained owned content: articles${newsletters.length ? " including " + newsletters.map(n => n.sourceLabel).join(", ") : ""}, attached filenames/extracted document text, article chats/transcripts, notes, recaps, stories, story chat/history/metrics, snapshots, structured PDF issues, archived newsletters${newsletters.map(n => ", " + n.libraryLabel).join("")} and structured entries. Attachment matches include attachment_uri and preview_url; use preview_attachment for exact passage/page locations. Indexed full-text matching, not arbitrary substring matching. No implicit date cutoff. Article filters restrict to article results. Tags mean actual membership. Credentials/admin data excluded.`, readScopes, {
@@ -286,7 +287,8 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
   if(name==='get_user_settings') {
     scope(scopes,'settings:read');
     const row=await queryOne(`SELECT jsonb_build_object(${USER_SETTINGS_KEYS.map(k=>`'${k}',preferences->'${k}'`).join(',')}) AS settings FROM profiles WHERE user_id=$1`,[userId]);
-    return {settings:projectSettings(row?.settings||{}),defaults:{models:DEFAULT_MODEL_PREFERENCES,prompts:DEFAULT_FEATURE_PROMPTS,recap_prompts:DEFAULT_PROMPTS},schedule_timezone:scheduleTimeZone};
+    const settings = {time_zone: null, ...row?.settings};
+    return {settings:projectSettings(settings),defaults:{models:DEFAULT_MODEL_PREFERENCES,prompts:DEFAULT_FEATURE_PROMPTS,recap_prompts:DEFAULT_PROMPTS},schedule_timezone:userTimeZone(settings, scheduleTimeZone)};
   }
   if(name==='list_user_notifications') {
     scope(scopes,'settings:read');

@@ -248,16 +248,16 @@ async function resolveRedirectUrl(redirectUrl: string): Promise<string | null> {
 }
 
 
-export async function syncStoryMetrics(model:string,story:MetricStory,manual:boolean) {
+export async function syncStoryMetrics(model:string,story:MetricStory,manual:boolean,timeZone?:string) {
   const datasets=metricDatasets(story.metric_config), schedule=metricSchedule(story.auto_enrich_schedule);
   const results:MetricSeriesResult[]=[];
   for(const dataset of datasets) {
     story.signal?.throwIfAborted();
     if(story.target_dataset_key && dataset.key!==story.target_dataset_key)continue;
-    if(!manual&&!metricDatasetDue(dataset,schedule,new Date(),story.last_enriched_at))continue;
+    if(!manual&&!metricDatasetDue(dataset,schedule,new Date(),story.last_enriched_at,timeZone))continue;
     const start=new Date();
     const result=await processMetricStory(model,{...story,name:dataset.title||story.name,metric_config:dataset,dataset_key:dataset.key});
-    const automatic=metricAutomaticResult(dataset.automaticSync,result.status,schedule,start,new Date());
+    const automatic=metricAutomaticResult(dataset.automaticSync,result.status,schedule,start,new Date(),timeZone);
     // A combined narrative publishes independently; it has no separate chart
     // scheduler. Do not advertise a retry clock that nothing will dispatch.
     if(story.story_type!=='data'&&storyPolicy(story.research_config).publish_updates)delete automatic.nextRetryAt;

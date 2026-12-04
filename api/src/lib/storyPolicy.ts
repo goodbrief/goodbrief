@@ -71,13 +71,13 @@ export interface StorySchedule {
   month_interval: number; monthly_type: 'day_of_month' | 'relative_weekday';
   week_ordinal: number; monthly_day_of_week: number;
 }
-export function storySchedule(raw: unknown): StorySchedule | null {
+export function storySchedule(raw: unknown, defaultZone = scheduleTimeZone): StorySchedule | null {
   if (raw == null || raw === '') return null;
   let value = raw;
   if (typeof value === 'string') { try { value = JSON.parse(value); } catch { value = {frequency:value}; } }
   if (!value || typeof value !== 'object') throw new Error('Invalid story schedule');
   const r = value as Partial<StorySchedule> & {day_of_week?: number; day_of_month?: number};
-  const s: StorySchedule = { frequency:r.frequency, timezone:r.timezone || scheduleTimeZone, hour:r.hour ?? 5,
+  const s: StorySchedule = { frequency:r.frequency, timezone:r.timezone || defaultZone, hour:r.hour ?? 5,
     ...(r.mode !== undefined ? {mode:r.mode} : {}),
     days:r.days ?? [r.day_of_week ?? 1], day:r.day ?? r.day_of_month ?? 1, at:r.at ?? null,
     every_x_days:r.every_x_days ?? 3, reference_date:r.reference_date ?? '2026-01-01',

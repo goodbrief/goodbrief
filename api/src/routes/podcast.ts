@@ -1,4 +1,5 @@
 import { readerOrigin } from "../lib/publicOrigins.js";
+import { userTimeZone } from "../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../lib/cloudResources.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { adapterRecaps } from "../adapters/registry.js";
@@ -249,7 +250,7 @@ podcastRoutes.get("/:token", async (c) => {
   const token = c.req.param("token");
 
   const profile = await queryOne(
-    `SELECT user_id FROM profiles WHERE podcast_feed_token = $1`,
+    `SELECT user_id, preferences->>'time_zone' AS time_zone FROM profiles WHERE podcast_feed_token = $1`,
     [token],
   );
   if (!profile) return c.text("Feed not found", 404);
@@ -272,13 +273,14 @@ podcastRoutes.get("/:token", async (c) => {
   const feedUrl = publicPodcastFeedUrl(token);
   const reader = readerOrigin();
 
+  const timeZone = userTimeZone(profile, scheduleTimeZone);
   const items = episodes
     .map((ep) => {
       const object = recapAudioObject(ep.audio_url, profile.user_id);
       if (!object || !digestIdPattern.test(ep.id)) return "";
       const enclosure = publicPodcastEnclosureUrl(ep.id, recapAudioProof(token, ep.id));
       const pubDate = rfc2822(new Date(ep.created_at));
-      const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: scheduleTimeZone })}`;
+      const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone })}`;
       let description: string;
       if (ep.digest_type === "youtube_episode" || ep.digest_type === "podcast_episode") {
         const content = typeof ep.content === "string" ? JSON.parse(ep.content) : ep.content;

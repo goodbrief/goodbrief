@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState, useEffect, useCallback } from "react";
 import { http } from "@/lib/http";
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default function ArticleComments({ articleId }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const { toast } = useToast();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,8 +89,8 @@ export default function ArticleComments({ articleId }: Props) {
 
   const formatDate = (iso: string) => {
     const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) +
-      " at " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(undefined, { timeZone, month: "short", day: "numeric", year: "numeric" }) +
+      " at " + d.toLocaleTimeString(undefined, { timeZone, hour: "2-digit", minute: "2-digit" });
   };
 
   return (

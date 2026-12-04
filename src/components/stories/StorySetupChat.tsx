@@ -1,4 +1,4 @@
-import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { MonitoringDraft } from "./StoryMonitoring";
 import { errorMessage } from "@/lib/errorMessage";
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -17,14 +17,15 @@ interface StoryDraft extends MonitoringDraft {
   metric_config: Story["metricConfig"];
 }
 
-const initialDraft = (): StoryDraft =>({name:'',description:'',icon:'📖',story_type:'narrative',metric_config:null,
-  auto_enrich_schedule:JSON.stringify({frequency:'weekly',mode:'auto',hour:5,timezone:scheduleTimeZone}),
+const initialDraft = (draftZone?: string): StoryDraft =>({name:'',description:'',icon:'📖',story_type:'narrative',metric_config:null,
+  auto_enrich_schedule:JSON.stringify({frequency:'weekly',mode:'auto',hour:5,timezone:draftZone}),
   research_config:{...DEFAULT_RESEARCH_CONFIG}});
 
 /** A disposable draft of the same configuration edited by Monitoring/Edit chat.
  * AI calls propose only; creating the story is a separate explicit transaction. */
 export default function StorySetupChat({onCreated,onCancel}:{onCreated:(story:Story)=>void;onCancel:()=>void}) {
-  const [review,setReview]=useState(false),[draft,setDraft]=useState(initialDraft);
+  const { draftZone } = useReaderTimeZone();
+  const [review,setReview]=useState(false),[draft,setDraft]=useState(() => initialDraft(draftZone));
   const current=useRef(draft),alive=useRef(true),requesting=useRef(false);
   const [revision,setRevision]=useState(0),[input,setInput]=useState(''),[messages,setMessages]=useState<Message[]>([]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[suggestions,setSuggestions]=useState<string[]>([]);

@@ -145,7 +145,7 @@ Read current source reliability, silent newsletters/feeds, suspended work, clean
 
 ## get_user_settings
 
-Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. Supplied groups in update_user_settings replace that group except the documented per-key merges.
+Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, the stored settings.time_zone and effective schedule_timezone, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. Supplied groups in update_user_settings replace that group except the documented per-key merges.
 
 **Discovery grants** `settings:read`
 
@@ -165,7 +165,7 @@ Read saved non-secret personal AI models, prompts, recap schedules/delivery, aud
 
 </details>
 
-<!-- Discovery fingerprint: 231f361b6dcfe9cb1fb294cfe05da86584d97258bfa126a6ea0b7f205b65448f -->
+<!-- Discovery fingerprint: 822d6fe9f1186fd1e3805386fe9afce0d79cdcaffdfbba243d80d8024f27d239 -->
 
 ## get_x_usage
 

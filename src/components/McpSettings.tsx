@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { newsletterSuffix } from "@/adapters/registry";
 import { Modal } from "@/components/ui/modal";
@@ -25,6 +26,7 @@ const SCOPE_NAMES: Record<string, string> = {
 
 
 export default function McpSettings({ open, onClose, onBack }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -181,7 +183,7 @@ export default function McpSettings({ open, onClose, onBack }: Props) {
                       <p className="text-sm font-semibold truncate">{connection.client_name}</p>
                       <p className="text-[10px] text-muted-foreground">Client-provided name</p>
                       <div className="flex flex-wrap gap-1 mt-1.5">{connection.scope.split(/\s+/).filter(Boolean).map((scope) => <span key={scope} className="text-[10px] rounded bg-secondary px-1.5 py-0.5">{SCOPE_NAMES[scope] || scope}</span>)}</div>
-                      <p className="text-[11px] text-muted-foreground mt-2">{connection.last_used_at ? `Last used ${new Date(connection.last_used_at).toLocaleString()}` : `Connected ${new Date(connection.created_at).toLocaleString()}`}</p>
+                      <p className="text-[11px] text-muted-foreground mt-2">{connection.last_used_at ? `Last used ${new Date(connection.last_used_at).toLocaleString(undefined, { timeZone })}` : `Connected ${new Date(connection.created_at).toLocaleString(undefined, { timeZone })}`}</p>
                     </div>
                     <button onClick={() => revoke(connection.id)} disabled={busy} className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive" title="Revoke"><Trash2 className="w-4 h-4" /></button>
                     </div>

@@ -1,3 +1,5 @@
+import { userTimeZone } from "./scheduleTimeZone.js";
+import { scheduleTimeZone } from "./cloudResources.js";
 import { getPool } from './db.js';
 import {safeDiagnostics} from './processingDiagnostics.js';
 import { queryRows } from './boundedReadDb.js';
@@ -54,7 +56,9 @@ export async function saveStory(userId: string, input: Record<string, unknown>, 
       if (ids.length && (await client.query(`SELECT id FROM ${table} WHERE user_id=$1 AND id=ANY($2::uuid[])`,[userId,ids])).rowCount!==ids.length) throw new Error('Source/tag not found');
     }
     // Validate common schedule fields even when retaining richer legacy metric fields.
-    const normalizedSchedule=storySchedule(data.auto_enrich_schedule);
+    const preferences = data.auto_enrich_schedule && (await client.query(
+      "SELECT preferences->>'time_zone' AS time_zone FROM profiles WHERE user_id=$1", [userId])).rows[0];
+    const normalizedSchedule=storySchedule(data.auto_enrich_schedule, userTimeZone(preferences, scheduleTimeZone));
     // Existing metric schedules retain their richer adapter schedule contract.
     const peers=normalizedSchedule?.mode==='auto' ? (await client.query(
       'SELECT auto_enrich_schedule FROM stories WHERE user_id=$1 AND archived=false AND auto_enrich_schedule IS NOT NULL AND ($2::uuid IS NULL OR id<>$2)',[userId,id||null])).rows : [];

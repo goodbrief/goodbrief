@@ -1,8 +1,11 @@
+import { storedTimeZone } from "./scheduleTimeZone.js";
+
 // Small closed JSON-schema subset, shared by tool discovery and runtime validation.
 // Never trust a client to enforce tool schemas.
 export type Schema = {
   type?: string; anyOf?: Schema[]; properties?: Record<string, Schema>; required?: string[];
   additionalProperties?: false | Schema; enum?: unknown[]; pattern?: string;
+  format?: "iana-time-zone";
   maxLength?: number; minLength?: number; minimum?: number; maximum?: number;
   items?: Schema; maxItems?: number; maxProperties?: number;
 };
@@ -17,6 +20,7 @@ export const uuid: Schema = {...string(36),pattern:'^[0-9a-fA-F]{8}-[0-9a-fA-F]{
 export const record = (value:Schema): Schema => ({type:'object',additionalProperties:value,maxProperties:100});
 export function validateControl(value:unknown,schema:Schema,path='arguments'): void {
   const fail=()=>{throw new Error(`Invalid or unsupported field: ${path}`);};
+  if (schema.format === 'iana-time-zone') storedTimeZone(value);
   if(schema.anyOf) {
     for(const candidate of schema.anyOf){try{validateControl(value,candidate,path);return;}catch{/* try the next closed alternative */}}
     return fail();
@@ -61,6 +65,7 @@ export const APPEARANCE_SCHEMA=object({theme:choice('standard','bloomberg','appl
 export const USER_SETTINGS_SCHEMA=object({
   ...APPEARANCE_SCHEMA.properties,
   model_preferences:record(string(160)),custom_prompts:record(string(20000)),
+  time_zone:{format:"iana-time-zone", anyOf:[string(128),{type:"null"}]},
   recaps:record(recap),recap_output_language:string(40),
   recap_source_filters:object({...Object.fromEntries(['rss','newsletters','youtube','podcasts','publications','agent_news','stories','unprocessed_youtube','unprocessed_podcasts','crawlers','polymarket','bookmarks','notes'].map(k=>[`include_${k}`,boolean])),include_x:choice('all','none','custom'),x_recap_feed_ids:array(uuid)}),
   youtube_episode_recap:episode,podcast_episode_recap:episode,

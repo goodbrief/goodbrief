@@ -3,7 +3,9 @@ import { Article, Feed, Tag } from "@/types/rss";
 import { timeAgo, cleanExcerpt } from "@/lib/feedUtils";
 import { Circle, Star, ChevronDown, X, MessageSquare } from "lucide-react";
 import { getSourceIcon, getSourceLabel } from "@/lib/sourceIcons";
-import { subDays, subWeeks, subMonths, parseISO, isAfter } from "date-fns";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
+import { searchTimeCutoff } from "@/lib/readerCalendar";
+import { parseISO, isAfter } from "date-fns";
 
 // Maps nav section keys to feed types / special identifiers
 const NAV_KEY_TO_TYPE: Record<string, string> = {
@@ -73,6 +75,7 @@ export default function SearchResultsView({
   searching = false, previewsPending = false, error, previewError = false, onRetry,
   awaitingSubmit = false, onVisibleArticleIds, previewVersion = 0,
 }: SearchResultsViewProps) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [activeTypes, setActiveTypes] = useState<string[]>([]);
   const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
   const [timeframe, setTimeframe] = useState("any");
@@ -115,15 +118,7 @@ export default function SearchResultsView({
   const availableTags = tags.filter(t => usedTagIds.has(t.id));
 
   // Timeframe cut-off
-  const timeframeCutoff = useMemo(() => {
-    if (timeframe === "any") return null;
-    const now = new Date();
-    if (timeframe === "1d") return subDays(now, 1);
-    if (timeframe === "7d") return subWeeks(now, 1);
-    if (timeframe === "30d") return subMonths(now, 1);
-    if (timeframe === "90d") return subMonths(now, 3);
-    return null;
-  }, [timeframe]);
+  const timeframeCutoff = useMemo(() => searchTimeCutoff(timeframe, new Date(), timeZone), [timeframe, timeZone]);
 
   // Apply filters
   const filteredArticles = useMemo(() => {

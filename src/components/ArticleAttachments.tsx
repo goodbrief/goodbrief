@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { useEffect, useRef, useState } from "react";
 import { Download, Eye, FileText, Loader2, Paperclip, RefreshCw, Trash2, ScanText } from "lucide-react";
 import { http } from "@/lib/http";
@@ -24,6 +25,7 @@ const statusText = {
 };
 
 export default function ArticleAttachments({ articleId, targetId }: { articleId: string; targetId?: string }) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [openFile,setOpenFile]=useRouteField("file");
   const [panel,setPanel]=useRouteField("panel");
   const [,setAiTab]=useRouteField("aiTab");
@@ -161,7 +163,7 @@ export default function ArticleAttachments({ articleId, targetId }: { articleId:
           <Button variant="ghost" size="icon" disabled={!!busy} aria-label={`Remove ${file.file_name}`} title="Remove file" onClick={() => void action(file, "delete")}><Trash2 className="h-4 w-4 text-muted-foreground" /></Button>
           </div>
           {ocrEligible(file)&&<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-3 text-xs text-muted-foreground">
-            {file.ocr_status&&file.ocr_status!=="none"&&<span role="status">OCR {file.ocr_status} · {file.ocr_pages_done||0}/{file.ocr_pages_total||"?"} pages · {file.ocr_model}{file.ocr_status==="completed"?" · AI text: verify against original":""}{file.ocr_status==="retrying"&&file.ocr_next_attempt_at?` · retry after ${new Date(file.ocr_next_attempt_at).toLocaleString()}`:""}</span>}
+            {file.ocr_status&&file.ocr_status!=="none"&&<span role="status">OCR {file.ocr_status} · {file.ocr_pages_done||0}/{file.ocr_pages_total||"?"} pages · {file.ocr_model}{file.ocr_status==="completed"?" · AI text: verify against original":""}{file.ocr_status==="retrying"&&file.ocr_next_attempt_at?` · retry after ${new Date(file.ocr_next_attempt_at).toLocaleString(undefined, { timeZone })}`:""}</span>}
             {file.ocr_error&&<span role="alert" className="basis-full text-destructive">{file.ocr_error}</span>}
             {ocrActive(file)?<button disabled={!!busy} onClick={()=>void action(file,"cancel")} className="underline">Stop OCR (current page may finish)</button>:file.ocr_status!=="completed"&&<button disabled={!!busy} onClick={()=>void action(file,"ocr")} className="inline-flex items-center gap-1 text-primary underline"><ScanText className="h-3.5 w-3.5" />{file.ocr_status==="failed"||file.ocr_status==="cancelled"?"Resume OCR":"Run OCR"}</button>}
           </div>}

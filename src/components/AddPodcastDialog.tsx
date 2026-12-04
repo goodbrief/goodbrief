@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { FeedRow } from "@/types/apiRows";
 import { errorMessage } from "@/lib/errorMessage";
 import { useEffect, useRef, useState } from "react";
@@ -45,6 +46,7 @@ export default function AddPodcastDialog({ open, onOpenChange, onPodcastAdded }:
   onOpenChange: (open: boolean) => void;
   onPodcastAdded: () => void;
 }) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const { toast } = useToast();
   const [tab, setTab] = useState<"search" | "url">("search");
   const [query, setQuery] = useState("");
@@ -178,7 +180,7 @@ export default function AddPodcastDialog({ open, onOpenChange, onPodcastAdded }:
               <div className="space-y-5">
                 <div className="flex gap-4"><img src={preview.artworkUrl || ""} alt="" className="w-24 h-24 rounded-2xl object-cover bg-secondary" /><div className="min-w-0"><h3 className="font-serif text-xl font-semibold leading-tight">{preview.title}</h3><p className="text-sm text-muted-foreground mt-1">{preview.author}</p>{preview.siteUrl && <a href={preview.siteUrl} target="_blank" rel="noreferrer" className="text-xs text-primary inline-flex items-center gap-1 mt-2">Publisher site <ExternalLink className="w-3 h-3" /></a>}</div></div>
                 <p className="text-xs text-muted-foreground line-clamp-4 leading-relaxed">{preview.description}</p>
-                <div className="rounded-xl border border-border overflow-hidden"><div className="px-3 py-2 bg-secondary/50 text-xs font-semibold">Recent episodes</div>{preview.episodes.slice(0, 4).map((episode) => <div key={`${episode.publishedAt}-${episode.title}`} className="px-3 py-2.5 border-t border-border"><p className="text-xs font-medium line-clamp-2">{episode.title}</p><p className="text-[10px] text-muted-foreground mt-1 flex gap-2"><span>{new Date(episode.publishedAt).toLocaleDateString()}</span>{episode.durationSeconds && <span className="flex items-center gap-1"><Clock className="w-2.5 h-2.5" />{duration(episode.durationSeconds)}</span>}</p></div>)}</div>
+                <div className="rounded-xl border border-border overflow-hidden"><div className="px-3 py-2 bg-secondary/50 text-xs font-semibold">Recent episodes</div>{preview.episodes.slice(0, 4).map((episode) => <div key={`${episode.publishedAt}-${episode.title}`} className="px-3 py-2.5 border-t border-border"><p className="text-xs font-medium line-clamp-2">{episode.title}</p><p className="text-[10px] text-muted-foreground mt-1 flex gap-2"><span>{new Date(episode.publishedAt).toLocaleDateString(undefined, { timeZone })}</span>{episode.durationSeconds && <span className="flex items-center gap-1"><Clock className="w-2.5 h-2.5" />{duration(episode.durationSeconds)}</span>}</p></div>)}</div>
                 <div className="rounded-xl bg-secondary/60 p-3 space-y-3">
                   <div className="flex items-center justify-between gap-3"><div className="flex gap-2"><Sparkles className="w-4 h-4 text-primary mt-0.5" /><div><p className="text-sm font-medium">Automatically create Episode Briefs</p><p className="text-[11px] text-muted-foreground">Transcribes and summarizes the latest episode. Off by default because it uses your own provider quotas; scheduled news recap participation is configured separately.</p></div></div><Switch checked={autoTranscribe} onCheckedChange={setAutoTranscribe} /></div>
                   <div><label className="text-[11px] font-medium flex items-center gap-1.5 mb-1"><Users className="w-3 h-3" />Known recurring speakers (optional)</label><Input value={speakerNames} onChange={(e) => setSpeakerNames(e.target.value)} placeholder="Harry Stebbings, Jason Lemkin, Rory O'Driscoll" className="h-8 text-xs" /><p className="text-[10px] text-muted-foreground mt-1">Improves name spelling and evidence-based Speaker 0/1 mapping; it never forces an unsupported identity.</p></div>

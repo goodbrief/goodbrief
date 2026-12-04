@@ -1,4 +1,4 @@
-import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
+import { scheduleTimeZone, zoneLabel } from "@/lib/scheduleTimeZone";
 import { legacyRecaps } from "@/adapters/registry";
 import { http, ApiError } from "@/lib/http";
 import { getIdToken } from "@/lib/firebase-auth";
@@ -277,24 +277,28 @@ export interface BuiltInRecap {
   defaultPrompt: string;
 }
 
-export const BUILT_IN_RECAPS: BuiltInRecap[] = [
-  {
-    id: "morning",
-    label: "☀️ Morning Briefing",
-    description: "Daily morning summary of overnight news from your feeds.",
-    schedule: `Every day at 7:00 AM (${scheduleTimeZoneLabel})`,
-    defaultEnabled: true,
-    defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
-  },
-  {
-    id: "evening",
-    label: "🌙 Evening Recap",
-    description: "Daily evening summary of today's news from your feeds.",
-    schedule: `Every day at 5:00 PM (${scheduleTimeZoneLabel})`,
-    defaultEnabled: true,
-    defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
-  },
-];
+export function builtInRecaps(zone = scheduleTimeZone): BuiltInRecap[] {
+  return [
+    {
+      id: "morning",
+      label: "☀️ Morning Briefing",
+      description: "Daily morning summary of overnight news from your feeds.",
+      schedule: `Every day at 7:00 AM (${zoneLabel(zone)})`,
+      defaultEnabled: true,
+      defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
+    },
+    {
+      id: "evening",
+      label: "🌙 Evening Recap",
+      description: "Daily evening summary of today's news from your feeds.",
+      schedule: `Every day at 5:00 PM (${zoneLabel(zone)})`,
+      defaultEnabled: true,
+      defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
+    },
+  ];
+}
+
+export const BUILT_IN_RECAPS = builtInRecaps();
 
 // YouTube Episode Brief — event-driven (not scheduled), separate from BUILT_IN_RECAPS
 export interface YouTubeEpisodeRecapConfig {
@@ -538,6 +542,7 @@ export interface UserPreferences extends Partial<Appearance> {
     evening?: RecapExtras;
   };
   /** Runtime-enforced language for scheduled/custom recaps and episode briefs. */
+  time_zone?: string | null;
   recap_output_language?: string;
   youtube_episode_recap?: YouTubeEpisodeRecapConfig;
   podcast_episode_recap?: PodcastEpisodeRecapConfig;

@@ -1,3 +1,4 @@
+import { userTimeZone } from "../../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../../lib/cloudResources.js";
 import { isSourceStopped } from "../following.js";
 /**
@@ -52,6 +53,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
     // (Audit IDOR-01 still holds: every call below passes feed.user_id, never a
     // client-supplied id, so Alice can't bill Bob.)
     const userPrefs = await getUserPrefs(feed.user_id);
+    const timeZone = userTimeZone(userPrefs, scheduleTimeZone);
     const crawlerModel = getModelPreference(userPrefs, "crawler_diff");
     const crawlerPrompt = userPrefs.custom_prompts?.crawler_diff?.trim() || DEFAULT_FEATURE_PROMPTS.crawler_diff;
 
@@ -120,7 +122,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
         const errMsg = `Bright Data crawl failed: ${((err as Error)?.message || String(err)).slice(0, 200)}`;
         if (!hasNoHistory) {
           const now = new Date();
-          const dateStr = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: scheduleTimeZone });
+          const dateStr = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone });
           await query(
             `INSERT INTO articles (user_id, feed_id, title, url, excerpt, content, published_at, content_source)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 'crawler')`,
@@ -145,7 +147,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           day: "numeric",
           month: "short",
           year: "numeric",
-          timeZone: scheduleTimeZone,
+          timeZone,
         });
         const errMsg = `Firecrawl returned HTTP ${scrapeResp.status}`;
         await query(
@@ -181,7 +183,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           day: "numeric",
           month: "short",
           year: "numeric",
-          timeZone: scheduleTimeZone,
+          timeZone,
         });
         await query(
           `INSERT INTO articles (user_id, feed_id, title, url, excerpt, content, published_at, content_source)
@@ -303,7 +305,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
       day: "numeric",
       month: "short",
       year: "numeric",
-      timeZone: scheduleTimeZone,
+      timeZone,
     });
 
     if (isJsonCrawler && jsonChanged) {

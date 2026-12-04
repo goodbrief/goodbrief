@@ -38,7 +38,7 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
     if (!["localhost", "127.0.0.1"].includes(target.hostname) || target.pathname !== "/mcp_test") throw new Error("Disposable CI database required");
     state.pool = new Pool({ connectionString: database, options: "-c search_path=podcast_feed_test,public" });
     await state.pool.query(`CREATE SCHEMA podcast_feed_test;
-      CREATE TABLE profiles(user_id text PRIMARY KEY,podcast_feed_token text);
+      CREATE TABLE profiles(user_id text PRIMARY KEY,podcast_feed_token text,preferences jsonb);
       CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,audio_url text,
         audio_duration_seconds int,audio_file_size int,content text);
       INSERT INTO profiles VALUES('alice','${alice}'),('bob','${bob}');
@@ -65,6 +65,14 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
     expect(await response.text()).toContain(`<title>Morning Briefing - ${expected}</title>`);
   });
 
+  it("uses the feed owner's saved zone for episode titles and restores the previous XML when cleared", async () => {
+    const read = async () => (await app.request(canonical, { headers: edge })).text();
+    const original = await read();
+    await state.pool.query("UPDATE profiles SET preferences=$1 WHERE user_id='alice'", [{time_zone:"America/New_York"}]);
+    expect(await read()).toContain("<title>Morning Briefing - March 7, 2026</title>");
+    await state.pool.query("UPDATE profiles SET preferences=$1 WHERE user_id='alice'", [{time_zone:null}]);
+    expect(await read()).toBe(original);
+  });
   it("publishes canonical self/migration links despite an internal request URL or forged forwarded host", async () => {
     const response = await app.request(`${native}/api/podcast/${alice}`, { headers: { ...edge, "X-Forwarded-Host": "attacker.example", Forwarded: "host=attacker.example" } });
     expect(response.status).toBe(200);

@@ -72,6 +72,44 @@ describe.skipIf(!url)("test versus scheduled recap isolation with real PostgreSQ
     expect(callLLM).toHaveBeenCalledTimes(calls);
     expect(state.sent).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    [undefined, "2026-11-11T16:00Z", "12 Nov 2026"],
+    ["America/New_York", "2026-11-11T22:00Z", "11 Nov 2026"],
+    ["Asia/Tokyo", "2026-11-11T08:00Z", "12 Nov 2026"],
+  ])("publishes and mails the owner's due edition once with time_zone=%s", async (zone, cutoff, subjectDate) => {
+    state.prefs.time_zone = zone;
+    state.prefs.recaps.morning.enabled = false;
+    vi.setSystemTime(new Date("2026-11-12T02:00Z"));
+    state.cron = true;
+    const result = await run({userId:"alice"});
+    expect(result.data.results).toEqual([expect.objectContaining({digestType:"evening",status:"ok"})]);
+    const end = new Date(cutoff);
+    expect(fetchRecapCandidates).toHaveBeenCalledWith("alice",new Date(+end-86400000),end,false,1000,undefined);
+    expect(JSON.parse(state.sent.mock.calls[0][1].body).subject).toBe("🌙 Evening Recap — "+subjectDate);
+    expect((await run({userId:"alice"})).data.results).toEqual([]);
+    expect(state.sent).toHaveBeenCalledTimes(1);
+  });
+  it("preserves the legacy named cron window for a profile without a time zone", async () => {
+    state.cron = true;
+    vi.setSystemTime(new Date("2026-11-11T12:15Z"));
+    const result = await run({userId:"alice",digestType:"evening"});
+    expect(result.data.results[0]).toMatchObject({digestType:"evening",status:"ok"});
+    expect(fetchRecapCandidates).toHaveBeenCalledWith("alice",new Date("2026-11-11T05:00Z"),new Date("2026-11-11T16:00Z"),false,1000,undefined);
+    expect(state.sent).toHaveBeenCalledTimes(1);
+  });
+  it("a named installation tick cannot mail a personal edition before its local hour", async () => {
+    state.cron = true;
+    state.prefs.time_zone = "America/New_York";
+    await state.pool.query("INSERT INTO digests(user_id,digest_type,content,period_start,period_end,article_count) VALUES('alice','evening','{}','2026-11-10T11:00Z','2026-11-10T22:00Z',1)");
+    const request = {userId:"alice", digestType:"evening"};
+    vi.setSystemTime(new Date("2026-11-11T16:00Z"));
+    expect((await run(request)).data.results).toEqual([]);
+    expect(state.sent).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2026-11-11T22:00Z"));
+    expect((await run(request)).data.results).toEqual([expect.objectContaining({digestType:"evening",status:"ok"})]);
+    expect((await run(request)).data.results).toEqual([]);
+    expect(state.sent).toHaveBeenCalledTimes(1);
+  });
   it("owner-bound explicit catch-up uses the last due slot, cannot force duplicates, and never enables a schedule",async()=>{
     vi.setSystemTime(new Date("2026-11-11T19:20:00Z"));
     const recovery=await run({digestType:"evening",scheduled:true,userId:"bob"});

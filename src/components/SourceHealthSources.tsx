@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { HealthReview, ReviewRow } from "@/lib/sourceHealthView";
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, PauseCircle, Search } from 'lucide-react';
@@ -12,6 +13,7 @@ const actionNames:Record<string,string>={stop:'Stop following; keep history',kee
 const diagnosticNames:Record<string,string>={reachable:'Source reachable',unavailable:'Source missing (404/410)',access:'Access blocked',size:'Source exceeds the download size limit',format:'Unexpected source format',temporary:'Network or server error',not_checked:'No supported free diagnostic'};
 
 export default function SourceHealthSources({data,busy,decisions,choose,recommend,run}:Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
  const [filter,setFilter]=useState('attention'),[type,setType]=useState('all'),[search,setSearch]=useState(''),[edit,setEdit]=useState<{ id: string; url: string; days: string | number }>(null);
  const groups=healthGroups(data);
  const shown=visibleHealthGroups(groups,filter,type,search);
@@ -69,14 +71,14 @@ export default function SourceHealthSources({data,busy,decisions,choose,recommen
        {f.quiet&&<p className="text-sm mt-1 text-amber-700 dark:text-amber-400">No new content received for over {f.expected_days} days. This is an overdue source, not proof it is dead.</p>}
        {['podcast','youtube','publication'].includes(f.type)&&<p className="text-sm mt-2"><strong>{f.total_items||0}</strong> stored {f.type==='publication'?'issues':'episodes'} · <strong>{f.summarized_items||0}</strong> with summaries · <strong>{f.processing_failures||0}</strong> with recorded unresolved failures{f.current_processing_failures? ` (${f.current_processing_failures} currently eligible for automatic processing)`:''}.<span className="block text-xs text-muted-foreground mt-1">Not every unsummarized item has failed; automatic episode processing is latest-only.</span></p>}
        {!f.story&&!f.unassigned&&<dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-        <div>Last content received: {healthDate(f.last_arrival)} {healthAge(f.last_arrival)&&`(${healthAge(f.last_arrival)})`}</div>
-        {f.review_mode!=='collection'&&!['newsletter','agent_news'].includes(f.feed_type)&&<div>Last successful sync: {healthDate(f.last_success_at)}</div>}
+        <div>Last content received: {healthDate(f.last_arrival,timeZone)} {healthAge(f.last_arrival)&&`(${healthAge(f.last_arrival)})`}</div>
+        {f.review_mode!=='collection'&&!['newsletter','agent_news'].includes(f.feed_type)&&<div>Last successful sync: {healthDate(f.last_success_at,timeZone)}</div>}
         {Number(f.attempts)>0&&<div>{f.errors} failed syncs / {f.attempts} measured attempts ({Math.round(100*f.errors/f.attempts)}%)</div>}
        </dl>}
-       {f.can_probe&&<p className="text-xs text-muted-foreground mt-1">Availability check: {f.probe_at?`${diagnosticNames[f.probe_result]||'Not checked'} · ${healthDate(f.probe_at)}`:'Not checked'}{f.probe_requested?' · queued for daily maintenance':''}</p>}
-       {f.next_retry_at&&f.can_retry&&<p className="text-xs mt-1">Next eligible sync attempt: {new Date(f.next_retry_at).toLocaleString()}</p>}
-       {f.auto_apply_at&&<p className="text-sm mt-2">Will stop after {healthDate(f.auto_apply_at)} only if still confirmed missing. Keep for now cancels this.</p>}
-       {f.keep_until&&new Date(f.keep_until)>new Date()&&<p className="text-xs mt-1">Cleanup and silence reminders deferred until {healthDate(f.keep_until)}; failure protection remains active.</p>}
+       {f.can_probe&&<p className="text-xs text-muted-foreground mt-1">Availability check: {f.probe_at?`${diagnosticNames[f.probe_result]||'Not checked'} · ${healthDate(f.probe_at,timeZone)}`:'Not checked'}{f.probe_requested?' · queued for daily maintenance':''}</p>}
+       {f.next_retry_at&&f.can_retry&&<p className="text-xs mt-1">Next eligible sync attempt: {new Date(f.next_retry_at).toLocaleString(undefined, { timeZone })}</p>}
+       {f.auto_apply_at&&<p className="text-sm mt-2">Will stop after {healthDate(f.auto_apply_at,timeZone)} only if still confirmed missing. Keep for now cancels this.</p>}
+       {f.keep_until&&new Date(f.keep_until)>new Date()&&<p className="text-xs mt-1">Cleanup and silence reminders deferred until {healthDate(f.keep_until,timeZone)}; failure protection remains active.</p>}
        {f.recommendation&&<p className="text-sm mt-3"><span className="font-medium">Recommended: {f.recommendation.label}.</span><span className="block text-muted-foreground mt-1">{f.recommendation.explanation}</span></p>}
        {edit?.id===f.id&&<div className="mt-3 space-y-2 max-w-xl">
         {/^https?:\/\//i.test(f.url||'')&&<label className="block text-sm">Source URL<input aria-label="Source URL" value={edit.url} onChange={e=>setEdit({...edit,url:e.target.value})} className="block w-full bg-background border rounded-md p-2 mt-1"/></label>}
@@ -99,7 +101,7 @@ export default function SourceHealthSources({data,busy,decisions,choose,recommen
       <div className="divide-y divide-border">{f.items.map((w) =><div key={w.work_key} className="py-4 space-y-2">
        <div className="flex flex-col sm:flex-row justify-between gap-3"><div className="min-w-0">
         <a className="font-medium underline decoration-border underline-offset-4 break-words" href={w.kind==='story'?`?story=${w.target_id}`:w.kind==='newsletter'?`?feed=${w.feed_id||''}`:`?article=${w.target_id}`}>{w.title}</a>
-        <p className="text-xs text-muted-foreground mt-1">Published: {healthDate(w.published_at)} {healthAge(w.published_at)&&`(${healthAge(w.published_at)})`} · Last attempted: {healthDate(w.attempted_at||w.last_attempt_at)} · {w.recorded_failures??w.failures} recorded failed attempts</p>
+        <p className="text-xs text-muted-foreground mt-1">Published: {healthDate(w.published_at,timeZone)} {healthAge(w.published_at)&&`(${healthAge(w.published_at)})`} · Last attempted: {healthDate(w.attempted_at||w.last_attempt_at)} · {w.recorded_failures??w.failures} recorded failed attempts</p>
        </div>{selection(w,['keep',...(w.can_retry?['retry']:[])])}</div>
        <p className="text-sm">{w.diagnostic||healthReasons[w.reason]||'Exact failure cause not retained.'}</p>
        {w.kind==='podcast'&&<p className="text-xs text-muted-foreground">{w.transcript_saved?'Transcript saved; recap did not finish.':'No completed transcript saved.'}</p>}

@@ -1,4 +1,5 @@
-import { scheduleTimeZoneLabel } from "@/lib/scheduleTimeZone";
+import { zoneLabel } from "@/lib/scheduleTimeZone";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
 import { errorMessage } from "@/lib/errorMessage";
 import { newsletters, legacyRecapFor } from "@/adapters/registry";
@@ -14,7 +15,7 @@ import { AudioSettings } from "@/components/AudioSettings";
 import type { TtsSettings as TtsConfig } from "@/lib/ttsApi";
 import { PODCAST_STT_MODELS, podcastSttModelHelp } from "@/lib/podcastSttModels";
 import { assertDigestRunSucceeded,digestRunIsPending } from "@/lib/api";
-import { AI_FEATURES, AVAILABLE_MODELS, BUILT_IN_RECAPS, DEFAULT_AI_MODEL, DEFAULT_RECAP_SOURCE_FILTERS, fetchUserPreferences, fetchAISettingsPreferences, fetchAISettingsDefaults, saveUserPreferences, type RecapsPreferences, type RecapSchedule, type YouTubeEpisodeRecapConfig, type PodcastEpisodeRecapConfig, type RecapSourceFilters, type RecapExtras, type StockTimeframe, type WeatherMetric } from "@/lib/preferencesApi";
+import { AI_FEATURES, AVAILABLE_MODELS, BUILT_IN_RECAPS, builtInRecaps, DEFAULT_AI_MODEL, DEFAULT_RECAP_SOURCE_FILTERS, fetchUserPreferences, fetchAISettingsPreferences, fetchAISettingsDefaults, saveUserPreferences, type RecapsPreferences, type RecapSchedule, type YouTubeEpisodeRecapConfig, type PodcastEpisodeRecapConfig, type RecapSourceFilters, type RecapExtras, type StockTimeframe, type WeatherMetric } from "@/lib/preferencesApi";
 import { formatStorySchedule } from "@/lib/storySchedule";
 import { ModelSelect } from "./ModelSelect";
 import { Switch } from "@/components/ui/switch";
@@ -38,9 +39,9 @@ const DEFAULT_SCHEDULES: Record<string, RecapSchedule> = {
 
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function formatSchedule(schedule: RecapSchedule): string {
+function formatSchedule(schedule: RecapSchedule, zone: string): string {
   const h = schedule.hour;
-  const hStr = `${h.toString().padStart(2, "0")}:00 (${scheduleTimeZoneLabel})`;
+  const hStr = `${h.toString().padStart(2, "0")}:00 (${zoneLabel(zone)})`;
   if (!schedule.days || schedule.days.length === 0) return `Daily at ${hStr}`;
   if (schedule.days.length === 7) return `Daily at ${hStr}`;
   const dayNames = schedule.days.sort((a, b) => a - b).map(d => DAYS_SHORT[d]);
@@ -88,11 +89,12 @@ function usageKeyLabel(keyId: string, provider: string): string {
 }
 
 function RecapSchedulePicker({ value, onChange }: { value: RecapSchedule; onChange: (s: RecapSchedule) => void }) {
+  const { zone } = useReaderTimeZone();
   const hours = Array.from({ length: 24 }, (_, i) => i);
   return (
     <div className="space-y-3">
       <div>
-        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-1.5">Time ({scheduleTimeZoneLabel})</label>
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-1.5">Time ({zoneLabel(zone)})</label>
         <select
           value={value.hour}
           onChange={(e) => onChange({ ...value, hour: parseInt(e.target.value) })}
@@ -129,7 +131,7 @@ function RecapSchedulePicker({ value, onChange }: { value: RecapSchedule; onChan
           })}
         </div>
         <p className="text-xs text-muted-foreground mt-1">
-          {formatSchedule(value)}
+          {formatSchedule(value, zone)}
         </p>
       </div>
     </div>
@@ -146,6 +148,7 @@ interface AISettingsProps {
 }
 
 export default function AISettings({ open, onClose, onBack, feeds = [], stories = [], onOpenManager }: AISettingsProps) {
+  const { zone, displayZone: timeZone } = useReaderTimeZone();
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -1115,7 +1118,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                   <Newspaper className="w-3 h-3" /> Scheduled News Recaps
                 </h3>
                 <p className="text-[11px] text-muted-foreground/70 -mt-1">Morning, evening, and topical summaries across eligible sources. Checked hourly and run at their configured schedule.</p>
-                {BUILT_IN_RECAPS.map((recap) => {
+                {builtInRecaps(zone).map((recap) => {
                   const config = recaps[recap.id] || { enabled: recap.defaultEnabled };
                   const schedule = (config.schedule ?? { hour: recap.id === "morning" ? 7 : recap.id === "evening" ? 17 : 14, days: legacyRecapFor(recap.id)?.days ?? [] });
                   return (
@@ -1125,7 +1128,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                         <p className="text-sm font-medium">{recap.label}</p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {config.enabled ? formatSchedule(schedule) : "Disabled"}
+                          {config.enabled ? formatSchedule(schedule, zone) : "Disabled"}
                         </p>
                       </div>
                       <button
@@ -1160,7 +1163,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                           <p className="text-sm font-medium">{config.label || id}</p>
                           <p className="text-xs text-muted-foreground flex items-center gap-1">
                             <Clock className="w-3 h-3" />
-                            {config.enabled ? formatSchedule(schedule) : "Disabled"}
+                            {config.enabled ? formatSchedule(schedule, zone) : "Disabled"}
                           </p>
                         </div>
                         <button onClick={() => setActiveTab("recaps")} className="text-xs text-primary hover:underline flex-shrink-0">Edit</button>
@@ -1212,7 +1215,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                     <Sparkles className="w-3 h-3" /> Followed Stories
                   </h3>
                   {stories.filter(s => s.autoEnrichSchedule).map(s => {
-                    const schedLabel = formatStorySchedule(s.autoEnrichSchedule);
+                    const schedLabel = formatStorySchedule(s.autoEnrichSchedule, zone);
                     return (
                       <div key={s.id} className="flex items-center gap-3 py-3 border-b border-border">
                         <span className="text-base flex-shrink-0">{s.icon}</span>
@@ -1222,7 +1225,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                             <Clock className="w-3 h-3 flex-shrink-0" />
                             {s.archived ? "Paused · " : ""}{schedLabel}
                             {s.lastEnrichedAt && (
-                              <span className="ml-1 opacity-60">· last successful check {new Date(s.lastEnrichedAt).toLocaleDateString()}</span>
+                              <span className="ml-1 opacity-60">· last successful check {new Date(s.lastEnrichedAt).toLocaleDateString(undefined, { timeZone })}</span>
                             )}
                           </p>
                         </div>
@@ -1268,7 +1271,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
               {/* Built-in recaps */}
               <div className="space-y-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Scheduled Recaps</h3>
-                {BUILT_IN_RECAPS.map((recap) => {
+                {builtInRecaps(zone).map((recap) => {
                   const config = recaps[recap.id] || { enabled: recap.defaultEnabled, customPrompt: "", schedule: DEFAULT_SCHEDULES[recap.id] };
                   const schedule = config.schedule ?? DEFAULT_SCHEDULES[recap.id];
                   const isExpanded = expandedRecap === recap.id;
@@ -1288,7 +1291,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                           <p className="text-sm font-medium">{recap.label}</p>
                           <p className="text-xs text-muted-foreground flex items-center gap-1">
                             <Clock className="w-3 h-3 inline" />
-                            {formatSchedule(schedule)}
+                            {formatSchedule(schedule, zone)}
                           </p>
                         </div>
                         {config.enabled && (
@@ -1867,7 +1870,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
                             <p className="text-sm font-medium">{config.label}</p>
                             <p className="text-xs text-muted-foreground flex items-center gap-1">
                               <Clock className="w-3 h-3 inline" />
-                              {formatSchedule(schedule)}
+                              {formatSchedule(schedule, zone)}
                             </p>
                           </div>
                           {config.enabled && (

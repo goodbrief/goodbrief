@@ -1,3 +1,4 @@
+import { userTimeZone } from "./scheduleTimeZone.js";
 import { scheduleTimeZone } from "./cloudResources.js";
 import { storageBuckets } from "./storageBuckets.js";
 import { adapterRecaps } from "../adapters/registry.js";
@@ -38,7 +39,7 @@ const storage = new Storage();
 
 /** Per-user TTS config: provider/voice from preferences.tts; the key comes
  *  strictly from the user's own api_keys — LLMKeyRequiredError otherwise. */
-async function resolveTts(userId: string): Promise<{ provider: TtsProvider; voice: string; model: string; style: string; apiKey: string; keySource: KeySource; keyId: CredentialKeyId }> {
+async function resolveTts(userId: string): Promise<{ timeZone: string; provider: TtsProvider; voice: string; model: string; style: string; apiKey: string; keySource: KeySource; keyId: CredentialKeyId }> {
   const prefs = await getUserAIPreferences(userId);
   const t = prefs.tts || {};
   validateTtsSettings(t);
@@ -59,6 +60,7 @@ async function resolveTts(userId: string): Promise<{ provider: TtsProvider; voic
   }, prefs);
   return {
     provider,
+    timeZone: userTimeZone(prefs, scheduleTimeZone),
     voice: t.voice || TTS_DEFAULTS[provider].voice,
     model: t.model || TTS_DEFAULTS[provider].model,
     style: t.style || "",
@@ -69,7 +71,7 @@ async function resolveTts(userId: string): Promise<{ provider: TtsProvider; voic
 }
 
 /** Format a digest type + date as a spoken intro. */
-function spokenIntro(digestType: string, createdAt: Date): string {
+export function spokenIntro(digestType: string, createdAt: Date, timeZone = scheduleTimeZone): string {
   const typeLabels: Record<string, string> = {
     morning: "morning briefing",
     evening: "evening recap",
@@ -82,7 +84,7 @@ function spokenIntro(digestType: string, createdAt: Date): string {
     weekday: "long",
     month: "long",
     day: "numeric",
-    timeZone: scheduleTimeZone,
+    timeZone,
   });
   return `Here is your ${label} for ${dateStr}.`;
 }
@@ -203,7 +205,7 @@ export async function generateDigestAudio(
 ): Promise<{ audioUrl: string; durationSeconds: number; fileSize: number }> {
   const bucket = storage.bucket(storageBuckets.audio());
   const cfg = await resolveTts(userId);
-  const intro = spokenIntro(digestType, createdAt);
+  const intro = spokenIntro(digestType, createdAt, cfg.timeZone);
   const body = markdownToSpeechText(markdownText, cfg.provider);
   const fullText = cfg.provider === "xai" ? `${intro} [long-pause] ${body}` : `${intro}\n\n${body}`;
 

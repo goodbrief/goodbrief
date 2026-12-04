@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { useEffect, useMemo, useState } from "react";
 import { http } from "@/lib/http";
 import {
@@ -69,6 +70,7 @@ function shortLabel(m: MarketSnap, maxLen = 26): string {
 }
 
 export default function PolymarketDataView({ feed, refreshKey }: Props) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [points, setPoints] = useState<DataPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -123,7 +125,7 @@ export default function PolymarketDataView({ feed, refreshKey }: Props) {
     return points.map((p) => {
       const row: Record<string, unknown> = {
         ts: new Date(p.extracted_at).getTime(),
-        timestamp: new Date(p.extracted_at).toLocaleDateString("en-GB", {
+        timestamp: new Date(p.extracted_at).toLocaleDateString("en-GB", { timeZone,
           day: "numeric", month: "short",
         }),
       };
@@ -132,7 +134,7 @@ export default function PolymarketDataView({ feed, refreshKey }: Props) {
       }
       return row;
     });
-  }, [points]);
+  }, [points, timeZone]);
   const chartDomain = useMemo(
     () => polymarketChartDomain(chartData, visibleMarketIds),
     [chartData, visibleMarketIds],
@@ -292,7 +294,7 @@ export default function PolymarketDataView({ feed, refreshKey }: Props) {
             <div className="sticky top-0 z-20 bg-background px-3 py-2 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border">
               Current snapshot
               <span className="font-normal normal-case ml-2 text-muted-foreground/70">
-                {new Date(points[points.length - 1].extracted_at).toLocaleString("en-GB")}
+                {new Date(points[points.length - 1].extracted_at).toLocaleString("en-GB", { timeZone })}
               </span>
             </div>
             <table className="w-full text-xs">

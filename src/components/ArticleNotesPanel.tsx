@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouteField } from "@/hooks/useAppRoute";
@@ -88,6 +89,7 @@ function AIBubble({ content }: { content: string }) {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function ArticleNotesPanel({ articleId, article, targetMessageId, targetAttachmentId }: ArticleNotesPanelProps) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [tab, setTab] = useRouteField("articleTab");
   useEffect(() => { if (targetAttachmentId) setTab("files"); }, [articleId, targetAttachmentId]);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -321,8 +323,8 @@ export default function ArticleNotesPanel({ articleId, article, targetMessageId,
 
   const formatDate = (iso: string) => {
     const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
-      " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(undefined, { timeZone, month: "short", day: "numeric" }) +
+      " " + d.toLocaleTimeString(undefined, { timeZone, hour: "2-digit", minute: "2-digit" });
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────

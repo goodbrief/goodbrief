@@ -1,4 +1,5 @@
 import { readerOrigin } from "../lib/publicOrigins.js";
+import { userTimeZone } from "../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../lib/cloudResources.js";
 import type { UserPreferences, RecapSettings, RecapSourceFilters } from "../lib/userPreferences.js";
 import type { RecapArticle } from "../lib/recapCandidates.js";
@@ -321,8 +322,8 @@ export const DEFAULT_SCHEDULES: Record<string, { hour: number; days: number[] }>
 };
 
 // Keep the historical field names for existing consumers of this helper.
-export function getZurichTime(now: Date) {
-  const clock = scheduleWallClock(now);
+export function getZurichTime(now: Date, timeZone = scheduleTimeZone) {
+  const clock = scheduleWallClock(now, timeZone);
   const minutes = Math.round((clock.getTime() - now.getTime()) / 60000);
   const offsetHours = String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0");
   const offsetMinutes = String(Math.abs(minutes) % 60).padStart(2, "0");
@@ -346,24 +347,25 @@ export function scheduleFiresNow(sched: { hour: number; days: number[] }, hour: 
 export function getLatestScheduledFire(
   now: Date,
   sched: { hour: number; days: number[] },
+  timeZone = scheduleTimeZone,
 ): { fire: Date; date: string; dayIndex: number } | null {
-  const today=scheduleCalendarDate(now);
+  const today=scheduleCalendarDate(now,timeZone);
   for (let back = 0; back <= 8; back++) {
     const date=shiftCalendarDate(today,-back);
     const dayIndex=calendarWeekday(date);
     if (sched.days?.length && !sched.days.includes(dayIndex)) continue;
-    const fire=scheduledInstant(date,sched.hour);
+    const fire=scheduledInstant(date,sched.hour,timeZone);
     if (fire.getTime() <= now.getTime()) return { fire, date, dayIndex };
   }
   return null;
 }
 
 /** Walk previous local calendar dates, resolving each at its own UTC offset. */
-export function getPreviousScheduledFire(now: Date, hour: number, days: number[]): Date | null {
-  const today=scheduleCalendarDate(now);
+export function getPreviousScheduledFire(now: Date, hour: number, days: number[], timeZone = scheduleTimeZone): Date | null {
+  const today=scheduleCalendarDate(now,timeZone);
   for (let d = 1; d <= 8; d++) {
     const date=shiftCalendarDate(today,-d);
-    if (!days.length || days.includes(calendarWeekday(date))) return scheduledInstant(date,hour);
+    if (!days.length || days.includes(calendarWeekday(date))) return scheduledInstant(date,hour,timeZone);
   }
   return null;
 }
@@ -375,8 +377,9 @@ export function getPeriodBounds(
   schedHour: number,
   digestType: string,
   userRecaps: Record<string, PeriodSettings>,
+  timeZone = scheduleTimeZone,
 ): { periodStart: Date; periodEnd: Date; lookbackHours: number } {
-  const periodEnd=scheduledInstant(dt,schedHour);
+  const periodEnd=scheduledInstant(dt,schedHour,timeZone);
   const dayIndex=calendarWeekday(dt);
   const from=(periodStart:Date)=>({periodStart,periodEnd,lookbackHours:Math.round((periodEnd.getTime()-periodStart.getTime())/3600000)});
   const periodMode: string = userRecaps[digestType]?.periodMode || "default";
@@ -392,7 +395,7 @@ export function getPeriodBounds(
   if (digestType === "morning") {
     if (periodMode === "since_last_run") {
       const sched = userRecaps["morning"]?.schedule ?? DEFAULT_SCHEDULES.morning;
-      const prev = getPreviousScheduledFire(periodEnd, schedHour, sched.days ?? []);
+      const prev = getPreviousScheduledFire(periodEnd, schedHour, sched.days ?? [], timeZone);
       if (prev) {
         const h = (periodEnd.getTime() - prev.getTime()) / 3600000;
         return { periodStart: prev, periodEnd, lookbackHours: Math.round(h) };
@@ -403,16 +406,16 @@ export function getPeriodBounds(
     const eveningHour = eveningCfg?.schedule?.hour ?? DEFAULT_SCHEDULES.evening.hour;
     const yesterdayIndex = (dayIndex + 6) % 7;
     if (firedOnDay(eveningCfg, DEFAULT_SCHEDULES.evening, yesterdayIndex)) {
-      return from(scheduledInstant(shiftCalendarDate(dt,-1),eveningHour));
+      return from(scheduledInstant(shiftCalendarDate(dt,-1),eveningHour,timeZone));
     }
     // Evening disabled/skipped: cover the previous local day (23/24/25 hours).
-    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour));
+    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour,timeZone));
   }
 
   if (digestType === "evening") {
     if (periodMode === "since_last_run") {
       const sched = userRecaps["evening"]?.schedule ?? DEFAULT_SCHEDULES.evening;
-      const prev = getPreviousScheduledFire(periodEnd, schedHour, sched.days ?? []);
+      const prev = getPreviousScheduledFire(periodEnd, schedHour, sched.days ?? [], timeZone);
       if (prev) {
         const h = (periodEnd.getTime() - prev.getTime()) / 3600000;
         return { periodStart: prev, periodEnd, lookbackHours: Math.round(h) };
@@ -422,15 +425,15 @@ export function getPeriodBounds(
     const morningCfg = userRecaps["morning"];
     const morningHour = morningCfg?.schedule?.hour ?? DEFAULT_SCHEDULES.morning.hour;
     if (firedOnDay(morningCfg, DEFAULT_SCHEDULES.morning, dayIndex)) {
-      return from(scheduledInstant(dt,morningHour));
+      return from(scheduledInstant(dt,morningHour,timeZone));
     }
     // Morning disabled/skipped: cover the previous local day (23/24/25 hours).
-    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour));
+    return from(scheduledInstant(shiftCalendarDate(dt,-1),schedHour,timeZone));
   }
 
   // Recurring recaps: look back to previous scheduled fire time
   const daysOfWeek: number[] = userRecaps[digestType]?.schedule?.days ?? DEFAULT_SCHEDULES[digestType]?.days ?? [];
-  const prevFire = getPreviousScheduledFire(periodEnd, schedHour, daysOfWeek);
+  const prevFire = getPreviousScheduledFire(periodEnd, schedHour, daysOfWeek, timeZone);
   if (prevFire) {
     const h = (periodEnd.getTime() - prevFire.getTime()) / 3600000;
     return { periodStart: prevFire, periodEnd, lookbackHours: Math.round(h) };
@@ -497,7 +500,6 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
     const userIds = [targetUserId];
 
     const now = isRecapJob()&&typeof body.workerGenerationAt==='string'?new Date(body.workerGenerationAt):new Date();
-    const { zurichHour: hour, zurichDate: localDate, zurichDayIndex: dayIndex } = getZurichTime(now);
 
     const explicitDigestType: string | null = customPrompt ? "custom" : body.digestType || null;
     // User/MCP catch-up requests may complete only a due, enabled slot. They
@@ -510,6 +512,8 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
     for (const uid of userIds) {
       try {
         const userPrefs = await getUserPrefs(uid);
+        const timeZone = userTimeZone(userPrefs, scheduleTimeZone);
+        const { zurichHour: hour, zurichDate: localDate, zurichDayIndex: dayIndex } = getZurichTime(now, timeZone);
         if(isCron&&!isRecapJob())await pruneRecapRecovery(uid,[...Object.keys(DEFAULT_SCHEDULES),...Object.keys(userPrefs.recaps||{}),'custom']);
         if (isCron || body.scheduled) await resolveProcessingFailure(uid, "recap:setup");
         // NO key resolution here: the recap model may be an OpenRouter slug,
@@ -519,15 +523,19 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
         let digestTypesToRun: string[];
         const scheduledFires = new Map<string, { fire: Date; date: string; dayIndex: number }>();
+        // A named installation tick can arrive before the owner's local hour.
+        // Run the normal due-slot check for readers who opted into a personal calendar.
+        const personalCronTick = explicitDigestType && isCron && userPrefs.time_zone && !body.scheduled
+          && (userPrefs.recaps?.[explicitDigestType]?.schedule || DEFAULT_SCHEDULES[explicitDigestType]);
         if (customPrompt) {
           digestTypesToRun = ["custom"];
-        } else if (explicitDigestType) {
+        } else if (explicitDigestType && !personalCronTick) {
           if (body.scheduled) {
             const cfg = userPrefs.recaps?.[explicitDigestType];
             const sched = cfg?.schedule ?? DEFAULT_SCHEDULES[explicitDigestType];
             const enabled = cfg?.enabled ?? (cfg?.isCustom || Object.hasOwn(DEFAULT_SCHEDULES, explicitDigestType));
             if (!enabled || !sched || !(cfg?.isCustom || Object.hasOwn(DEFAULT_SCHEDULES, explicitDigestType))) return c.json({ error: "This recap has no enabled schedule." }, 400);
-            const latestFire = getLatestScheduledFire(now, sched);
+            const latestFire = getLatestScheduledFire(now, sched, timeZone);
             if (!latestFire) return c.json({ error: "No scheduled slot is due." }, 400);
             scheduledFires.set(explicitDigestType, latestFire);
           }
@@ -536,7 +544,8 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
           digestTypesToRun = [];
           const builtInIds = Object.keys(DEFAULT_SCHEDULES);
           const customIds = Object.keys(userPrefs.recaps || {}).filter((k: string) => userPrefs.recaps[k]?.isCustom);
-          for (const recapId of new Set([...builtInIds, ...customIds])) {
+          const recapIds = explicitDigestType ? [explicitDigestType] : new Set([...builtInIds, ...customIds]);
+          for (const recapId of recapIds) {
             if(recapId==='custom')continue; // Reserved ad-hoc entry point, never a scheduled definition.
             const recapCfg = userPrefs.recaps?.[recapId];
             const defaultEnabled = !adapterRecaps.some(r => r.id === recapId);
@@ -545,7 +554,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const sched = recapCfg?.schedule ?? DEFAULT_SCHEDULES[recapId] ?? null;
             if (!sched) continue;
             if (isCron) {
-              const latestFire = getLatestScheduledFire(now, sched);
+              const latestFire = getLatestScheduledFire(now, sched, timeZone);
               if (!latestFire) continue;
               const latestDigest = await queryOne(
                 `SELECT period_end FROM digests WHERE user_id = $1 AND digest_type = $2 AND NOT is_test ORDER BY period_end DESC LIMIT 1`,
@@ -592,7 +601,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               const sched = recapCfg?.schedule ?? DEFAULT_SCHEDULES[digestType];
               if (sched) {
                 const scheduled = scheduledFires.get(digestType);
-                const bounds = getPeriodBounds(scheduled?.date || localDate, sched.hour, digestType, userPrefs.recaps || {});
+                const bounds = getPeriodBounds(scheduled?.date || localDate, sched.hour, digestType, userPrefs.recaps || {}, timeZone);
                 periodStart = bounds.periodStart;
                 periodEnd = bounds.periodEnd;
                 periodLookbackHours = bounds.lookbackHours;
@@ -614,6 +623,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             }
             const slot=isTest||digestType==='custom'?null:periodEnd.toISOString();
             const config=recapFingerprint({version:1,model:digestModel,recap:userPrefs.recaps?.[digestType],
+              ...(timeZone !== scheduleTimeZone ? {timeZone} : {}),
               prompts:userPrefs.custom_prompts,sourceFilters:userPrefs.recap_source_filters,fallback:userPrefs.ai_fallback});
             const background=recapModelBudget(digestModel,'recap')>RECAP_MODEL_MS;
             const recovery=isRecapJob()&&body.workerToken ? {lease:await attachRecapLease(uid,digestType,body.workerToken,slot,config),stopped:false,nextRetryAt:undefined,inProgress:false} :
@@ -1191,7 +1201,8 @@ export async function sendDigestEmail(
       return `<li style="margin-bottom:4px;font-size:11px;color:#666"><strong>[${r.ref}]</strong> <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0066cc;text-decoration:none">${escapeHtml(r.title)}</a>${badge} <span style="color:#999">— ${escapeHtml(r.source)}</span></li>`;
     }).join("\n");
 
-    const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: scheduleTimeZone }).format(now);
+    const timeZone = userTimeZone(userPrefs, scheduleTimeZone);
+    const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone }).format(now);
     const emailLanguage = normalizeRecapOutputLanguage(userPrefs.recap_output_language);
     const podcastChip = digestId
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
@@ -1221,7 +1232,7 @@ export async function sendDigestEmail(
       body: JSON.stringify({
         from: "digests@example.com",
         to: [recapEmailAddr],
-        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: scheduleTimeZone }).format(now)}`,
+        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone }).format(now)}`,
         html: htmlBody,
         text: [recapLabel, formattedDate, content,
           weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
@@ -1321,7 +1332,7 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
             })
             .join("\n");
 
-          const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: scheduleTimeZone }).format(now);
+          const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: userTimeZone(userPrefs, scheduleTimeZone) }).format(now);
           const reader = readerOrigin();
           const ytPodcastChip = ytDigestId
             ? `<a href="${reader}/?digest=${ytDigestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`

@@ -1,3 +1,4 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,9 +13,10 @@ import SourceHealthActions from './SourceHealthActions';
 import type { HealthDecision, HealthReview, ReviewRow } from '@/lib/sourceHealthView';
 
 const reasons:Record<string,string>={healthy:'Working normally',unavailable:'Source could not be found',credentials:'Key, permission or billing needs attention',access:'Publisher blocked access',quota:'Quota or budget reached',size:'Source exceeds the download size limit',format:'Source format could not be processed',temporary:'Repeated processing or network failures'};
-const date=(v: string) =>v?new Date(v).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'Not yet';
 const count=(v: number) =>Number(v||0).toLocaleString();
 export default function SourceHealth({onClose,onChanged,onBack}:{onClose:()=>void;onChanged:()=>void;onBack?:()=>void}) {
+  const { displayZone: timeZone } = useReaderTimeZone();
+  const date=(v: string) =>v?new Date(v).toLocaleDateString(undefined,{ timeZone,day:'numeric',month:'short',year:'numeric'}):'Not yet';
  const [data,setData]=useState<HealthReview | null>(null),[days,setDays]=useState(90);
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[decisions,setDecisions]=useState<Record<string,HealthDecision>>({});
  const [cadence,setCadence]=useState('quarterly'),[auto,setAuto]=useState(true),[confirm,setConfirm]=useState(false),[paid,setPaid]=useState(false);
@@ -68,7 +70,7 @@ export default function SourceHealth({onClose,onChanged,onBack}:{onClose:()=>voi
      <Button className="mt-3" size="sm" disabled={!!busy||(cadence===data.settings.cadence&&auto===data.settings.auto_apply)} onClick={()=>void run('settings',()=>http.patch('/api/source-health/settings',{cadence,auto_apply:auto}))}>Save preferences</Button>
     </section>
     <div role="status" className="text-xs text-muted-foreground">
-     {updatedAt&&<>Updated {updatedAt.toLocaleTimeString()}.</>} {loading?'Refreshing…':pendingResults?(autoRefreshExpired?'Automatic refresh paused after ten minutes. Refresh status to check again.':'Refreshing every 30 seconds while this page is visible; no processing is triggered.'):'No actions waiting for an outcome.'}
+     {updatedAt&&<>Updated {updatedAt.toLocaleTimeString(undefined, { timeZone })}.</>} {loading?'Refreshing…':pendingResults?(autoRefreshExpired?'Automatic refresh paused after ten minutes. Refresh status to check again.':'Refreshing every 30 seconds while this page is visible; no processing is triggered.'):'No actions waiting for an outcome.'}
     </div>
     <SourceHealthActions rows={data.actions} truncated={data.actions_truncated}/>
     <SourceHealthSources data={data} busy={busy} decisions={decisions} choose={choose} recommend={recommend} run={run}/>

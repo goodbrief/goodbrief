@@ -1,9 +1,12 @@
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
+import { saveUserPreferences } from "@/lib/preferencesApi";
+import { scheduleTimeZone } from "@/lib/scheduleTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import SettingsSectionHeader from "./settings/SettingsSectionHeader";
 import { useSettingsSurface } from "./settings/SettingsSurface";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Save, Check, Eye, EyeOff, User, Lock, Trash2, AlertTriangle, Loader2 } from "lucide-react";
 import { getCurrentUser, updatePassword } from "@/lib/auth";
 import { useReauthentication } from "@/components/ReauthenticationDialog";
@@ -29,6 +32,13 @@ interface Props {
 }
 
 export default function ProfileSettings({ open, onClose, onBack, onAccountDeleted }: Props) {
+  const { onSave } = useReaderTimeZone();
+  const [zone, setZone] = useState("");
+  const [originalZone, setOriginalZone] = useState("");
+  const [savingZone, setSavingZone] = useState(false);
+  const supported = (Intl as typeof Intl & { supportedValuesOf?: (key: "timeZone") => string[] }).supportedValuesOf;
+  const zones = useMemo(() => supported ? [...new Set([...(originalZone ? [originalZone] : []), "UTC", ...supported("timeZone")])].sort() : null, [originalZone, supported]);
+
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const { reauthenticate, dialog: reauthenticationDialog } = useReauthentication();
@@ -52,11 +62,29 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
     setDeleteStep(0);
     setDeleteEmail("");
     setEmail(getCurrentUser()?.email ?? "");
-    http.get<{ display_name: string | null }>("/api/auth/profile")
-      .then((profile) => setDisplayName(profile?.display_name ?? ""))
+    http.get<{ display_name: string | null; preferences?: { time_zone?: string | null } }>("/api/auth/profile")
+      .then((profile) => {
+        setDisplayName(profile?.display_name ?? "");
+        setZone(profile.preferences?.time_zone || "");
+        setOriginalZone(profile.preferences?.time_zone || "");
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [open]);
+
+  const saveZone = async () => {
+    setSavingZone(true);
+    try {
+      await saveUserPreferences({ time_zone: zone || null });
+      setOriginalZone(zone);
+      onSave(zone || null);
+      toast({ title: "Time zone saved" });
+    } catch (err) {
+      toast({ title: "Could not save time zone", description: errorMessage(err), variant: "destructive" });
+    } finally {
+      setSavingZone(false);
+    }
+  };
 
   const handleSaveProfile = async () => {
     setSavingProfile(true);
@@ -174,6 +202,18 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
               </div>
 
               <div className="border-t border-border" />
+
+              <div className="space-y-2">
+                <label htmlFor="profile-time-zone" className="block text-sm font-semibold">Time zone</label>
+                {zones ? <select id="profile-time-zone" value={zone} disabled={savingZone} onChange={e => setZone(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                  <option value="">Installation default ({scheduleTimeZone})</option>
+                  {zones.map(name => <option key={name} value={name}>{name}</option>)}
+                </select> : <input id="profile-time-zone" value={zone} disabled={savingZone} onChange={e => setZone(e.target.value)}
+                  placeholder={`Installation default (${scheduleTimeZone})`} className="w-full rounded-lg border px-3 py-2 text-sm" />}
+                <button type="button" disabled={savingZone || originalZone === zone} onClick={saveZone}
+                  className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Save time zone</button>
+              </div>
 
               <AccountSecuritySettings />
 

@@ -181,7 +181,7 @@ Permanently clear an owned story conversation. Does not delete the story or its 
 
 ## create_story
 
-Create a GoodBrief-owned research story or metric tracker. Sources default library-only; explicitly set research_config.sources to web/both for external research. Pass the conversation's relevant context in description/instructions; GoodBrief cannot read your private chat. auto_enrich_schedule is JSON: frequency hourly/daily/weekly/monthly/once/every_x_days, month_interval (January anchored), monthly_type day_of_month/relative_weekday, week_ordinal 1-5 or -1 (last), monthly_day_of_week 0-6, every_x_days and reference_date, timezone (default Europe/Zurich), hour, days (0=Sunday), day (month), or at (ISO timestamp for once). Scheduling uses the user's keys and may incur charges.
+Create a GoodBrief-owned research story or metric tracker. Sources default library-only; explicitly set research_config.sources to web/both for external research. Pass the conversation's relevant context in description/instructions; GoodBrief cannot read your private chat. auto_enrich_schedule is JSON: frequency hourly/daily/weekly/monthly/once/every_x_days, month_interval (January anchored), monthly_type day_of_month/relative_weekday, week_ordinal 1-5 or -1 (last), monthly_day_of_week 0-6, every_x_days and reference_date, timezone (defaults to the personal scheduling zone), hour, days (0=Sunday), day (month), or at (ISO timestamp for once). Scheduling uses the user's keys and may incur charges.
 
 **Discovery grants** `stories`
 
@@ -220,7 +220,7 @@ Create a GoodBrief-owned research story or metric tracker. Sources default libra
         "null"
       ],
       "maxLength": 2000,
-      "description": "JSON schedule. mode auto with frequency weekly/monthly allocates a stable lightly loaded day; mode fixed or omitted preserves exact timing. Default hour 5, timezone Europe/Zurich."
+      "description": "JSON schedule. mode auto with frequency weekly/monthly allocates a stable lightly loaded day; mode fixed or omitted preserves exact timing. Default hour 5, timezone from get_user_settings.schedule_timezone."
     },
     "metric_config": {
       "type": [
@@ -332,7 +332,7 @@ Create a GoodBrief-owned research story or metric tracker. Sources default libra
 
 </details>
 
-<!-- Discovery fingerprint: 52ae22782b008420053e29db5040d72883fa471a2c130cae600c3c4a9783c9c8 -->
+<!-- Discovery fingerprint: d978cbe2edbacc7a22f2f7c5b74642069a45382280387585a7fcaad77a2d92ff -->
 
 ## delete_story
 
@@ -679,7 +679,7 @@ Remove an article link from an owned story without deleting either item.
 
 ## update_story
 
-Edit an owned story, its monitoring prompt, summary, schedule, archive state, or metric configuration. auto_enrich_schedule is a JSON string; mode auto with frequency weekly/monthly chooses a stable lightly loaded day on save (month_interval also supported). Example: {"frequency":"weekly","mode":"auto","hour":5,"timezone":"Europe/Zurich"}. Use mode fixed with days (weekly) or day (monthly) to choose exact timing. Omitted mode preserves fixed timing. Null pauses scheduling without deleting history.
+Edit an owned story, its monitoring prompt, summary, schedule, archive state, or metric configuration. auto_enrich_schedule is a JSON string; mode auto with frequency weekly/monthly chooses a stable lightly loaded day on save (month_interval also supported). Example: {"frequency":"weekly","mode":"auto","hour":5}. Use mode fixed with days (weekly) or day (monthly) to choose exact timing. Omitted mode preserves fixed timing. Null pauses scheduling without deleting history.
 
 **Discovery grants** `stories`
 
@@ -736,7 +736,7 @@ Edit an owned story, its monitoring prompt, summary, schedule, archive state, or
         "null"
       ],
       "maxLength": 2000,
-      "description": "JSON schedule. mode auto chooses a stable lightly loaded day for weekly/monthly intervals; mode fixed or omitted keeps chosen days. Default hour 5, timezone Europe/Zurich."
+      "description": "JSON schedule. mode auto chooses a stable lightly loaded day for weekly/monthly intervals; mode fixed or omitted keeps chosen days. Default hour 5, timezone from get_user_settings.schedule_timezone."
     },
     "metric_config": {
       "type": [
@@ -851,4 +851,4 @@ Edit an owned story, its monitoring prompt, summary, schedule, archive state, or
 
 </details>
 
-<!-- Discovery fingerprint: 587177e459213d821d7eac0d0d3244bfd7448c882edc1583f511c5f94f42dabb -->
+<!-- Discovery fingerprint: 1a63fcfd4f2a37ebfe8cf96f11a442ef5c258bca5542b5a14b4a69a72b8af8b6 -->

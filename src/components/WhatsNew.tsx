@@ -1,3 +1,5 @@
+import { civilClock } from "../../api/src/lib/civilTime";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
 import { errorMessage } from "@/lib/errorMessage";
 import { legacyRecapFor } from "@/adapters/registry";
@@ -372,6 +374,7 @@ function StockSection({ data }: { data: StockData[] }) {
 const PAGE_SIZE = 15;
 
 export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: string) => void }) {
+  const { displayZone: timeZone } = useReaderTimeZone();
   const [digestId, setDigestId] = useRouteField("digest");
   const [action, setAction] = useRouteField("action", true);
   const requestedDigest = useRef(digestId);
@@ -629,24 +632,28 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
     const now = new Date();
-    const isToday = d.toDateString() === now.toDateString();
+    const key = (date: Date) => timeZone ? civilClock(date, timeZone).toISOString().slice(0, 10) : date.toDateString();
+    const isToday = key(d) === key(now);
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
-    const isYesterday = d.toDateString() === yesterday.toDateString();
+    const yesterdayKey = timeZone
+      ? new Date(+civilClock(now, timeZone) - 86400000).toISOString().slice(0, 10)
+      : key(yesterday);
+    const isYesterday = key(d) === yesterdayKey;
     if (isToday) return "Today";
     if (isYesterday) return "Yesterday";
-    return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+    return d.toLocaleDateString("en-US", { timeZone, weekday: "long", month: "short", day: "numeric" });
   };
 
   const formatTime = (dateStr: string) => {
     const d = new Date(dateStr);
-    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+    return d.toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true });
   };
 
   // Group digests by date
   const grouped: Record<string, Digest[]> = {};
   for (const d of digests) {
-    const key = new Date(d.createdAt).toLocaleDateString("en-CA");
+    const key = new Date(d.createdAt).toLocaleDateString("en-CA", { timeZone });
     if (!grouped[key]) grouped[key] = [];
     grouped[key].push(d);
   }

@@ -123,7 +123,7 @@ Change only your display name. Does not change email, login, approval, roles or 
 
 ## update_user_settings
 
-Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied groups replace that group; model_preferences, custom_prompts and llm_caps merge by key. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Schedules use Europe/Zurich. Changes can affect future paid runs. No generation or email is triggered by saving.
+Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied groups replace that group; model_preferences, custom_prompts and llm_caps merge by key. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -171,6 +171,18 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
             "maxLength": 20000
           },
           "maxProperties": 100
+        },
+        "time_zone": {
+          "format": "iana-time-zone",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "recaps": {
           "type": "object",
@@ -747,4 +759,4 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
 
 </details>
 
-<!-- Discovery fingerprint: 8cd897fd5b69fa36696065d4241336fc2ecd815a3e672909dbe953c3d615180d -->
+<!-- Discovery fingerprint: 60d65a4f561fb38eb3aec9a6280a5458d2b7184ec11feed13f700bca8b189e68 -->

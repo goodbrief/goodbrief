@@ -19,6 +19,7 @@ import { deleteUserAccount, deletionAuditId } from "../lib/userDeletion.js";
 import { rejectSignup, APPROVAL_WINDOW_SQL } from "../lib/rejectedSignup.js";
 import { getAuth } from "../lib/firebase.js";
 import { escapeHtml } from "../lib/html.js";
+import { storedTimeZone } from "../lib/scheduleTimeZone.js";
 import { SAVED_KEY, keySettingsView, validateKeySettings, redactProfilePreferences, keySettingsMergeSql } from "../lib/keySettings.js";
 import { encryptKeySettings, encryptProviderKey } from "../lib/providerKeyEncryption.js";
 import { isRecentSecurityLogin } from "../lib/accountSecurity.js";
@@ -590,6 +591,10 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
   const userId = c.get("userId");
   const partial = await c.req.json();
   if (!partial || typeof partial !== "object" || Array.isArray(partial)) return c.json({ error: "Invalid preferences" }, 400);
+  if (Object.hasOwn(partial, "time_zone")) {
+    try { partial.time_zone = storedTimeZone(partial.time_zone); }
+    catch (error) { return c.json({ error: (error as Error).message }, 400); }
+  }
   if (Object.hasOwn(partial, "market_watchlist")) {
     const error = marketWatchlistError(partial.market_watchlist);
     if (error) return c.json({ error }, 400);
