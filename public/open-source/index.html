@@ -131,9 +131,10 @@
     .top nav, .foot nav { gap: 1.45rem; flex-wrap: wrap; font-size: .88rem; }
     .top nav a, .foot a, .links a { text-decoration: none; }
     .top nav a:hover, .foot a:hover, .links a:hover { text-decoration: underline; }
-    .hero { display: grid; grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr); align-items: center; gap: clamp(1.8rem, 4vw, 4.5rem); padding-block: clamp(3rem, 5.6vw, 5.8rem); }
-    h1 { font-size: clamp(3.6rem, 5.15vw, 5.6rem); line-height: .99; letter-spacing: -.062em; max-width: 11ch; }
-    h1 em { color: var(--rust); display: inline-block; }
+    .hero { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); align-items: center; gap: clamp(1.8rem, 4vw, 4.5rem); padding-block: clamp(3rem, 5.6vw, 5.8rem); }
+    h1 { font-size: clamp(3.3rem, 5vw, 5.15rem); line-height: 1.02; letter-spacing: -.062em; max-width: 16ch; text-wrap: balance; }
+    h1 em, h1 span { display: inline-block; }
+    h1 em { color: var(--rust); }
     .lead { font-size: clamp(1rem, 1.25vw, 1.18rem); line-height: 1.55; color: var(--muted); margin-top: 1.45rem; max-width: 42ch; }
     .actions { gap: .65rem; flex-wrap: wrap; margin-top: 1.75rem; }
     .button { gap: .65rem; padding: .64rem .92rem; background: var(--card); border: 1px solid var(--rule); border-radius: .45rem; font-size: .88rem; font-weight: 650; text-decoration: none; }
@@ -254,7 +255,7 @@
       .top nav, .foot nav { gap: .9rem; }
       .identity { font-size: 1.45rem; }
       .hero { padding-block: 2.5rem; gap: 2rem; }
-      h1 { max-width: 12ch; font-size: clamp(3.3rem, 11vw, 4.6rem); }
+      h1 { max-width: 16ch; font-size: clamp(2.85rem, 9.2vw, 4.1rem); }
       .lead { margin-top: 1rem; }
       .actions { margin-top: 1.3rem; }
       .hero #demo { max-width: 29rem; justify-self: center; }
@@ -307,7 +308,7 @@
   <main class="wrap" id="main">
     <section class="hero" aria-labelledby="headline">
       <div>
-        <h1 id="headline">The signals that <em>matter to you</em>, from every source you follow.</h1>
+        <h1 id="headline">The signals that <em>matter to you,</em> <span>from every source</span> you follow.</h1>
         <p class="lead">GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, then writes a cited brief of the signals that matter to you. Every claim links back to the saved article, and your agents can work the same library through MCP.</p>
         <div class="actions">
           <a class="button primary" href="https://docs.goodbrief.co/">Read the docs <span aria-hidden="true">→</span></a>
