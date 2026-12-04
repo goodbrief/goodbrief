@@ -3,7 +3,7 @@ title: "How do data-driven adapters process a feed?"
 sidebar:
   label: Definitions and ingestion
 description: "Follow a pinned definition from a matched email or crawl to an issue, its child records and listing history."
-answer: "The declarative adapter engine is experimental. ADAPTER_ENGINE defaults to off. Its interpreter, ingestion worker and record store are on main. There is no user-facing definition setup or registered listing screen."
+answer: "The declarative adapter engine is experimental. ADAPTER_ENGINE defaults to off. In shadow or on mode, owners can propose and test definitions, confirm a version and bind a feed through the API."
 ---
 
 ## Read a definition
@@ -27,7 +27,7 @@ A `requiredAnchor` can identify a detail button. A column can read from the item
 
 ## Deployment gate and publication
 
-Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. Changing the deployment flag alone creates no bindings.
+Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. To create a version and optionally bind a feed, test a proposal and confirm the exact reviewed content in an owner session. [Owner-reviewed authoring](/adapters/authoring/)
 
 | API setting | What happens to an eligible delivery |
 | --- | --- |

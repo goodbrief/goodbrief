@@ -8,7 +8,7 @@ answer: "GoodBrief has trusted extensions registered at build time and an experi
 
 ## Data-driven adapters
 
-Trace a saved-search email from extraction to child records, or look up the inputs and outputs of a helper. [Definitions and ingestion](/adapters/definitions/) · [Worked car bulletin](/adapters/car-bulletin/) · [Built-in helpers](/adapters/helpers/)
+[Propose, test and confirm a definition](/adapters/authoring/) using recorded newsletter or crawler samples. Trace a saved-search email from extraction to child records, or look up the inputs and outputs of a helper. [Definitions and ingestion](/adapters/definitions/) · [Worked car bulletin](/adapters/car-bulletin/) · [Built-in helpers](/adapters/helpers/)
 
 ## Build-time extensions
 

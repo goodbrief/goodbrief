@@ -67,7 +67,7 @@ Keep API and client registrations aligned where both surfaces expose the same pr
 
 ## Declarative definitions
 
-The engine is experimental and has no user-facing setup in the reader. See the [worked car bulletin](../docs-site/src/content/docs/adapters/car-bulletin.md) and [helper reference](../docs-site/src/content/docs/adapters/helpers.md).
+The experimental engine supports [owner-reviewed authoring](#owner-reviewed-authoring) through HTTP and MCP. See the [worked car bulletin](../docs-site/src/content/docs/adapters/car-bulletin.md) and [helper reference](../docs-site/src/content/docs/adapters/helpers.md).
 
 Version 1 definitions support offline preview on recorded input and opt-in ingestion on bound feeds.
 The [JSON Schema](../api/src/adapterEngine/definitionSchema.ts) and
@@ -457,67 +457,6 @@ remains available to its owner.
 Apply the additive C4 migration after A2 as the baseline owner, before enabling
 the engine. Fresh databases include both migrations.
 
-### Owner-reviewed authoring
-
-With the resolved ingestion gate enabled, the API mounts `/api/adapter-authoring`.
-Use an authenticated owner session and JSON request bodies. For a saved-search
-newsletter, the public layouts definition and its recorded fixtures are in
-`api/src/adapterEngine/examples/saved-search-alerts/`.
-
-1. POST `/proposals` with `candidate`, `baseRevision` and `samples`. Omit
-   `definitionId` for a new draft at revision zero. To edit, submit the owned
-   definition ID and its current revision. A draft parent holds the audit
-   history. Its first executable version requires confirmation.
-2. Supply one to eight `positive` and one to eight `negative` preview inputs
-   inside `samples`. Newsletter samples contain the envelope and body. Crawler
-   samples contain the URL and recorded response body. Optional `samples.now`
-   fixes epoch milliseconds for rolling windows and defaults to zero.
-   Each body is limited to 128 KiB. The canonical candidate and combined
-   fixtures each allow 256 KiB, with up to 256 proposals per owner. Proposal
-   writes and replays share minute limits of 30 per definition and 120 per owner.
-   MCP also applies its existing 256 KiB request limit.
-3. POST `/test` with the returned `proposalId`. GET `/proposals/:id` to
-   review the candidate, SHA-256 digests and result. Results report items,
-   rejected rows, field diagnostics, the ingestion outcome and a pass flag for
-   each sample. An envelope mismatch is reported as `unmatched`.
-   Positives must produce items or a recognized empty result. Negatives must
-   produce zero items without extraction errors. The combined report allows
-   1 MiB. Render its strings as text.
-4. POST `/receipts` with the reviewed `proposalId`, `candidateDigest`,
-   `fixtureDigest`, `baseRevision` and `operation` set to `confirm`. To bind a
-   feed, include `binding` with `feedId`, `mode` (`shadow` or `active`),
-   `publishMode` (`item` or `issue`) and boolean `includeInSearch`. POST
-   `/confirm` with that exact object as `intent` and the returned `receipt`.
-   Receipts expire after 15 minutes. Each edit or new receipt invalidates
-   prior receipts for the definition. Consumption, version CAS, binding and
-   audit commit together.
-5. To restore previously confirmed content, use its original proposal and
-   digests with `operation: "rollback"` and the current base revision. Mint
-   and consume a fresh receipt. Restoration appends a version. Existing feeds
-   retain their A2 version pins. A conflicting bind aborts the transaction.
-
-MCP exposes `propose_adapter`, `test_adapter_proposal` and
-`get_adapter_proposal_result` to connections granted both `articles:read` and
-the `sources` write permission. Receipt operations require a verified owner
-HTTP session.
-
-POST `/model` with `samples`, `baseRevision` and optionally `definitionId` to
-request a candidate using the owner's Gemini credential. This sends the supplied
-samples to the model. Each call uses the repository default model, one attempt,
-an 8,192-token output ceiling and a 30-second deadline. The authoring budget
-uses tokens, with a cap of 262,144 per owner per UTC day and four requests per
-owner per minute. The server reserves input and output capacity before generation,
-then commits metered usage or releases a known unbilled failure. A crash or
-unknown charge leaves the full reservation charged. A meter reading above
-the reserved ceiling blocks further generation for that owner and UTC day.
-Invalid output is discarded. Before a new definition exists, model calls share
-one archived audit parent per owner and source kind. A valid candidate gets
-its own draft. Audit events contain operation names and digests. Ingestion
-uses the confirmed JSON.
-
-Fresh baselines include the authoring tables. For an existing database, apply the
-A2 migration first, keep the gate off and run the following as the baseline owner.
-
 ```sh
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
@@ -563,6 +502,82 @@ the engine and preserve required observation history. Run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-records.down.sql`
 before the A2 schema rollback. The C4 down migration retains A2 records and articles.
 
+### Owner-reviewed authoring
+
+When `ADAPTER_ENGINE` is `shadow` or `on`, the API mounts `/api/adapter-authoring`
+and enables the MCP authoring tools. The deployment default is `off`.
+Use an authenticated owner session and JSON request bodies. For a saved-search
+newsletter, the public layouts definition and its recorded fixtures are in
+`api/src/adapterEngine/examples/saved-search-alerts/`.
+
+1. POST `/proposals` with `candidate`, `baseRevision` and `samples`. Omit
+   `definitionId` for a new draft at revision zero. To edit, submit the owned
+   definition ID and its current revision. The response returns `proposalId`,
+   `definitionId`, `baseRevision`, `candidateDigest` and `fixtureDigest`. A draft
+   parent holds the audit history. Its first executable version requires confirmation.
+2. Supply one to eight `positive` and one to eight `negative` preview inputs
+   inside `samples`. All samples must match the candidate’s `kind`. For
+   `newsletter`, supply `sender` and `subject` with optional `body`, `receivedAt`
+   and `baseUrl`. For `crawler`, supply `url` and the recorded response `body`.
+   Optional `samples.now` fixes epoch milliseconds for rolling windows and defaults to zero.
+   Each body is limited to 128 KiB. The canonical candidate and combined
+   fixtures each allow 256 KiB, with up to 256 proposals per owner. Proposal
+   writes and replays share minute limits of 30 per definition and 120 per owner.
+   MCP also applies its existing 256 KiB request limit.
+3. POST `/test` with the returned `proposalId`. GET `/proposals/:id` to
+   review the candidate, SHA-256 digests and result. Results report items,
+   rejected rows, field diagnostics, the ingestion outcome and a pass flag for
+   each sample in `result.positive` and `result.negative`. An envelope mismatch is reported as `unmatched`.
+   Positives must produce items or a recognized empty result. Negatives must
+   produce zero items with no warnings or rejected rows. The combined report allows
+   1 MiB. Render its strings as text.
+4. Once all samples pass, POST `/receipts` with the reviewed `proposalId`, `candidateDigest`,
+   `fixtureDigest`, `baseRevision` and `operation` set to `confirm`. To bind a
+   feed, include `binding` with `feedId`, `mode` (`shadow` or `active`),
+   `publishMode` (`item` or `issue`) and boolean `includeInSearch`. POST
+   `/confirm` with that exact object as `intent` and the returned `receipt`.
+   Receipts expire after 15 minutes. Each edit or new receipt invalidates
+   prior receipts for the definition. The server checks the current revision
+   and commits receipt consumption, version, optional binding and audit together.
+   Success returns `version` (its `id`, `version` number and `digest`) and `bindingId`
+   (null without a binding).
+5. To restore previously confirmed content, use its original proposal and
+   digests with `operation: "rollback"` and the current base revision. Mint
+   and consume a fresh receipt. Restoration appends a version. Existing feeds
+   retain their A2 version pins. A conflicting bind aborts the transaction.
+
+Read proposal state from the review response. A null `result` means there is no
+stored test report. When `result.passed` is false, inspect the failing samples
+before proposing a revision. A new proposal for the definition marks its unconfirmed
+predecessor `superseded: true`. A successful confirmation sets `confirmedVersionId`.
+Retesting a superseded, confirmed or stale proposal returns HTTP 409.
+
+MCP maps `propose_adapter` to the proposal inputs above. Both
+`test_adapter_proposal` and `get_adapter_proposal_result` take a single
+`proposalId`. All three require `articles:read` and the `sources` write
+permission. The receipt and model routes require a verified owner HTTP session.
+[Authoring walkthrough](../docs-site/src/content/docs/adapters/authoring.md)
+
+POST `/model` with `samples`, `baseRevision` and optionally `definitionId` to
+request a candidate using the owner's Gemini credential. This sends the supplied
+samples to the model. Each call uses the repository default model, one attempt,
+an 8,192-token output ceiling and a 30-second deadline. The authoring budget
+uses tokens, with a cap of 262,144 per owner per UTC day and four requests per
+owner per minute. The server reserves input and output capacity before generation,
+then commits metered usage or releases a known unbilled failure. A crash or
+unknown charge leaves the full reservation charged. A meter reading above
+the reserved ceiling blocks further generation for that owner and UTC day.
+Invalid output is discarded. Before a new definition exists, model calls share
+one archived audit parent per owner and source kind. A valid candidate gets
+its own draft. Audit events contain operation names and digests. Ingestion
+uses the confirmed JSON.
+
+Fresh baselines include the authoring tables. For an existing database, apply the
+A2 migration first, keep the gate off and run the following as the baseline owner.
+
+```sh
+psql -X --set ON_ERROR_STOP=1 --single-transaction \
+  --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
   --file tools/db/migrations/adapter-authoring.up.sql \
   --file tools/db/migrations/adapter-authoring-privileges.sql
 ```

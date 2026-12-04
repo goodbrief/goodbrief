@@ -13,6 +13,6 @@ The reference groups the tools returned by `tools/list` across read scopes and e
 - [Report delivery](/mcp/tools/delivery/)
 - [Preferences](/mcp/tools/settings/)
 
-These schemas come from an installation with an empty adapter registry. An installation can advertise extra newsletter subtypes and library collections. Use its `tools/list` with the reader’s grant to discover the available inputs. [Adapter registration](/adapters/reference/) · [Permissions](/mcp/scopes/)
+These schemas come from an installation with an empty adapter registry. An installation can advertise extra newsletter subtypes and library collections. Use its `tools/list` with the reader’s grant to discover the available inputs. With the adapter engine enabled, a connection granted both `articles:read` and `sources` can also propose, test and review definitions. [Adapter authoring](/adapters/authoring/) · [Adapter registration](/adapters/reference/) · [Permissions](/mcp/scopes/)
 
 **Source files** `api/src/lib/mcpTools.ts`. The reference generator imports the same discovery function as the HTTP route.

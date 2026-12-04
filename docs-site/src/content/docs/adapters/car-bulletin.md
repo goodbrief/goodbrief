@@ -78,3 +78,9 @@ api/node_modules/.bin/tsx -e '
   console.log(JSON.stringify(result.items, null, 2));
 ' /path/to/cars.json /path/to/cars.html
 ```
+
+## Test the bulletin as a proposal
+
+Use the definition above as `candidate` and set `baseRevision` to `0`. In `samples.positive`, supply one `newsletter` sample with the sender, subject and HTML above. For `samples.negative`, copy that sample and change only `sender` to `other@example.com`. This checks that a bulletin from a different sender cannot produce listings even when its cards match.
+
+After `propose_adapter`, pass the returned `proposalId` to `test_adapter_proposal`. Expect two items for the positive sample, `outcome: "unmatched"` for the negative sample and `result.passed: true` overall. To bind this definition during owner confirmation, use `publishMode: "issue"` to match its declared publication mode. [Review and confirm the proposal](/adapters/authoring/#confirm-the-reviewed-version)
