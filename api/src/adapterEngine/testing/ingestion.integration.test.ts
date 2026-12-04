@@ -16,6 +16,7 @@ import { reprocessRun } from "../reprocess.js";
 import { claim } from "../leases.js";
 import { digestParts } from "../budget.js";
 import { processNextRun, routeMail } from "../worker.js";
+import { issueDefinition } from "./newsletterFixtures.js";
 import { runRecorded } from "./replay.js";
 import type { Definition } from "../types.js";
 
@@ -74,16 +75,6 @@ async function setup(definition = example as unknown as Definition, options: Par
   const binding = await bindFeed(owner, approval, session(owner));
   return { ...feed, id, version, binding, approval };
 }
-const issueDefinition: Definition = {
-  schemaVersion: 1, name: "Workshop bulletin", kind: "newsletter", match: { senderDomain: "example.com" },
-  fields: [{ name: "title", type: "text", required: true }, { name: "link", type: "url", required: true }],
-  extract: { html: { items: "main > article", columns: [
-    { field: "title", selector: "a" }, { field: "link", selector: "a", attribute: "href" },
-  ] } },
-  network: { allowedOrigins: ["https://example.com"], pathPrefixes: ["/listings"] },
-  identity: { fields: ["link"] }, publish: { mode: "issue" },
-  emptyResult: { when: "marker", marker: "There are no listings in this issue." },
-};
 const issueLayouts: Definition = { ...issueDefinition, extract: {
   html: { layouts: [{ name: "article", items: issueDefinition.extract.html.items, columns: issueDefinition.extract.html.columns }] },
   expectedCount: { source: "subject", grammar: "leadingInteger", whenPresent: true, compare: "recognizedCards", onMismatch: "warn" },

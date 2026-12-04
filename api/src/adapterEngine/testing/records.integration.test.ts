@@ -19,7 +19,8 @@ import { copyAdapterRecords } from "../copyRecords.js";
 import { bindFeed, createDefinition, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../store.js";
 import { processNextRun, routeMail } from "../worker.js";
 import { validateDefinition } from "../validate.js";
-import type { Definition, Field, Value } from "../types.js";
+import type { Definition, Value } from "../types.js";
+import { card, typedDefinition as definition, typedFields as fields } from "./newsletterFixtures.js";
 
 let pool: Pool;
 const getPool = vi.fn(() => pool);
@@ -30,21 +31,6 @@ vi.mock("../../lib/db.js", () => ({
 }));
 vi.mock("../../lib/gemini.js", () => ({ getUserPrefs: async () => ({ top_stories_enabled: true }) }));
 
-const fields: Field[] = [
-  { name: "key", type: "text", required: true, filterable: true }, { name: "title", type: "text", required: true, filterable: true },
-  { name: "price", type: "money", currency: "EUR", filterable: true }, { name: "quantity", type: "number", filterable: true },
-  { name: "listed", type: "date", filterable: true }, { name: "available", type: "boolean", filterable: true },
-  { name: "category", type: "enum", values: ["lamp","desk"], filterable: true }, { name: "link", type: "url", filterable: true },
-];
-const definition: Definition = {
-  name: "Listings", schemaVersion: 1, kind: "newsletter", match: { senderDomain: "example.com" },
-  fields, extract: { json: { items: "$.cards[*]", columns: fields.map(f => ({
-    field: f.name, path: f.name === "key" ? "$.resolved.listingId" : "$." + f.name,
-  })) } },
-  identity: { source: "resolved.listingId", scope: ["owner","source"] },
-  observationKey: ["source","messageId","cardIndex"],
-  network: { allowedOrigins: ["https://example.org"], pathPrefixes: ["/listings"] }, publish: { titleField: "title" },
-};
 const latest = { population: "latestPerListing" } as const;
 const history = { population: "observations" } as const;
 async function feed(owner: string = randomUUID()) {
@@ -68,10 +54,6 @@ async function deliver(s: Awaited<ReturnType<typeof setup>>, inputId: string, ob
     text: JSON.stringify({ cards }) };
   expect(await routeMail(s.owner, s.feed, mail)).toBe("queued");
   return processNextRun();
-}
-function card(key: string, price: number, title = "Lamp") {
-  return { resolved: { listingId: key }, title, price, quantity: price / 2, available: true, listed: "2026-03-02",
-    category: "lamp", link: "https://example.org/listings/lamp" };
 }
 const early = "2026-03-01T00:00:00Z", late = "2026-03-02T00:00:00Z";
 

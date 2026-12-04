@@ -1,0 +1,418 @@
+// With MCP_TEST_DATABASE_URL set to a disposable local mcp_test database, run from api/:
+// npm test -- src/adapterEngine/testing/e2e.integration.test.ts --reporter=verbose
+import { randomBytes, randomUUID } from "node:crypto";
+import { Context } from "hono";
+import pg, { type Pool } from "pg";
+import { Webhook } from "svix";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useBaselineDatabase } from "../../test/baselineDatabase.js";
+import { adapterEngineMode } from "../../lib/cloudResources.js";
+import { chronologicalSearchSql } from "../../lib/articleSearch.js";
+import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, saveVersion } from "../store.js";
+import { computeListingView } from "../listing/compute.js";
+import { processNextRun } from "../worker.js";
+import type { Definition } from "../types.js";
+import { runRecorded } from "./replay.js";
+import { record, verifyScenario, writeReport } from "./e2eReport.js";
+import { reader } from "./e2eReader.js";
+import { classifieds, crawlDefinition, crawlFixture, mailCorpora, savedAlerts, savedDefinition,
+  typedAlert, type MailFixture } from "./e2eFixtures.js";
+import classifiedsDefinition from "../examples/classifieds.definition.json" with { type: "json" };
+import { validateDefinition } from "../validate.js";
+import { issueDefinition, typedDefinition } from "./newsletterFixtures.js";
+
+let pool: Pool;
+vi.mock("../../lib/db.js", () => ({
+  getPool: () => pool, query: (s, p) => pool.query(s, p),
+  queryRows: async (s, p) => (await pool.query(s, p)).rows,
+  queryOne: async (s, p) => (await pool.query(s, p)).rows[0] ?? null,
+}));
+vi.mock("../../adapters/registered.js", async () => ({
+  adapters: [(await import("../../adapters/examples/classifieds/index.js")).classifieds],
+}));
+const signingKey = randomBytes(32).toString("base64"), cronKey = randomUUID();
+vi.mock("../../lib/secrets.js", () => ({ getSecret: async name =>
+  ({ RESEND_WEBHOOK_SECRET: signingKey, CRON_SECRET: cronKey })[name] }));
+const sessions = new Map<string, string>();
+vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async token => {
+  const uid = sessions.get(token);
+  if (!uid) throw new Error("Unknown fixture session");
+  return { uid, email_verified: true, exp: Math.floor(Date.now() / 1000) + 3600 };
+} }) }));
+const { hop, scrape } = vi.hoisted(() => ({ hop: vi.fn(), scrape: vi.fn() }));
+vi.mock("../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: hop }));
+vi.mock("../../lib/firecrawl.js", async original => ({ ...await original<object>(),
+  resolveUserFirecrawlKey: async () => "fixture", scrapeFirecrawl: scrape }));
+
+type Mode = ReturnType<typeof adapterEngineMode>;
+function gate(mode: Mode) {
+  vi.stubEnv("ADAPTER_ENGINE", mode);
+  vi.resetModules(); // Content routes and MCP collections are registered at startup.
+}
+async function source(kind = "newsletter", subtype: string | null = null) {
+  const owner = randomUUID(), feed = randomUUID(), token = randomUUID(), address = feed + "@example.org";
+  sessions.set(token, owner);
+  await pool.query("INSERT INTO profiles(user_id,approved) VALUES ($1,true)", [owner]);
+  await pool.query(`INSERT INTO feeds(id,user_id,title,url,feed_type,feed_subtype,newsletter_address)
+    VALUES ($1,$2,'Workshop', $3,$4,$5,$6)`, [feed, owner, crawlFixture.url, kind, subtype, address]);
+  return { owner, feed, token, address };
+}
+type Source = Awaited<ReturnType<typeof source>>;
+async function bind(s: Source, def: Definition, mode: "active" | "shadow", publishMode: "issue" | "item", includeInSearch = false) {
+  const id = await createDefinition(s.owner, def.name, def.kind);
+  const version = await saveVersion(s.owner, id, 0, def);
+  const session = new Context(new Request("https://example.org/confirm"));
+  session.set("userId", s.owner);
+  session.set("isCron", false);
+  return bindFeed(s.owner, { feedId: s.feed, confirmed: true, versionId: version.id, mode, publishMode, includeInSearch }, session);
+}
+async function deliver(s: Source, mail: MailFixture) {
+  const { contentRoutes } = await import("../../routes/content.js");
+  const body = JSON.stringify({ data: { to: [s.address], from: mail.from, subject: mail.subject,
+    html: mail.html, text: mail.text, message_id: mail.name, created_at: mail.date } });
+  const date = new Date(), id = randomUUID();
+  const res = await contentRoutes.request("/newsletter", { method: "POST", body, headers: {
+    "svix-id": id, "svix-timestamp": String(Math.floor(+date / 1000)),
+    "svix-signature": new Webhook(signingKey).sign(id, date, body),
+  } });
+  expect(res.status).toBe(200);
+  return res.json();
+}
+async function runs(s: Source) {
+  return (await pool.query("SELECT * FROM adapter_runs WHERE user_id=$1 ORDER BY started_at,id", [s.owner])).rows;
+}
+async function articles(s: Source) {
+  return (await pool.query(`SELECT url,title,content,excerpt,image_url,published_at,is_read,is_starred,
+    ai_summary,note_folder,content_source FROM articles WHERE user_id=$1 AND feed_id=$2 ORDER BY published_at,title`,
+    [s.owner, s.feed])).rows;
+}
+async function ordinaryMail(s: Source, mail: readonly MailFixture[], shadow = false) {
+  const rows = await articles(s);
+  expect(rows.map(r => r.title)).toEqual(mail.map(f => f.subject));
+  // newsletter:// is a per-delivery internal locator. The shadow locator is a run UUID.
+  expect(new Set(rows.map(r => r.url)).size).toBe(mail.length);
+  for (const [index, row] of rows.entries()) {
+    const prefix = "newsletter://" + s.feed + "/";
+    if (shadow) {
+      expect(row.url.startsWith(prefix)).toBe(true);
+      expect(row.url.slice(prefix.length)).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    } else expect(row.url).toBe(prefix + Date.parse(mail[index].date));
+  }
+  return Buffer.from(JSON.stringify(rows.map(({ url: _url, ...visible }) => visible)));
+}
+function sqlText(q: string | { text: string }) { return typeof q === "string" ? q : q.text; }
+async function noAdapterSql(work: () => Promise<void>) {
+  // Observe the driver below both pool.query and checked-out transaction clients.
+  const spy = vi.spyOn(pg.Client.prototype, "query");
+  try {
+    await work();
+    const sql = spy.mock.calls.map(([q]) => sqlText(q)).join("\n");
+    expect(sql).toContain("articles");
+    expect(sql).not.toMatch(/\b(?:feed_adapter_bindings|adapter_(?:definitions|definition_versions|runs|records|record_values|record_observations|audit_events|rate_limits))\b/i);
+  } finally { spy.mockRestore(); }
+}
+
+async function replay(s: Source, run: { id: string; generation: number }) {
+  const { contentRoutes } = await import("../../routes/content.js");
+  return contentRoutes.request(`/adapter-engine/runs/${run.id}/reprocess?generation=${run.generation}`,
+    { method: "POST", headers: { Authorization: "Bearer " + s.token } });
+}
+
+describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end", () => {
+  useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, db => { pool = db; });
+  beforeEach(() => {
+    gate("on");
+    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Unexpected external fetch"); }));
+    hop.mockReset().mockRejectedValue(new Error("Unexpected crawler request"));
+    scrape.mockReset().mockRejectedValue(new Error("Unexpected ordinary scrape"));
+  });
+  afterEach(() => {
+    const externalFetch = globalThis.fetch;
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    expect(vi.mocked(externalFetch).mock.calls.length).toBe(0);
+  });
+  afterAll(writeReport);
+
+  it.each(mailCorpora)("preserves ordinary $name across unbound, off and shadow ingestion", async corpus => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    async function deliverCorpus(s: Source) {
+      for (const mail of corpus.mail) {
+        vi.setSystemTime(new Date(mail.date));
+        expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
+      }
+    }
+    gate("off");
+    const baseline = await source();
+    await deliverCorpus(baseline);
+    const bytes = await ordinaryMail(baseline, corpus.mail);
+    for (const mode of ["shadow", "on"] as const) {
+      gate(mode);
+      const unbound = await source();
+      await deliverCorpus(unbound);
+      expect((await ordinaryMail(unbound, corpus.mail)).equals(bytes)).toBe(true);
+      expect(await runs(unbound)).toEqual([]);
+    }
+    for (const mode of ["off", "shadow"] as const) {
+      gate("on");
+      const s = await source();
+      await bind(s, corpus.definition, mode === "off" ? "active" : "shadow", "issue");
+      gate(mode);
+      const api = await reader(pool, s.owner, s.token);
+      const ingest = async () => {
+        await deliverCorpus(s);
+        expect(await processNextRun()).toEqual({ processed: false });
+        expect((await ordinaryMail(s, corpus.mail, mode === "shadow")).equals(bytes)).toBe(true);
+        if (mode === "off") {
+          expect((await api.records()).status).toBe(404);
+          expect((await api.discover()).tools.map(t => t.name)).not.toContain("list_adapter_records");
+          expect((await api.tool("search", { query: "Example" })).isError).toBeUndefined();
+        }
+      };
+      if (mode === "off") await noAdapterSql(ingest);
+      else await ingest();
+      const jobs = await runs(s);
+      expect(jobs).toHaveLength(mode === "off" ? 0 : corpus.mail.length);
+      const ordinary = await articles(s);
+      for (const mail of corpus.mail) {
+        const job = jobs.find(j => j.checkpoint.inputId === mail.name);
+        if (mode === "shadow") {
+          expect(job).toMatchObject({ status: "done", shadow: true, counts: { inserted: 0, articlesInserted: 0 },
+            checkpoint: { preview: { warnings: [], rejected: [], items: mail.items } } });
+        }
+        record(corpus[mode], { fixture: mail.name, outcome: job?.checkpoint.preview.outcome ?? "ordinary",
+          items: job?.counts.items ?? 0, identityKeys: new Set(job?.checkpoint.preview.identityKeys.filter(Boolean)).size,
+          articles: ordinary.filter(a => a.published_at.toISOString() === mail.date).length });
+      }
+      verifyScenario(corpus[mode]);
+      if (mode === "shadow") {
+        expect(await listRecords(s.owner)).toEqual([]);
+        expect(await (await api.records("/search?q=Series")).json()).toMatchObject({ records: [] });
+        for (const name of ["list_adapter_records", "list_library_records", "search_adapter_records"]) {
+          const args = name === "search_adapter_records" ? { q: "Series" } : name === "list_library_records" ? { collection: "adapter_record" } : {};
+          expect(await api.tool(name, args)).toMatchObject({ structuredContent: { records: [] } });
+        }
+        const search = await api.tool("search", { query: corpus.mail[0].items[0].title, types: ["adapter_record"] });
+        expect(search.structuredContent.results).toEqual([]);
+        expect((await pool.query("SELECT id FROM adapter_record_observations WHERE user_id=$1", [s.owner])).rows).toEqual([]);
+      }
+    }
+  }, 30_000);
+
+  it.each(["issue", "item"] as const)("publishes and replays the saved alerts in %s mode", async mode => {
+    const s = await source(), other = await source();
+    const optIn = mode === "item";
+    const binding = await bind(s, savedDefinition, "active", mode, optIn);
+    for (const mail of savedAlerts) {
+      expect(await deliver(s, mail)).toEqual({ success: true, queued: true });
+      expect(await processNextRun()).toEqual({ processed: true });
+      const job = (await runs(s)).find(j => j.checkpoint.inputId === mail.name);
+      expect(job).toMatchObject({ status: "done", shadow: false, counts: { extracted: mail.items.length, rejected: 0, warnings: 0 } });
+      const observations = (await readListingPopulation(s.owner, binding, { population: "observations" }))
+        .filter(o => o.inputId === mail.name).sort((a, b) => a.cardIndex - b.cardIndex);
+      expect(observations.map(o => o.fields)).toMatchObject(mail.items);
+      record(mode, { fixture: mail.name, items: job.counts.items, identityKeys: new Set(observations.map(o => o.identityKey)).size,
+        articles: job.counts.articlesInserted, outcome: job.counts.empty ? "matchedEmpty" : "matched" });
+      if (mode === "issue") {
+        const children = (await listRecords(s.owner)).filter(r => r.article_id === job.id);
+        expect(children.map(r => r.fields.title).sort()).toEqual(mail.items.map(i => i.title).sort());
+        const article = (await articles(s)).find(a => a.title === mail.subject);
+        expect(article.content_source).toBe("adapter_record");
+        if (!mail.items.length) expect(article.content).toBe("<p>No items in this issue.</p>");
+        for (const item of mail.items) expect(article.content).toContain(item.title);
+      }
+    }
+    verifyScenario(mode);
+    const expectedItems = savedAlerts.flatMap(f => f.items);
+    const current = new Map(expectedItems.map(i => [i.hero, i]));
+    for (const population of ["latestPerListing", "observations"] as const) {
+      const rows = await readListingPopulation(s.owner, binding, { population });
+      const items = population === "observations" ? expectedItems : [...current.values()];
+      const view = computeListingView(savedDefinition.view.listing, rows.map(r => r.fields), {}, { now: 0, timeZone: "UTC" });
+      expect(view.total).toBe(items.length);
+      expect(view.cards.map(c => c.title).sort()).toEqual(items.map(i => i.title).sort());
+      expect(new Set(rows.map(r => r.identityKey)).size).toBe(current.size);
+    }
+    const history = await readListingPopulation(s.owner, binding, { population: "observations" });
+    for (const hero of current.keys()) {
+      const keys = history.filter(r => r.fields.hero === hero).map(o => o.identityKey);
+      expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
+      expect(new Set(keys).size).toBe(1);
+    }
+    const alpha = history.filter(r => r.fields.hero === expectedItems[0].hero);
+    expect(alpha.find(o => o.inputId === "daily-2").fields.price).toEqual({ amount: 72413, currency: "EUR" });
+    const filtered = await readListingPopulation(s.owner, binding, { population: "observations",
+      filters: [{ field: "price", op: "eq", value: { amount: 72413, currency: "EUR" } }] });
+    expect(filtered.map(o => o.inputId)).toEqual(["daily-2"]);
+
+    const snapshot = async () => ({
+      articles: await articles(s), records: await listRecords(s.owner),
+      observations: await readListingPopulation(s.owner, binding, { population: "observations" }),
+      slots: (await pool.query("SELECT * FROM adapter_record_values WHERE user_id=$1 ORDER BY observation_id,field_name", [s.owner])).rows,
+    });
+    const before = await snapshot();
+    if (mode === "item") {
+      expect(before.articles.map(a => a.title).sort()).toEqual([...current.values()].map(i => i.title).sort());
+      expect(before.articles.every(a => a.content_source === "adapter_article")).toBe(true);
+    }
+    expect(before.articles).toHaveLength(mode === "item" ? current.size : savedAlerts.length);
+    expect(before.records).toHaveLength(mode === "item" ? current.size : expectedItems.length);
+    const job = (await runs(s)).find(r => r.checkpoint.inputId === savedAlerts[0].name);
+    expect(await deliver(s, savedAlerts[0])).toMatchObject({ queued: true });
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect((await replay(other, job)).status).toBe(409);
+    expect((await replay(s, job)).status).toBe(202);
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect((await replay(s, job)).status).toBe(409);
+    expect(await snapshot()).toEqual(before);
+    expect(await runs(s)).toHaveLength(savedAlerts.length);
+
+    await bind(other, savedDefinition, "active", mode, true);
+    expect(await deliver(other, savedAlerts[1])).toEqual({ success: true, queued: true });
+    expect(await processNextRun()).toEqual({ processed: true });
+    await expect(readListingPopulation(other.owner, binding, { population: "observations" })).rejects.toThrow("Binding unavailable");
+    const api = await reader(pool, s.owner, s.token), stranger = await reader(pool, other.owner, other.token);
+    const page = await (await api.records()).json();
+    expect(page.records.map(r => r.title).sort()).toEqual(before.records.map(r => r.fields.title).sort());
+    const found = await (await api.records("/search?q=Roadster")).json();
+    expect(found.records.length).toBe(optIn ? 1 : 2);
+    const row = found.records[0];
+    expect(await (await api.records("/" + row.id)).json()).toEqual(row);
+    expect((await api.tool("list_adapter_records")).structuredContent).toEqual(page);
+    expect((await api.tool("search_adapter_records", { q: "Roadster" })).structuredContent).toEqual(found);
+    expect((await api.tool("fetch_adapter_record", { id: row.id })).structuredContent).toEqual(row);
+    expect((await stranger.records("/" + row.id)).status).toBe(404);
+    expect((await stranger.tool("fetch_adapter_record", { id: row.id })).isError).toBe(true);
+    const otherPage = (await stranger.tool("list_adapter_records")).structuredContent;
+    expect(otherPage.records.map(r => r.feed_id)).toEqual([other.feed, other.feed]);
+    expect((await api.records("/" + otherPage.records[0].id)).status).toBe(404);
+    const collection = { collection: "adapter_record", feed_id: s.feed };
+    const library = (await api.tool("list_library_records", collection)).structuredContent;
+    expect(library.records.map(r => r.id).sort()).toEqual(before.records.map(r => r.id).sort());
+    expect((await stranger.tool("list_library_records", collection)).structuredContent.records).toEqual([]);
+    const search = await api.tool("search", { query: "Roadster", include_total: true });
+    expect(search.structuredContent.total_count).toBe(optIn ? 2 : 0);
+    expect(search.structuredContent.results.map(r => r.feed_id)).toEqual(optIn ? [s.feed, s.feed] : []);
+    expect((await pool.query(chronologicalSearchSql, [s.owner, "Roadster", 10])).rowCount).toBe(optIn ? 1 : 0);
+
+    const pending = { ...savedAlerts[0], name: "pending" };
+    expect(await deliver(s, pending)).toMatchObject({ queued: true });
+    await pauseBinding(s.owner, binding);
+    expect((await runs(s)).find(r => r.status === "paused")).toMatchObject({ checkpoint: {} });
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect(await deliver(s, { ...pending, name: "after-pause" })).toMatchObject({ skipped: true });
+    expect(await snapshot()).toEqual(before);
+  }, 30_000);
+
+  it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {
+    gate("off");
+    const legacy = await source("newsletter", "classifieds");
+    const { contentRoutes } = await import("../../routes/content.js");
+    for (const mail of classifieds) {
+      await noAdapterSql(async () => {
+        expect(await deliver(legacy, mail)).toMatchObject({ queued: true });
+        const next = await contentRoutes.request("/classifieds/process-next", {
+          method: "POST", headers: { Authorization: "Bearer " + cronKey },
+        });
+        // The public parser's as-received golden ignores these example.com links.
+        expect(await next.json()).toEqual({ processed: true, listings: mail.expected.asReceived.length });
+        expect(await articles(legacy)).toHaveLength(mail.expected.asReceived.length);
+      });
+    }
+
+    gate("on");
+    const plain = await source();
+    await bind(plain, validateDefinition(classifiedsDefinition), "active", "item");
+    expect(await deliver(plain, classifieds[0])).toMatchObject({ queued: true });
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect((await listRecords(plain.owner)).map(r => r.fields).sort((a,b) => a.key.localeCompare(b.key)))
+      .toEqual([...classifieds[0].expected.publisherRecords].sort((a,b) => a.key.localeCompare(b.key)));
+    const issue = await source();
+    await bind(issue, issueDefinition, "active", "issue");
+    for (const mail of classifieds) {
+      expect(await deliver(issue, mail)).toMatchObject({ queued: true });
+      expect(await processNextRun()).toEqual({ processed: true });
+      const job = (await runs(issue)).find(r => r.checkpoint.inputId === mail.name);
+      const records = (await listRecords(issue.owner)).filter(r => r.article_id === job.id);
+      expect(records.map(r => ({ title: r.fields.title, key: new URL(r.fields.link).pathname.split("/").at(-1) }))
+        .sort((a, b) => a.key.localeCompare(b.key))).toEqual([...mail.expected.publisherRecords].sort((a, b) => a.key.localeCompare(b.key)));
+      expect(job.status).toBe("done");
+      record("classifieds", { fixture: mail.name, items: job.counts.items, identityKeys: new Set(records.map(r => r.identity_key)).size,
+        articles: job.counts.articlesInserted, outcome: job.counts.empty ? "matchedEmpty" : "matched" });
+    }
+    verifyScenario("classifieds");
+    const typed = await source();
+    const binding = await bind(typed, typedDefinition, "active", "item");
+    expect(await deliver(typed, typedAlert)).toMatchObject({ queued: true });
+    expect(await processNextRun()).toEqual({ processed: true });
+    const history = await readListingPopulation(typed.owner, binding, { population: "observations" });
+    expect(history.filter(o => o.identityKey === null)).toMatchObject([{ fields: { title: "Pending" } }]);
+    expect(await readListingPopulation(typed.owner, binding, { population: "latestPerListing" })).toMatchObject([
+      { fields: { title: "Lamp", price: { amount: 20, currency: "EUR" }, available: "true", listed: "2026-03-02" } },
+    ]);
+    const [job] = await runs(typed);
+    expect(job.status).toBe("done");
+    record("typed", { fixture: typedAlert.name, items: history.length, identityKeys: new Set(history.map(o => o.identityKey).filter(Boolean)).size,
+      articles: job.counts.articlesInserted, outcome: job.counts.empty ? "matchedEmpty" : "matched" });
+    verifyScenario("typed");
+  });
+
+  it("runs the feed-sync crawler with recorded transport and replays the stored body", async () => {
+    const baseline = await source("crawler");
+    const clock = new Date();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clock);
+    async function sync(s: Source) {
+      const { feedsRoutes } = await import("../../routes/feeds.js");
+      const res = await feedsRoutes.request("/crawl", { method: "POST",
+        headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" },
+        body: JSON.stringify({ feed_id: s.feed }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, inserted: 1 });
+    }
+    for (const mode of ["baseline", "off", "shadow", "on"] as const) {
+      const s = mode === "baseline" ? baseline : await source("crawler");
+      if (mode !== "baseline") {
+        gate("on");
+        await bind(s, crawlDefinition, mode === "shadow" ? "shadow" : "active", "item");
+      }
+      gate(mode === "baseline" ? "off" : mode);
+      const { url, html } = crawlFixture;
+      const result = await runRecorded({ http: [{ method: "GET", url, reply: { status: 200, headers: {}, body: html } }] }, async transport => {
+        hop.mockImplementation(async (dest, options) => {
+          expect(options).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual", maxRedirects: 0 });
+          expect(options.headers).toBeUndefined();
+          const reply = await transport.http("GET", dest);
+          return new Response(reply.body, reply);
+        });
+        scrape.mockImplementation(async (_key, { url: dest }) => Response.json({
+          data: { markdown: (await transport.http("GET", dest)).body },
+        }));
+        if (mode === "off") await noAdapterSql(() => sync(s));
+        else await sync(s);
+      });
+      expect(result.transcript.map(e => e.kind)).toEqual(mode === "shadow" ? ["http", "http"] : ["http"]);
+      if (mode !== "on") expect(await articles(s)).toEqual(await articles(baseline));
+      if (mode === "baseline") continue;
+      const jobs = await runs(s);
+      if (mode === "off") expect(jobs).toEqual([]);
+      if (mode === "shadow") expect(jobs).toMatchObject([{ status: "done", shadow: true,
+        checkpoint: { preview: { items: crawlFixture.changed.records, outcome: "matched" } } }]);
+      const records = mode === "off" ? [] : await listRecords(s.owner);
+      expect(records.map(r => r.fields)).toEqual(mode === "on" ? crawlFixture.changed.records : []);
+      if (mode === "on") {
+        hop.mockClear().mockRejectedValue(new Error("Replay attempted a fresh GET"));
+        expect((await replay(s, jobs[0])).status).toBe(202);
+        expect(await processNextRun()).toEqual({ processed: true });
+        expect(hop).not.toHaveBeenCalled();
+        expect(await listRecords(s.owner)).toEqual(records);
+      }
+      record("crawl", { fixture: mode, items: jobs[0]?.counts.items ?? 0, articles: (await articles(s)).length,
+        identityKeys: mode === "shadow" ? new Set(jobs[0].checkpoint.preview.identityKeys).size : new Set(records.map(r => r.identity_key)).size,
+        outcome: jobs[0]?.counts.items ? "matched" : "ordinary" });
+    }
+    verifyScenario("crawl");
+  }, 30_000);
+});

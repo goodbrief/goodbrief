@@ -1,0 +1,56 @@
+{
+  "off": [
+    {"fixture": "daily-1", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "daily-2", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "weekly", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "top-vehicle", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"}
+  ],
+  "shadow": [
+    {"fixture": "daily-1", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "daily-2", "items": 2, "identityKeys": 2, "articles": 1, "outcome": "matched"},
+    {"fixture": "weekly", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
+    {"fixture": "top-vehicle", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "matchedEmpty"}
+  ],
+  "issue": [
+    {"fixture": "daily-1", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "daily-2", "items": 2, "identityKeys": 2, "articles": 1, "outcome": "matched"},
+    {"fixture": "weekly", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
+    {"fixture": "top-vehicle", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "matchedEmpty"}
+  ],
+  "item": [
+    {"fixture": "daily-1", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "daily-2", "items": 2, "identityKeys": 2, "articles": 1, "outcome": "matched"},
+    {"fixture": "weekly", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
+    {"fixture": "top-vehicle", "items": 1, "identityKeys": 1, "articles": 0, "outcome": "matched"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 0, "outcome": "matchedEmpty"}
+  ],
+  "classifieds": [
+    {"fixture": "issue", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "matchedEmpty"}
+  ],
+  "typed": [
+    {"fixture": "typed", "items": 3, "identityKeys": 1, "articles": 1, "outcome": "matched"}
+  ],
+  "crawl": [
+    {"fixture": "off", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "shadow", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
+    {"fixture": "on", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"}
+  ],
+  "classifieds-off": [
+    {"fixture": "issue", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"}
+  ],
+  "classifieds-shadow": [
+    {"fixture": "issue", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
+    {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "matchedEmpty"}
+  ],
+  "typed-off": [
+    {"fixture": "typed", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"}
+  ],
+  "typed-shadow": [
+    {"fixture": "typed", "items": 3, "identityKeys": 1, "articles": 1, "outcome": "matched"}
+  ]
+}
