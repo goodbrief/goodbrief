@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
+import { isPdfWorkerUrl } from "./cloudResources.js";
 import { Storage } from "@google-cloud/storage";
 
 const auth = new GoogleAuth();
@@ -11,7 +12,7 @@ export class PdfOutputTooLarge extends Error {}
  * The worker identity has no GCS, DB, Firebase or Secret Manager permissions. */
 export async function openPdf(bytes: Buffer) {
   const endpoint = process.env.PDF_WORKER_URL;
-  if (!endpoint || !/^https:\/\/goodbrief-parser-[a-z0-9-]+\.a\.run\.app$|^https:\/\/goodbrief-parser-\d+\.europe-west6\.run\.app$/.test(endpoint))
+  if (!endpoint || !isPdfWorkerUrl(endpoint))
     throw new Error("Private PDF processor is not configured");
   if (bytes.length < 5 || bytes.length > MAX_PDF || bytes.subarray(0, 5).toString() !== "%PDF-")
     throw new Error("Invalid PDF input");

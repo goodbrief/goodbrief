@@ -1,3 +1,4 @@
+import { cloudRegion, storyTasksQueue } from "./cloudResources.js";
 import { requiredEnv } from "./deploymentEnv.js";
 import { GoogleAuth } from 'google-auth-library';
 import { getSecret } from './secrets.js';
@@ -22,7 +23,7 @@ export async function dispatchStoryRun(runId:string, attempt=0, retryAt?:Date|st
   if(!secret)throw new Error('Story worker authentication unavailable');
   try {
     const project = requiredEnv("GCP_PROJECT");
-    const parent = `projects/${project}/locations/europe-west6/queues/goodbrief-stories`;
+    const parent = `projects/${project}/locations/${cloudRegion()}/queues/${storyTasksQueue()}`;
     const target = requiredEnv("CLOUD_RUN_API_URL") + "/api/stories/worker";
     const client=await auth.getClient();
     await client.request({

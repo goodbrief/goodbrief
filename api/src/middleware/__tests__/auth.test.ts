@@ -62,7 +62,7 @@ it("rejects malformed bearer text without comparing unequal byte buffers", () =>
   expect(safeCompare("same", "Some")).toBe(false);
 });
 
-it("verifies Scheduler tokens locally and requires the exact audience and service identity", async () => {
+it("verifies Scheduler tokens locally against the original service-account email by default", async () => {
   const project = "example-project";
   const audience = "https://worker.example.com";
   const claims = { aud: audience, iss: "accounts.google.com", email_verified: true,
@@ -74,25 +74,51 @@ it("verifies Scheduler tokens locally and requires the exact audience and servic
   vi.stubEnv("GCP_PROJECT", project);
   vi.stubEnv("CLOUD_RUN_API_URL", audience);
   try {
-    verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => claims });
-    expect(await verifySchedulerOIDC(token)).toBe(true);
+    for (const unset of [undefined, ""]) {
+      vi.stubEnv("SCHEDULER_SERVICE_ACCOUNT", unset);
+      verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => claims });
+      expect(await verifySchedulerOIDC(token)).toBe(true);
+    }
     expect(verifyGoogleToken).toHaveBeenCalledWith({ idToken: token, audience });
     for (const override of [{ aud: "other" }, { iss: "other" }, { email: "other" },
       { email_verified: false }, { sub: "" }, { exp: 1 }]) {
       verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => ({ ...claims, ...override }) });
       expect(await verifySchedulerOIDC(token)).toBe(false);
     }
+    const alternate = `example-scheduler@${project}.iam.gserviceaccount.com`;
+    vi.stubEnv("SCHEDULER_SERVICE_ACCOUNT", alternate);
+    verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => claims });
+    expect(await verifySchedulerOIDC(token)).toBe(false);
+    verifyGoogleToken.mockResolvedValueOnce({ getPayload: () => ({ ...claims, email: alternate }) });
+    expect(await verifySchedulerOIDC(token)).toBe(true);
     verifyGoogleToken.mockRejectedValueOnce(new Error("Signature verification failed"));
     expect(await verifySchedulerOIDC(token)).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
     verifyGoogleToken.mockClear();
     expect(await verifySchedulerOIDC("opaque-invalid-bearer")).toBe(false);
+    vi.stubEnv("GCP_PROJECT", "");
+    expect(await verifySchedulerOIDC(token)).toBe(false);
+    vi.stubEnv("GCP_PROJECT", project);
     vi.stubEnv("CLOUD_RUN_API_URL", "");
     expect(await verifySchedulerOIDC(token)).toBe(false);
     expect(verifyGoogleToken).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  }
+});
+
+it("rejects an invalid scheduler identity before token verification", async () => {
+  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.stubEnv("SCHEDULER_SERVICE_ACCOUNT", "scheduler@example.com");
+    expect(await verifySchedulerOIDC("fixture.payload.signature")).toBe(false);
+    expect(verifyGoogleToken).not.toHaveBeenCalled();
+    expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("SCHEDULER_SERVICE_ACCOUNT: expected ^"));
+    expect(diagnostic.mock.calls.flat().join(" ")).not.toContain("scheduler@example.com");
+  } finally {
+    vi.unstubAllEnvs();
+    diagnostic.mockRestore();
   }
 });
 

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "crypto";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { OAuth2Client } from "google-auth-library";
 import type { Context, Next } from "hono";
+import { schedulerServiceAccount } from "../lib/cloudResources.js";
 import { getAuth } from "../lib/firebase.js";
 import { getSecret } from "../lib/secrets.js";
 import { queryOne } from "../lib/db.js";
@@ -39,11 +40,12 @@ export async function verifySchedulerOIDC(token: string): Promise<boolean> {
     const project = process.env.GCP_PROJECT;
     if (!audience || !project || token.length > 8192
       || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return false;
+    const expectedEmail = schedulerServiceAccount(project);
     const ticket = await schedulerTokenVerifier.verifyIdToken({ idToken: token, audience });
     const info = ticket.getPayload();
     if (!info) return false;
     return (
-      info.email === `goodbrief-api@${project}.iam.gserviceaccount.com` &&
+      info.email === expectedEmail &&
       info.email_verified === true &&
       info.aud === audience &&
       EXPECTED_OIDC_ISSUERS.has(info.iss) &&
@@ -205,7 +207,7 @@ export async function requireAuthUnverified(c: Context, next: Next): Promise<Res
  * For destructive admin endpoints (delete-user, backup-users,
  * migrate-admin-claims): a leaked/short CRON_SECRET must not be able to wipe a
  * user or export the Firebase auth list. These run via Cloud Scheduler jobs
- * (which sign OIDC with the goodbrief-api SA); ad-hoc runs need a transient
+ * (which use the configured Scheduler service account); ad-hoc runs need a transient
  * Scheduler job, not a curl with the bearer. (Audit 2026-06-12, L3.)
  */
 export async function requireScheduler(c: Context, next: Next): Promise<Response | void> {

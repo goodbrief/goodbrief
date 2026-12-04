@@ -1,4 +1,4 @@
-import {beforeEach,describe,it,expect,vi} from 'vitest';
+import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 const state=vi.hoisted(()=>({request:vi.fn(),secret:vi.fn()}));
 vi.mock('google-auth-library',()=>({GoogleAuth:class {async getClient(){return {request:state.request};}}}));
 vi.mock('../secrets.js',()=>({getSecret:state.secret}));
@@ -6,6 +6,41 @@ import {dispatchStoryRun,needsStoryDeliveryUpgrade} from '../storyDispatch.js';
 const id='00000000-0000-4000-8000-000000000001';
 describe('Story task delivery',()=>{
   beforeEach(()=>{state.request.mockReset().mockResolvedValue({});state.secret.mockReset().mockResolvedValue('test-worker-auth');});
+  afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();});
+
+  it('uses the original Cloud Tasks parent by default', async () => {
+    const parent = 'projects/example-project/locations/europe-west6/queues/goodbrief-stories';
+    for (const unset of [undefined, '']) {
+      vi.stubEnv('GCP_REGION', unset);
+      vi.stubEnv('STORY_TASKS_QUEUE', unset);
+      await dispatchStoryRun(id);
+      const request = state.request.mock.lastCall[0];
+      expect(request.url).toBe(`https://cloudtasks.googleapis.com/v2/${parent}/tasks`);
+      expect(request.data.task.name.split('/tasks/')[0]).toBe(parent);
+    }
+  });
+
+  it('addresses the configured region and queue in both task paths', async () => {
+    vi.stubEnv('GCP_REGION', 'us-central1');
+    vi.stubEnv('STORY_TASKS_QUEUE', 'Example-Stories-2');
+    await dispatchStoryRun(id);
+    const parent = 'projects/example-project/locations/us-central1/queues/Example-Stories-2';
+    const request = state.request.mock.lastCall[0];
+    expect(request.url).toBe(`https://cloudtasks.googleapis.com/v2/${parent}/tasks`);
+    expect(request.data.task.name.split('/tasks/')[0]).toBe(parent);
+  });
+
+  it.each([['GCP_REGION', ' us-central1'], ['STORY_TASKS_QUEUE', 'bad/queue']])(
+    'delays delivery before transport for invalid %s', async (name, value) => {
+      const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubEnv(name, value);
+      await expect(dispatchStoryRun(id)).rejects.toThrow('worker delivery is delayed');
+      expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining(`${name}: expected ^`));
+      expect(diagnostic.mock.calls.flat().join(' ')).not.toContain(value);
+      expect(state.request).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps authenticated delivery open for the full research execution',async()=>{
     await dispatchStoryRun(id,1);
     const task=state.request.mock.calls[0][0].data.task;

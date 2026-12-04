@@ -1,0 +1,50 @@
+// Resolve deployment settings when their feature is used. Report a broken setting
+// once per process, even where the caller must return a generic delivery/auth error.
+const reported = new Set<string>();
+
+function setting(name: string, fallback: string, form: RegExp): string {
+  const value = process.env[name] || fallback;
+  if (form.test(value)) return value;
+
+  const message = `Invalid deployment setting ${name}: expected ${form.source}`;
+  if (!reported.has(name)) {
+    console.error(message);
+    reported.add(name);
+  }
+  throw new Error(message);
+}
+
+const runName = /^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/;
+const accountEmail = /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/;
+
+export function cloudRegion(): string {
+  return setting("GCP_REGION", "europe-west6", /^[a-z]+-[a-z]+\d+$/);
+}
+
+export function storyTasksQueue(): string {
+  return setting("STORY_TASKS_QUEUE", "goodbrief-stories", /^[A-Za-z0-9-]{1,100}$/);
+}
+
+export function recapJobName(): string {
+  return setting("RECAP_JOB_NAME", "goodbrief-recap-worker", runName);
+}
+
+export function schedulerServiceAccount(project: string): string {
+  return setting("SCHEDULER_SERVICE_ACCOUNT", `goodbrief-api@${project}.iam.gserviceaccount.com`, accountEmail);
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function isPdfWorkerUrl(endpoint: string): boolean {
+  try {
+    const service = escapeRegex(setting("PDF_WORKER_SERVICE", "goodbrief-parser", runName));
+    const region = escapeRegex(cloudRegion());
+    // The legacy generated hostname has an opaque suffix. Only the numbered
+    // Cloud Run hostname carries a region name that can be compared here.
+    return new RegExp(`^https://${service}-(?:[a-z0-9-]+\\.a|\\d+\\.${region})\\.run\\.app$`).test(endpoint);
+  } catch {
+    return false;
+  }
+}
