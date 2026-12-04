@@ -103,9 +103,9 @@ export function redirectPolicy(params: ResolveRedirectsParams, path: string, net
   checkShape(params, "resolveRedirectsParams", path);
   const policy = normalizeNetwork(network);
   // checkShape selects oneOf by required keys. Also enforce that form's excluded properties.
-  const form = schema.$defs.resolveRedirectsParams.oneOf.find(choice => choice.required.every(key => Object.hasOwn(params, key)))!;
+  const form = schema.$defs.resolveRedirectsParams.oneOf.find(choice => choice.required.every(key => Object.prototype.hasOwnProperty.call(params, key)))!;
   for (const [name, allowed] of Object.entries(form.properties)) {
-    if (!allowed && Object.hasOwn(params, name)) invalid(path + "/" + name, "cannot mix resolver policies");
+    if (!allowed && Object.prototype.hasOwnProperty.call(params, name)) invalid(path + "/" + name, "cannot mix resolver policies");
   }
   return "source" in params ? keyPolicy(params, path, policy) : chainPolicy(params, path, policy);
 }
