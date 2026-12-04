@@ -1,25 +1,17 @@
 # Handoff
 
-Branch `content/landing-rework` (from `main` 0d8f8ac) reworks the landing page
-`public/open-source/index.html` and adds its only script,
-`public/open-source/landing.js`, loaded from `/open-source/landing.js`.
+Branch `content/hero-headline-wrap` (from `main` b52a3c9) adjusts the landing
+page headline wrap in `public/open-source/index.html`. The comma sits inside
+the italic phrase, "from every source" is kept together, and the headline
+type is slightly smaller so it does not wrap onto five lines.
 
-The headline is "The signals that matter to you, from every source you follow."
-A ten-step clickable sample of the reader covers the library, a cited morning
-edition, a recurring brief, a followed story, article chat, a change tracker,
-an episode brief, full-history search, MCP grants and an agent report. All
-sample data is fictional. The page has no external requests, no inline script
-and no data: images. Open source is a supporting line.
+There is no script change. Hosting still needs same-origin scripts
+(`script-src 'self'`) for the demo; without them the first step stays
+static.
 
-Any host serving the page must allow same-origin scripts (`script-src 'self'`)
-and serve the script path. Without them the page still renders the static
-first step and every section; only the demo stays inactive.
+Verified with headless Chrome at 1440, 1280, 1024, 768 and 390 px.
+Lint, typecheck, tests and build were not rerun for this static change;
+PR CI covers them.
 
-Verified: the working-tree privacy scan passed. Headless Chrome at 1440 and
-390 px clicked all ten steps, keyboard navigation, the ten feature jumps and a
-citation round trip with no console errors and no horizontal overflow. Lint,
-typecheck, tests and build were not rerun for this static change; PR CI
-covers them.
-
-Open: merge only after review and green CI. Publishing is a separate operator
-step. Self-hosting with Docker Compose is still planned, not built.
+Open: merge only after review and green CI. Publishing is a separate
+operator step. Self-hosting with Docker Compose is still planned, not built.
