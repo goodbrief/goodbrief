@@ -2,6 +2,7 @@ import { clientAddress } from "../lib/apiIngress.js";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { Hono } from "hono";
+import { RecordServiceError } from "../adapterEngine/recordService.js";
 import { McpReadBudgetError } from "../lib/mcpReadDb.js";
 import { bodyLimit } from "hono/body-limit";
 import { getPool, query, queryOne, queryRows } from "../lib/db.js";
@@ -393,14 +394,14 @@ mcpRoutes.post("/mcp", async (c) => {
     }
     if (request?.method === "ping") return c.json({ jsonrpc: "2.0", id, result: {} });
     if (request?.method === "tools/list") {
-      return c.json({ jsonrpc: "2.0", id, result: { tools: listMcpTools(access.scopes, access.writePermissions) } });
+      return c.json({ jsonrpc: "2.0", id, result: { tools: listMcpTools(access.scopes, access.writePermissions, c.get("adapterRecordService")) } });
     }
     if (request?.method === "tools/call") {
       const started = Date.now();
       const name = String(request?.params?.name || "");
       const args = request?.params?.arguments && typeof request.params.arguments === "object" ? request.params.arguments : {};
       try {
-        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions);
+        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"));
         const writePermission = toolWritePermission(name);
         const payload = data as Record<string, unknown> & Partial<Record<"feed" | "article" | "story" | "tag" | "note" | "metric", { id?: string }>>;
         const targetId = ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
@@ -408,8 +409,9 @@ mcpRoutes.post("/mcp", async (c) => {
           || [payload?.feed, payload?.article, payload?.story, payload?.tag, payload?.note, payload?.metric]
             .map((item) => item?.id).find((value) => typeof value === "string")
           || null;
-        const count = ["results", "articles", "recaps", "stories", "feeds", "tags", "notes", "messages", "metrics"]
-          .map((key) => payload?.[key]).find(Array.isArray)?.length ?? 1;
+        const collectionKeys = name === "list_adapter_records" || name === "search_adapter_records"
+          ? ["records"] : ["results", "articles", "recaps", "stories", "feeds", "tags", "notes", "messages", "metrics"];
+        const count = collectionKeys.map((key) => payload?.[key]).find(Array.isArray)?.length ?? 1;
         await query(
           `INSERT INTO mcp_usage
              (user_id, token_id, tool_name, status, result_count, duration_ms, write_permission, target_id)
@@ -422,7 +424,7 @@ mcpRoutes.post("/mcp", async (c) => {
         });
       } catch (error: unknown) {
         const rawMessage = String((error as Error)?.message || "");
-        const safeMessage = error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
+        const safeMessage = error instanceof RecordServiceError || error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
           ? rawMessage
           : "Tool call failed";
         if (safeMessage === "Tool call failed") {

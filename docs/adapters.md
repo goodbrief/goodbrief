@@ -90,6 +90,24 @@ URL fields require an allowed origin and path, including for the base of a relat
 performs no network I/O. The ingestion worker checks each redirect, debits the request budgets and uses `safeFetch`
 for public-address checks and pinned DNS.
 
+### Adapter record access
+
+The record handlers require an `AdapterRecordStore`. When wiring a store, call
+`mountAdapterRecordRoutes(app, { store, requireAuth, gate })` before mounting the MCP router.
+An omitted gate reads `ADAPTER_ENGINE` at mount time and enables the handlers only for `true`.
+The public app currently has no store wired.
+
+Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
+List and search accept `feed_id`, `limit` (1–100, default 25) and `cursor`. Pass the returned
+`next_cursor` with the same filters to continue. Search matches literal text in title and summary.
+Each record exposes its ID, feed ID, binding ID, creation time, title and summary as JSON.
+The MCP tools `list_adapter_records`, `search_adapter_records` and `fetch_adapter_record`
+use the same service and require `articles:read`. Render record strings as untrusted text.
+
+POST `/reprocess` with JSON UUID fields `feed_id`, `binding_id` and `request_id`.
+An accepted request returns HTTP 202. Reuse the request ID for retries against the same
+owned binding. Reusing it for another owned target returns 409. Inaccessible targets return 404.
+
 ### Built-in helpers
 
 A helper reference has the form `{"helper":"median","params":{"field":"price","variant":"upper"}}`.

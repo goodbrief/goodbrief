@@ -1,3 +1,5 @@
+import { adapterRecordTools, executeAdapterRecordTool, recordReadScope } from "../adapterEngine/mcpRecords.js";
+import type { AdapterRecordService } from "../adapterEngine/recordService.js";
 import type { McpWritePermission } from "./mcpAuth.js";
 import { executeMcpWriteTool, writeToolDefinitions } from "./mcpWriteTools.js";
 import { executeReadTool, readToolDefinitions } from "./mcpReadTools.js";
@@ -14,7 +16,7 @@ export type ToolDefinition = {
   _meta?: Record<string, unknown>;
 };
 
-export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set()): ToolDefinition[] {
+export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService): ToolDefinition[] {
   return [
     ...readToolDefinitions
       .filter(tool => tool.scopes.some(scope => scopes.has(scope))
@@ -26,6 +28,7 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
         && (!tool.annotations.destructiveHint || writePermissions.has("destructive")))
       .map(({ permission: _permission, ...tool }) => tool),
+    ...(records && scopes.has(recordReadScope) ? adapterRecordTools : []),
   ];
 }
 
@@ -39,7 +42,11 @@ export async function executeMcpTool(
   name: string,
   args: Record<string, unknown> = {},
   writePermissions: Set<string> = new Set(),
+  records?: AdapterRecordService,
 ): Promise<unknown> {
+  if (records && adapterRecordTools.some(tool => tool.name === name)) {
+    return executeAdapterRecordTool(records, userId, scopes, name, args);
+  }
   if(name==="import_agent_news_attachment")throw new Error("attachment is not supported: Native URL import was retired. Use upload_agent_news_attachment up to 128 KiB or signed HTTP PUT up to 100 MiB; no client-specific file hosts are accepted.");
   const permission = toolWritePermission(name);
   if (permission) {
