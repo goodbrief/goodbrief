@@ -21,7 +21,7 @@ vi.mock("../../lib/db.js", () => ({
   queryOne: (...args: unknown[]) => queryOne(...args),
 }));
 
-const { requireAuth, verifySchedulerOIDC } = await import("../auth.js");
+const { requireAuth, safeCompare, verifySchedulerOIDC } = await import("../auth.js");
 
 const NEXT_RESULT = Symbol("next");
 
@@ -48,6 +48,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   getSecret.mockResolvedValue("");
   securityAllowed.mockResolvedValue(true);
+});
+
+it("rejects malformed bearer text without comparing unequal byte buffers", () => {
+  expect(safeCompare("é", "a")).toBe(false);
+  expect(safeCompare("same", "same")).toBe(true);
+  expect(safeCompare("same", "Some")).toBe(false);
 });
 
 it("requires the configured Scheduler audience and verified service identity", async () => {

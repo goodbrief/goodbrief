@@ -21,8 +21,8 @@ export type { TtsProvider } from "./ttsConfig.js";
 import { callLLMWithRetry } from "./llm.js";
 import { getUserAIPreferences, resolveLLMCredential, type CredentialKeyId, type KeySource } from "./llmCredentials.js";
 import { reserveLLMBudget, releaseLLMBudget, recordLLMUsage, normalizeUsage } from "./llmUsage.js";
+import { PODCAST_BUCKET, privateRecapAudioReference } from "./recapAudioStorage.js";
 
-const PODCAST_BUCKET = "goodbrief-podcast";
 const XAI_TTS_URL = "https://api.x.ai/v1/tts";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_CHARS_XAI = 15000;
@@ -237,9 +237,10 @@ export async function generateDigestAudio(
   const file = storage.bucket(PODCAST_BUCKET).file(gcsPath);
   await file.save(audioBuffer, {
     contentType,
-    metadata: { cacheControl: "public, max-age=31536000" },
+    metadata: { cacheControl: "private, no-store" },
+    preconditionOpts: { ifGenerationMatch: 0 },
   });
 
-  const audioUrl = `https://storage.googleapis.com/${PODCAST_BUCKET}/${gcsPath}`;
+  const audioUrl = privateRecapAudioReference(gcsPath);
   return { audioUrl, durationSeconds, fileSize: audioBuffer.length };
 }

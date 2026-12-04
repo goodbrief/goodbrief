@@ -18,11 +18,14 @@ curl --fail --silent --show-error --location --proto '=https' --proto-redir '=ht
   --output "$tools_dir/$archive" \
   "https://github.com/gitleaks/gitleaks/releases/download/v$version/$archive"
 if command -v sha256sum >/dev/null; then
-  checksum=(sha256sum --check --strict)
+  checksum=$(sha256sum "$tools_dir/$archive")
 else
-  checksum=(shasum -a 256 --check --strict)
+  checksum=$(shasum -a 256 "$tools_dir/$archive")
 fi
-printf '%s  %s\n' "$sha256" "$tools_dir/$archive" | "${checksum[@]}"
+if [[ "${checksum%% *}" != "$sha256" ]]; then
+  echo "Pinned Gitleaks archive checksum mismatch." >&2
+  exit 1
+fi
 tar -xzf "$tools_dir/$archive" -C "$tools_dir" gitleaks
 scan_args=(--config .gitleaks.toml --redact=100 --ignore-gitleaks-allow)
 case "${1:-}" in

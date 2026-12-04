@@ -8,8 +8,9 @@ import { internalRequestOwner } from '../lib/internalUserRequest.js';
 import { securityEvidence, securitySessionAllowed, type SecurityEvidence } from '../lib/accountSecurity.js';
 
 export function safeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 // Token verification cache — avoids repeated crypto validation for the same JWT.

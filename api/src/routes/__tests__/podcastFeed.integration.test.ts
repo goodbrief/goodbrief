@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { createServer, request as httpRequest } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 const database = process.env.MCP_TEST_DATABASE_URL;
-const state = vi.hoisted(() => ({ pool: null as Pool | null, lookup: vi.fn(), rows: vi.fn() }));
+const state = vi.hoisted(() => ({ pool: null as Pool | null, lookup: vi.fn(), rows: vi.fn(), serve: vi.fn() }));
 vi.mock("../../lib/db.js", () => ({
   getPool: () => state.pool,
   query: (sql: string, args: unknown[]) => state.pool.query(sql, args),
@@ -12,6 +12,10 @@ vi.mock("../../lib/db.js", () => ({
 }));
 vi.mock("../../lib/secrets.js", () => ({ getSecret: async () => "test-edge-token" }));
 vi.mock("../../lib/podcastProcessing.js", () => ({ processPodcastEpisode: vi.fn(), publicProcessingError: () => "Processing failed" }));
+vi.mock("../../lib/recapAudioStorage.js", async (original) => ({
+  ...await original<typeof import("../../lib/recapAudioStorage.js")>(),
+  serveRecapAudioObject: state.serve,
+}));
 vi.mock("../../middleware/auth.js", async () => ({
   ...(await vi.importActual<typeof import("../../middleware/auth.js")>("../../middleware/auth.js")),
   verifySchedulerOIDC: async () => false,
@@ -22,6 +26,8 @@ const app = new Hono().use("*", edgeGate).route("/api/podcast", podcastRoutes);
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
 const revoked = "00000000-0000-4000-8000-000000000003";
+const first = "00000000-0000-4000-8000-000000000004";
+const second = "00000000-0000-4000-8000-000000000005";
 const native = ["https://goodbrief-api-fixture", "run.app"].join(".");
 const canonical = `https://api-app.goodbrief.co/api/podcast/${alice}`;
 const edge = { "X-Edge-Token": "test-edge-token" };
@@ -36,8 +42,8 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,audio_url text,
         audio_duration_seconds int,audio_file_size int,content text);
       INSERT INTO profiles VALUES('alice','${alice}'),('bob','${bob}');
-      INSERT INTO digests VALUES('alice-episode','alice','morning',now(),'https://storage.googleapis.com/test/alice.wav',90,100,'{}'),
-        ('bob-episode','bob','evening',now(),'https://storage.googleapis.com/test/bob.mp3',60,200,'{}');`);
+      INSERT INTO digests VALUES('${first}','alice','morning',now(),'https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav',90,100,'{}'),
+        ('${second}','bob','evening',now(),'gs://goodbrief-podcast/bob/episode.mp3',60,200,'{}');`);
     state.lookup.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows[0] || null);
     state.rows.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows);
   });
@@ -52,8 +58,9 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
     expect(xml).toContain(`<atom:link href="${canonical}"`);
     expect(xml).toContain(`<itunes:new-feed-url>${canonical}</itunes:new-feed-url>`);
     expect(xml).not.toContain("run.app"); expect(xml).not.toContain("attacker.example");
-    expect(xml).toContain('<guid isPermaLink="false">alice-episode</guid>');
-    expect(xml).not.toContain("bob-episode"); expect(xml).not.toContain(bob);
+    expect(xml).toContain(`<guid isPermaLink="false">${first}</guid>`);
+    expect(xml).not.toContain(second); expect(xml).not.toContain(bob);
+    expect(xml).not.toContain("storage.googleapis.com");
     expect(xml).toContain('type="audio/wav"');
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=900");
     expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
@@ -100,8 +107,29 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       expect(replacement.status).toBe(200);
       const xml = await replacement.text();
       expect(xml).toContain(`<atom:link href="https://api-app.goodbrief.co/api/podcast/${revoked}"`);
-      expect(xml).toContain('<guid isPermaLink="false">alice-episode</guid>');
+      expect(xml).toContain(`<guid isPermaLink="false">${first}</guid>`);
       expect(xml).not.toContain(bob);
+    } finally {
+      await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
+    }
+  });
+  it("checks the current feed and episode before opening audio for HEAD or GET", async () => {
+    state.serve.mockReset().mockImplementation(async (_key: string, req: Request) =>
+      new Response(req.method === "HEAD" ? null : "01", { status: req.method === "HEAD" ? 200 : 206 }));
+    const feed = await app.request(canonical, { headers: edge });
+    const xml = await feed.text();
+    const enclosure = xml.match(/<enclosure url="([^"]+)"/)?.[1];
+    expect(enclosure).toContain(`/audio/${first}/`);
+    expect(enclosure).not.toContain(alice);
+    expect((await app.request(enclosure!, { method: "HEAD", headers: edge })).status).toBe(200);
+    expect((await app.request(enclosure!, { headers: { ...edge, Range: "bytes=0-1" } })).status).toBe(206);
+    expect(state.serve).toHaveBeenLastCalledWith("alice/episode.wav", expect.any(Request));
+    state.serve.mockClear();
+    expect((await app.request(enclosure!.replace(first, second), { headers: edge })).status).toBe(404);
+    await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [revoked]);
+    try {
+      expect((await app.request(enclosure!, { headers: edge })).status).toBe(404);
+      expect(state.serve).not.toHaveBeenCalled();
     } finally {
       await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
     }
