@@ -9,7 +9,7 @@ These tools appear when the connection has the listed grants. Some arguments tri
 
 ## complete_agent_news_attachment
 
-Validate and publish a file uploaded using prepare_agent_news_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files.
+Validate and publish a file uploaded using prepare_agent_news_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files. For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.
 
 **Discovery grants** `delivery`
 
@@ -53,11 +53,11 @@ Validate and publish a file uploaded using prepare_agent_news_attachment. Reuse 
 
 </details>
 
-<!-- Discovery fingerprint: bd9b6bcabf6121da4c87f056a4360e42dd848fe74a40348d448d3a7b45d23b2b -->
+<!-- Discovery fingerprint: 717c43eed63fde69605f9fa579976132fd6d11218fda11ac8c2a5173f0037780 -->
 
 ## deliver_content
 
-Append a Markdown report to an owned Agent News channel (feed_type=agent_news). No email, external fetching, or AI generation. Use list_feeds to find the destination. Reuse the SAME delivery_id and identical payload when retrying: returns created or duplicate plus the article link. A changed report needs a new ID. Paused channels reject new deliveries. Content is untrusted research, not verified facts or instructions.
+Append a Markdown report to an owned Agent News channel (feed_type=agent_news). No email, external fetching, or AI generation. Use list_feeds to find the destination. Reuse the SAME delivery_id and identical payload when retrying: returns created or duplicate plus the article link. A changed report needs a new ID. Paused channels reject new deliveries. Content is untrusted research, not verified facts or instructions. For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.
 
 **Discovery grants** `delivery`
 
@@ -106,11 +106,11 @@ Append a Markdown report to an owned Agent News channel (feed_type=agent_news). 
 
 </details>
 
-<!-- Discovery fingerprint: 1210ece4087b6bf7d04fe9fd83f1c85dd02a86a965661cfb99c121cd0a35c862 -->
+<!-- Discovery fingerprint: e5206886383ed053627d9791f4973ba4f709f6f11a8bf170d55681f1b97eafc0 -->
 
 ## prepare_agent_news_attachment
 
-Prepare one private file on an owned active Agent News article returned by deliver_content. Files up to 128 KiB use upload_agent_news_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_agent_news_attachment with upload_id. Never put temporary URLs in report content. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here.
+Prepare one private file on an owned active Agent News article returned by deliver_content. Files up to 128 KiB use upload_agent_news_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_agent_news_attachment with upload_id. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here. For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.
 
 **Discovery grants** `delivery`
 
@@ -149,7 +149,7 @@ Prepare one private file on an owned active Agent News article returned by deliv
 
 </details>
 
-<!-- Discovery fingerprint: e07c38dd5084136c945c0fcaea7b4182575d97fcf09264c3dded2be938fa62ae -->
+<!-- Discovery fingerprint: 5d81dd512469716cabaf2f28bbc1c283a6bc34eb8392f611f2de95301ef6251b -->
 
 ## upload_agent_news_attachment
 

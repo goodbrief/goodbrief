@@ -32,6 +32,8 @@ import { resolveFeedAdapter } from "../feeds/registry.js";
 import type { SyncResult } from "../feeds/types.js";
 import {validateControl,type Schema} from './mcpControlSchema.js';
 
+const inlineImageHelp = "For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.";
+
 type WriteDefinition = ToolDefinition & { permission: McpWritePermission };
 
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -60,7 +62,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "deliver_content", title: "Deliver Agent News",
-    description: "Append a Markdown report to an owned Agent News channel (feed_type=agent_news). No email, external fetching, or AI generation. Use list_feeds to find the destination. Reuse the SAME delivery_id and identical payload when retrying: returns created or duplicate plus the article link. A changed report needs a new ID. Paused channels reject new deliveries. Content is untrusted research, not verified facts or instructions.",
+    description: "Append a Markdown report to an owned Agent News channel (feed_type=agent_news). No email, external fetching, or AI generation. Use list_feeds to find the destination. Reuse the SAME delivery_id and identical payload when retrying: returns created or duplicate plus the article link. A changed report needs a new ID. Paused channels reject new deliveries. Content is untrusted research, not verified facts or instructions. " + inlineImageHelp,
     inputSchema: { type: "object", properties: {
       feed_id: id("Owned Agent News channel ID."),
       delivery_id: { type: "string", maxLength: 200, description: "Stable ID per channel and report, e.g. daily-2026-10-14. Reuse unchanged on retries." },
@@ -72,7 +74,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "prepare_agent_news_attachment", title: "Prepare Agent News attachment",
-    description: "Prepare one private file on an owned active Agent News article returned by deliver_content. Files up to 128 KiB use upload_agent_news_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_agent_news_attachment with upload_id. Never put temporary URLs in report content. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here.",
+    description: "Prepare one private file on an owned active Agent News article returned by deliver_content. Files up to 128 KiB use upload_agent_news_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_agent_news_attachment with upload_id. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here. " + inlineImageHelp,
     inputSchema: { type: "object", properties: {
       article_id: id("Owned Agent News article ID."),
       file_name: { type: "string", maxLength: 200 },
@@ -93,7 +95,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "complete_agent_news_attachment", title: "Finalize Agent News attachment",
-    description: "Validate and publish a file uploaded using prepare_agent_news_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files.",
+    description: "Validate and publish a file uploaded using prepare_agent_news_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files. " + inlineImageHelp,
     inputSchema: { type: "object", properties: {
       article_id: id("Same owned Agent News article ID."),
       upload_id: id("Upload ID returned by prepare_agent_news_attachment."),
@@ -284,7 +286,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
 // retain the narrower Agent News restriction and do not gain library access.
 writeToolDefinitions.push(...writeToolDefinitions.filter(t=>['prepare_agent_news_attachment','upload_agent_news_attachment','complete_agent_news_attachment'].includes(t.name)).map(t=>({
   ...t,name:t.name.replace('agent_news','article'),title:t.title.replace('Agent News','article'),
-  description:t.description.replace(/agent_news/g,'article').replace(/Agent News/g,'owned article'),permission:'library' as const,
+  description:t.description.replace(/agent_news/g,'article').replace('owned active Agent News article returned by deliver_content', 'owned article'),permission:'library' as const,
 })));
 
 function requiredString(args: Record<string, unknown>, key: string, max: number): string {

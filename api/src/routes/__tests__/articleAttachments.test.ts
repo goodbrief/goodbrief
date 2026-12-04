@@ -88,6 +88,15 @@ describe("article file API isolation",()=>{
     expect(mocks.download).not.toHaveBeenCalled();
     expect(await response.text()).toBe("private data");
   });
+  it("reports a bounded signing error when the image signer is unavailable", async () => {
+    mocks.one.mockResolvedValue({ storage_path: `alice/article-attachments/${id}`, mime_type: "image/png", parent_source: "agent_news" });
+    mocks.getSignedUrl.mockRejectedValue(new Error("fixture provider detail"));
+    const boundary = new Hono().route("/api/articles", articleAttachmentRoutes);
+    boundary.onError((err, c) => c.json({ diagnostic: err.message }, 500));
+    const response = await boundary.request(`${base}/${id}/inline-image`, { headers });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ diagnostic: "Could not sign the article attachment image" });
+  });
   it("returns private escaped text preview data without touching the binary",async()=>{
     mocks.one.mockResolvedValue({id,article_id:article,file_name:"notes.txt",mime_type:"text/plain",extracted_text:"<script>untrusted text</script>",indexing_status:"indexed",text_layout_version:0});
     const response=await app.request(`${base}/${id}/preview`,{headers});

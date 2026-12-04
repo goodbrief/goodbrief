@@ -14,7 +14,7 @@ marked.use({ renderer });
 export { marked };
 
 /** Parse markdown to HTML with links opening in new tabs. */
-export function parseMarkdown(content: string, opts?: { breaks?: boolean; gfm?: boolean }): string {
+export function parseMarkdown(content: string, opts?: { breaks?: boolean; gfm?: boolean; renderer?: Renderer }): string {
   return marked.parse(content, { breaks: true, gfm: true, ...opts }) as string;
 }
 

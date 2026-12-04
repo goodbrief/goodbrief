@@ -61,6 +61,17 @@ describe("MCP tools", () => {
     }
   });
 
+  it("documents the inline image target across delivery and library attachment tools", () => {
+    const tools = listMcpTools(new Set(), new Set(["delivery", "library"]));
+    for (const name of ["deliver_content", "prepare_agent_news_attachment", "complete_agent_news_attachment",
+      "prepare_article_attachment", "complete_article_attachment"]) {
+      const description = tools.find(tool => tool.name === name)?.description;
+      expect(description).toContain("![alt](chart.png)");
+      expect(description).toContain("goodbrief://article_attachment/{id}");
+      expect(description).toContain("Never put temporary upload or signed URLs in report content");
+    }
+  });
+
   it("attachment tools require delivery permission and OCR additionally requires AI processing", async () => {
     for (const name of ["prepare_agent_news_attachment", "upload_agent_news_attachment", "complete_agent_news_attachment"]) {
       await expect(executeMcpTool("alice",new Set(),name,{},new Set(["library","ai_actions"])))

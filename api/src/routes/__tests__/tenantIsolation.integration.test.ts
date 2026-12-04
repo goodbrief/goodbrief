@@ -90,6 +90,44 @@ describe.skipIf(!url)("HTTP and MCP cross-tenant boundary with real PostgreSQL",
     expect(state.file).not.toHaveBeenCalled();
     expect((await state.pool.query("SELECT count(*)::int AS n FROM article_attachments WHERE id=$1", [uid(204)])).rows[0].n).toBe(1);
   });
+  it("signs only validated raster types on the authenticated owner's Agent News article and bound storage path", async () => {
+    const article = uid(301);
+    await state.pool.query(`INSERT INTO articles(id, user_id, feed_id, title, url, content_source)
+      VALUES($1,'alice',$2,'Report','https://example.com/report','agent_news')`, [article, uid(100)]);
+    const path = (id: string) => `alice/article-attachments/${id}`;
+    const route = (id: string, parent = article) => `/articles/${parent}/attachments/${id}/inline-image`;
+    for (const [n, type] of ["image/png", "image/jpeg", "image/webp", "image/svg+xml", "application/pdf", "image/png", "image/png"].entries()) {
+      const id = uid(310 + n);
+      await state.pool.query(`INSERT INTO article_attachments(id,user_id,article_id,file_name,mime_type,size_bytes,storage_path,indexing_status)
+        VALUES ($1,'alice',$2,'image',$3,8,$4,'no_text')`, [id, n === 6 ? uid(101) : article, type, n === 5 ? path(uid(399)) : path(id)]);
+    }
+    const sign = vi.fn().mockResolvedValue(["https://example.com/image"]);
+    state.file.mockReturnValueOnce({ getSignedUrl: sign }).mockReturnValueOnce({ getSignedUrl: sign })
+      .mockReturnValueOnce({ getSignedUrl: sign });
+    const before = Date.now();
+    for (const [n, type] of ["image/png", "image/jpeg", "image/webp"].entries()) {
+      const id = uid(310 + n);
+      const response = await request(route(id));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(await response.json()).toEqual({ url: "https://example.com/image" });
+      expect(state.file).toHaveBeenLastCalledWith(path(id));
+      expect(sign).toHaveBeenLastCalledWith({ version: "v4", action: "read", responseType: type,
+        responseDisposition: "inline", expires: expect.any(Number) });
+      const expires = sign.mock.lastCall![0].expires;
+      expect(expires).toBeGreaterThanOrEqual(before + 300_000);
+      expect(expires).toBeLessThanOrEqual(Date.now() + 300_000);
+    }
+
+    state.file.mockClear();
+    expect((await app.request(route(uid(310)))).status).toBe(401);
+    expect((await request(route(uid(310)), "GET", undefined, "bob")).status).toBe(404);
+    for (const url of [route(uid(310), uid(101)), route(uid(313)), route(uid(314)), route(uid(315)),
+      route(uid(316), uid(101)), route(uid(999)), route("missing")]) {
+      expect((await request(url)).status).toBe(404);
+    }
+    expect(state.file).not.toHaveBeenCalled();
+  });
   it("cannot inspect, start, process or cancel another user's OCR job", async () => {
     for (const [action, method] of [["status", "GET"], ["start", "POST"], ["process", "POST"], ["cancel", "POST"]] as const)
       expect((await request(`/articles/${uid(201)}/attachments/${uid(204)}/ocr/${action}`, method)).status).toBe(404);

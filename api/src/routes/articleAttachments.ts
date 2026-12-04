@@ -124,7 +124,8 @@ articleAttachmentRoutes.post("/:articleId/attachments/:id/complete", bodyLimit({
 
 async function ownedFile(article:string,id:string,user:string){
   if(!uuid.test(id))return null;
-  return queryOne(`SELECT x.* FROM article_attachments x JOIN articles a ON a.id=x.article_id AND a.user_id=$3
+  return queryOne(`SELECT x.file_name, x.mime_type, x.storage_path, x.size_bytes, x.ocr_status, a.content_source AS parent_source
+    FROM article_attachments x JOIN articles a ON a.id=x.article_id AND a.user_id=$3
     WHERE x.article_id=$1 AND x.id=$2 AND x.user_id=$3
       AND x.storage_path=$3||'/article-attachments/'||x.id::text`,[article,id,user]);
 }
@@ -138,6 +139,23 @@ articleAttachmentRoutes.get("/:articleId/attachments/:id/preview",async c=>{
     c.header("Cache-Control","private, no-store");
     return c.json(preview);
   } catch(e) {if(e instanceof Error && e.message==="File not found") return c.json({error:e.message},404);throw e;}
+});
+articleAttachmentRoutes.get("/:articleId/attachments/:id/inline-image", async c => {
+  const file = await ownedFile(c.req.param("articleId"), c.req.param("id"), c.get("userId"));
+  if (file?.parent_source !== "agent_news" || !["image/png", "image/jpeg", "image/webp"].includes(file.mime_type)) {
+    return c.json({ error: "File not found" }, 404);
+  }
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const [url] = await articleAttachmentBucket().file(file.storage_path).getSignedUrl({
+      version: "v4", action: "read", expires: Date.now() + 5 * 60_000,
+      responseType: file.mime_type, responseDisposition: "inline",
+    });
+    return c.json({ url });
+  } catch {
+    // The global error handler records exceptions. Keep provider details private.
+    throw new Error("Could not sign the article attachment image");
+  }
 });
 articleAttachmentRoutes.get("/:articleId/attachments/:id/download",async c=>{
   const file=await ownedFile(c.req.param("articleId"),c.req.param("id"),c.get("userId"));

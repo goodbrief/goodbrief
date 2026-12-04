@@ -84,7 +84,7 @@ Cancel pending OCR for an owned attachment. Already completed pages are retained
 
 ## complete_article_attachment
 
-Validate and publish a file uploaded using prepare_article_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files.
+Validate and publish a file uploaded using prepare_article_attachment. Reuse the same upload_id to safely retry a lost response or checksum failure; do not prepare or upload a second copy. Returns private attachment/preview links, indexing status and SHA-256 independently read from the stored file (sha256_source=stored_bytes). Compare with the original file hash for byte integrity. Text extraction and normal search indexing run without AI. run_ocr is opt-in for PDFs/images only, uses the user's OCR settings/key, may incur charges and ALSO requires ai_actions permission. OCR runs asynchronously; check status through fetch/preview_attachment or the UI. No editing/deletion of existing files. For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.
 
 **Discovery grants** `library`
 
@@ -128,7 +128,7 @@ Validate and publish a file uploaded using prepare_article_attachment. Reuse the
 
 </details>
 
-<!-- Discovery fingerprint: 818532481dc8c4cc5fe6c70156166e3aaf94c047f2c8e25add64e14a64478505 -->
+<!-- Discovery fingerprint: 00a3e23ef9b4bb85d093549e0303771d423a78c9d43edfbea54740f04fe811b4 -->
 
 ## create_note
 
@@ -456,7 +456,7 @@ Import and analyze a previously uploaded PDF issue. Requires Library AND AI proc
 
 ## prepare_article_attachment
 
-Prepare one private file on an owned active owned article article returned by deliver_content. Files up to 128 KiB use upload_article_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_article_attachment with upload_id. Never put temporary URLs in report content. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here.
+Prepare one private file on an owned article. Files up to 128 KiB use upload_article_attachment with exact base64 bytes through MCP. Otherwise PUT original bytes up to 100 MiB to the returned 15-minute URL with ALL returned headers (no GoodBrief bearer token); this needs separate HTTP access. Then call complete_article_attachment with upload_id. Supports PDF, DOCX, PPTX, TXT, Markdown, CSV, PNG, JPEG, WebP; 20 files per article. PPTX indexes slide text, tables and speaker notes; no image OCR or visual slide rendering. No remote fetching, publication or OCR here. For an Agent News report, put `![alt](chart.png)` in content_markdown and attach one PNG, JPEG or WebP with that exact filename to the same article. The reader also recognizes the completed attachment.uri (`goodbrief://article_attachment/{id}`) as the image target. Never put temporary upload or signed URLs in report content.
 
 **Discovery grants** `library`
 
@@ -495,7 +495,7 @@ Prepare one private file on an owned active owned article article returned by de
 
 </details>
 
-<!-- Discovery fingerprint: 88c5721b494cbdc4c9075e0817e9d28a80bb20f785b471442c62d3c7533b9b37 -->
+<!-- Discovery fingerprint: df783fcef670a05a6c681ff1bfded8665d1241496ae8336ad9f38f066fd00f57 -->
 
 ## prepare_publication_upload
 
