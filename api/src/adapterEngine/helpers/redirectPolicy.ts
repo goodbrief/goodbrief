@@ -1,8 +1,9 @@
-import { invalid } from "../limits.js";
-import { allowedUrl, domain, normalizeNetwork, origin, validPath } from "../network.js";
+import schema from "../definitionSchema.js";
+import { invalid, limits } from "../limits.js";
+import { allowedUrl, domain, normalizeNetwork, origin, validPath, type NetworkPolicy } from "../network.js";
 import { checkShape } from "../schema.js";
 import type { Network } from "../types.js";
-import type { ResolveRedirectsParams } from "./types.js";
+import type { RedirectChainParams, RedirectKeyParams, ResolveRedirectsParams } from "./types.js";
 
 function forbiddenPattern(pattern: string, path: string) {
   const lower = pattern.toLowerCase();
@@ -19,7 +20,7 @@ function forbiddenPattern(pattern: string, path: string) {
   };
 }
 
-function canonicalMatcher(template: ResolveRedirectsParams["canonical"], hosts: Set<string>, path: string) {
+function canonicalMatcher(template: RedirectChainParams["canonical"], hosts: Set<string>, path: string) {
   if (!template) return () => undefined;
   const base = origin(template.origin, path + "/origin");
   if (!hosts.has(new URL(base).hostname)) invalid(path + "/origin", "canonical host outside resolver policy");
@@ -37,9 +38,7 @@ function canonicalMatcher(template: ResolveRedirectsParams["canonical"], hosts: 
   };
 }
 
-export function redirectPolicy(params: ResolveRedirectsParams, path: string, network: Network) {
-  checkShape(params, "resolveRedirectsParams", path);
-  const policy = normalizeNetwork(network);
+function chainPolicy(params: RedirectChainParams, path: string, policy: NetworkPolicy) {
   const hosts = new Set(params.allowedHosts.map((host, i) => {
     if (!domain(host) || !policy.allowedOrigins.includes("https://" + host.toLowerCase())) {
       invalid(path + "/allowedHosts/" + i, "expected an exact hostname in network.allowedOrigins");
@@ -60,6 +59,53 @@ export function redirectPolicy(params: ResolveRedirectsParams, path: string, net
     url.hash = ""; // Fragments never identify a distinct HTTP request.
     return url;
   }
-  return { policy, destination, canonical, requireCanonical: !!params.canonical, method: params.method ?? "HEAD",
+  return { mode: "chain" as const, policy, destination, canonical, requireCanonical: !!params.canonical, method: params.method ?? "HEAD",
     maxHops, acceptAtLimit: params.acceptFinalLocationAtLimit === true };
+}
+
+function keyPolicy(params: RedirectKeyParams, path: string, policy: NetworkPolicy) {
+  if (policy.maxRedirects < 1) invalid(path + "/maxRedirects", "exceeds network.maxRedirects");
+  function endpoint(which: "source" | "target") {
+    const entry = params[which];
+    const base = origin(entry.origin, path + "/" + which + "/origin");
+    if (!validPath(entry.path) || !allowedUrl(policy, base + entry.path)) {
+      invalid(path + "/" + which, "expected a literal endpoint in the network policy");
+    }
+    return base + entry.path;
+  }
+  const source = endpoint("source"), target = endpoint("target");
+  const { queryParam, format } = params.key;
+  const names = [...params.canonicalQuery];
+  const literal = /^[A-Za-z0-9._~-]+$/;
+  if (!literal.test(queryParam)) invalid(path + "/key/queryParam", "expected a literal query name");
+  if (!names.every(name => literal.test(name)) || new Set(names).size !== names.length || !names.includes(queryParam)) {
+    invalid(path + "/canonicalQuery", "expected unique literal query names including the key");
+  }
+  const pattern = format === "digits" ? /^[0-9]{1,64}$/ : /^[A-Za-z0-9]{1,64}$/;
+  function canonical(url: URL) {
+    const values = url.searchParams.getAll(queryParam);
+    if (!values.length) return "keyMissing" as const;
+    if (values.length !== 1) return "keyRepeated" as const;
+    const [listingId] = values;
+    if (!pattern.test(listingId)) return "keyFormat" as const;
+    const query = new URLSearchParams();
+    for (const name of names) {
+      for (const value of url.searchParams.getAll(name)) query.append(name, value);
+    }
+    const canonicalUrl = target + "?" + query.toString();
+    if (canonicalUrl.length > limits.value) return "refused" as const;
+    return { canonicalUrl, listingId };
+  }
+  return { mode: "key" as const, policy, method: params.method ?? "HEAD", source, target, canonical };
+}
+
+export function redirectPolicy(params: ResolveRedirectsParams, path: string, network: Network) {
+  checkShape(params, "resolveRedirectsParams", path);
+  const policy = normalizeNetwork(network);
+  // checkShape selects oneOf by required keys. Also enforce that form's excluded properties.
+  const form = schema.$defs.resolveRedirectsParams.oneOf.find(choice => choice.required.every(key => Object.hasOwn(params, key)))!;
+  for (const [name, allowed] of Object.entries(form.properties)) {
+    if (!allowed && Object.hasOwn(params, name)) invalid(path + "/" + name, "cannot mix resolver policies");
+  }
+  return "source" in params ? keyPolicy(params, path, policy) : chainPolicy(params, path, policy);
 }

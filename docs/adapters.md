@@ -160,6 +160,13 @@ Every hop uses HEAD by default, or explicit GET with an 8 KiB body cap. The lowe
 headers encountered. At the limit, `acceptFinalLocationAtLimit: true` can verify the last Location
 from its canonical match and public DNS alone. Its reason is `canonical-location`. A fetched 2xx returns `ok` after any required canonical match.
 
+For a query-based listing ID, use `resolveRedirects` with params such as
+`{"source":{"origin":"https://click.news.example.com","path":"/open"},"maxRedirects":1,"target":{"origin":"https://listings.example.org","path":"/listing"},"key":{"queryParam":"item","format":"digits","cardinality":"one"},"canonicalQuery":["item"]}`.
+Both endpoints match exact origins and literal paths within the network policy. One manual HEAD (or explicit GET)
+reads the source redirect. The target receives a rate-limited public DNS check only. Success returns `listingId`
+and `canonicalUrl`. The key must occur once and contain 1–64 ASCII digits or, for `alnum`, letters and digits.
+The canonical URL retains only the listed query names in policy order, including the key, and drops the fragment.
+
 ### Offline listing view
 
 A version 1 definition may also declare `view.listing`. Its own `version: 1`,

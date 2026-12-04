@@ -4,7 +4,7 @@ export type Row = Record<string, Value>;
 type Rounding = "round" | "ceil" | "floor";
 type Field = { field: string };
 export interface DateFields { dateField: string; fallbackField?: string }
-export interface ResolveRedirectsParams {
+export interface RedirectChainParams {
   allowedHosts: string[];
   forbiddenPathPatterns: string[];
   method?: "HEAD" | "GET";
@@ -12,6 +12,15 @@ export interface ResolveRedirectsParams {
   canonical?: { origin: string; path: string };
   acceptFinalLocationAtLimit?: boolean;
 }
+export interface RedirectKeyParams {
+  source: { origin: string; path: string };
+  maxRedirects: 1;
+  target: { origin: string; path: string };
+  key: { queryParam: string; format: "digits" | "alnum"; cardinality: "one" };
+  canonicalQuery: string[];
+  method?: "HEAD" | "GET";
+}
+export type ResolveRedirectsParams = RedirectChainParams | RedirectKeyParams;
 export interface Params {
   resolveRedirects: ResolveRedirectsParams;
   ratio: { numerator: string; denominator: string; rounding: Rounding };

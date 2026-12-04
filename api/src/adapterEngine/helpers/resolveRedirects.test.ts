@@ -33,7 +33,7 @@ const redirect = (url: string, location: string) => reply(url, 302, { location, 
 const chain = [redirect(start, "next"), redirect(middle, final), reply(final, 200)];
 
 async function replay(http: Recording["http"], links = [start], options: {
-  params?: Partial<ResolveRedirectsParams>; deps?: Partial<ResolverDeps>;
+  params?: Partial<typeof params>; policy?: ResolveRedirectsParams; deps?: Partial<ResolverDeps>;
   response?: (record: HttpReply) => Response;
 } = {}) {
   const deps = { ...scope, network, limiter: memoryLimiter(), ...options.deps };
@@ -43,7 +43,7 @@ async function replay(http: Recording["http"], links = [start], options: {
       return options.response?.(record) ?? new Response(init.method === "GET" ? record.body : null,
         { status: record.status, headers: record.headers });
     });
-    return resolveLinks(links, { ...params, ...options.params }, deps);
+    return resolveLinks(links, options.policy ?? { ...params, ...options.params }, deps);
   });
   // Check after resolution so an assertion can never be caught as a remote error.
   for (const [, init] of transport.mock.calls) {
@@ -240,4 +240,132 @@ it("allows a fetched 2xx without a template and requires a template for DNS-only
   expect(result).toEqual([{ status: "verified", reason: "ok", hops: 0, finalUrl: start }]);
   expect(() => validateDefinition({ ...definition,
     resolveLinks: { ...helper, params: { ...plain, acceptFinalLocationAtLimit: true } } })).toThrow("/canonical");
+});
+
+const keyPolicy = {
+  source: { origin: "https://click.news.example.com", path: "/open" },
+  maxRedirects: 1, target: { origin: "https://listings.example.org", path: "/listing" },
+  key: { queryParam: "item", format: "digits", cardinality: "one" }, canonicalQuery: ["item"],
+} satisfies ResolveRedirectsParams;
+const click = keyPolicy.source.origin + keyPolicy.source.path;
+const listing = keyPolicy.target.origin + keyPolicy.target.path;
+const keyNetwork = { allowedOrigins: [keyPolicy.source.origin, keyPolicy.target.origin], pathPrefixes: ["/open", "/listing"] };
+const keyOptions = { policy: keyPolicy, deps: { network: keyNetwork } };
+
+it.each(["HEAD", "GET"] as const)("replays one credentialless %s and verifies the target with DNS alone", async method => {
+  const limiter = memoryLimiter();
+  const consume = vi.spyOn(limiter, "consume");
+  const location = listing + "?campaign=spring&item=00123&tracking=sample#photos";
+  const http = [reply(click, 302, { location, "set-cookie": "sample=value" }, "", method)];
+  const r = await replay(http, [click + "#source"], { policy: { ...keyPolicy, method }, deps: { network: keyNetwork, limiter } });
+  expect(r).toEqual({ urls: [click], result: [{
+    status: "verified", reason: "canonical-location", hops: 1, listingId: "00123", canonicalUrl: listing + "?item=00123",
+  }] });
+  expect(consume.mock.calls).toEqual(keyNetwork.allowedOrigins.map(base => [scope.ownerId, scope.definitionId, base]));
+  expect(lookup.mock.calls.map(([host]) => host)).toEqual(["click.news.example.com", "listings.example.org"]);
+});
+
+it("resolves a relative Location and encodes allowlisted query values in policy order", async () => {
+  const policy = { ...keyPolicy, target: { ...keyPolicy.target, origin: keyPolicy.source.origin },
+    key: { ...keyPolicy.key, format: "alnum" as const }, canonicalQuery: ["item", "section"] };
+  const r = await replay([redirect(click, "/listing?section=a%26b&other=2&item=A1")], [click], { ...keyOptions, policy });
+  expect(r.result[0]).toMatchObject({ listingId: "A1", canonicalUrl: keyPolicy.source.origin + "/listing?item=A1&section=a%26b" });
+  expect(r.urls).toEqual([click]);
+});
+
+it.each([
+  [listing + "?other=1", "keyMissing"], [listing + "?item=1&%69tem=1", "keyRepeated"],
+  [listing + "?item=1A", "keyFormat"], [listing + "?item=", "keyFormat"],
+  [listing + "?item=%EF%BC%91", "keyFormat"], [listing + "?item=" + "1".repeat(65), "keyFormat"],
+  [keyPolicy.source.origin + "/listing?item=1", "targetMismatch"], [listing + "/sub?item=1", "targetMismatch"],
+  ["https://other.example.org/listing?item=1", "targetMismatch"], [keyPolicy.target.origin + "/open?item=1", "targetMismatch"],
+  ["https://127.0.0.1/listing?item=1", "refused"], ["http://listings.example.org/listing?item=1", "refused"],
+  ["https://@click.news.example.com/open?item=1", "refused"], [click + "#loop", "refused"],
+])("rejects an invalid query-key Location without fetching it (%#)", async (location, reason) => {
+  const r = await replay([redirect(click, location)], [click], keyOptions);
+  expect(r).toEqual({ urls: [click], result: [{ status: reason === "refused" ? "refused" : "unverified", reason, hops: 1 }] });
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it("requires the exact source endpoint before charging quotas or contacting DNS", async () => {
+  const limiter = memoryLimiter();
+  const consume = vi.spyOn(limiter, "consume");
+  const links = [listing, keyPolicy.target.origin + "/open", keyPolicy.source.origin + "/listing", click + "/sub", click + "ed"];
+  const r = await replay([], links, { ...keyOptions, deps: { ...keyOptions.deps, limiter } });
+  expect(r.result).toEqual(links.map(() => ({ status: "refused", reason: "refused", hops: 0 })));
+  expect(consume).not.toHaveBeenCalled();
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it.each([[200, "notRedirect"], [302, "targetMismatch"]] as const)("requires redirect status and Location (%i)", async (status, reason) => {
+  expect((await replay([reply(click, status)], [click], keyOptions)).result).toEqual([{ status: "unverified", reason, hops: 0 }]);
+});
+
+it("refuses private target DNS and reports DNS failure without exposing the URL or key", async () => {
+  const http = [redirect(click, listing + "?item=123")];
+  const publicRecord = [{ family: 4, address: "93.184.216.34" }];
+  lookup.mockResolvedValueOnce(publicRecord).mockResolvedValueOnce([{ family: 4, address: "127.0.0.1" }]);
+  expect((await replay(http, [click], keyOptions)).result).toEqual([{ status: "refused", reason: "refused", hops: 1 }]);
+  lookup.mockResolvedValueOnce(publicRecord).mockRejectedValueOnce(new Error("remote detail"));
+  expect((await replay(http, [click], keyOptions)).result).toEqual([{ status: "unverified", reason: "network", hops: 1 }]);
+});
+
+it("shares the run budget and cached result across query-key links", async () => {
+  const r = await replay([redirect(click, listing + "?item=1")], [click, click, click + "?next=2"], {
+    ...keyOptions, deps: { network: { ...keyNetwork, maxRequestsPerRun: 1 } },
+  });
+  expect(r.urls).toEqual([click]);
+  expect(r.result.map(({ reason }) => reason)).toEqual(["canonical-location", "canonical-location", "budget"]);
+});
+
+it("fails closed before source DNS if the limiter denies or cannot check the request", async () => {
+  for (const [consume, reason] of [
+    [vi.fn().mockResolvedValue(false), "rateLimited"], [vi.fn().mockRejectedValue(new Error("limiter detail")), "refused"],
+  ] as const) {
+    const r = await replay([], [click], { ...keyOptions, deps: { network: keyNetwork, limiter: { consume } } });
+    expect(r.result).toEqual([{ status: "refused", reason, hops: 0 }]);
+    expect(consume).toHaveBeenCalledWith(scope.ownerId, scope.definitionId, keyPolicy.source.origin);
+  }
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("enforces the opt-in GET byte cap before accepting a Location", async () => {
+  const http = [reply(click, 302, { location: listing + "?item=1", "content-length": "8193" }, "", "GET")];
+  const r = await replay(http, [click], { ...keyOptions, policy: { ...keyPolicy, method: "GET" } });
+  expect(r).toEqual({ urls: [click], result: [{ status: "refused", reason: "refused", hops: 0 }] });
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it.each(["owner", "definition", "destination"] as const)("enforces the %s quota before target DNS", async quota => {
+  const limiter = memoryLimiter({ owner: 16, definition: 16, destination: 16, [quota]: 1 });
+  if (quota === "destination") await limiter.consume("owner-b", "definition-b", keyPolicy.target.origin);
+  const r = await replay([redirect(click, listing + "?item=1")], [click], { ...keyOptions, deps: { network: keyNetwork, limiter } });
+  expect(r).toEqual({ urls: [click], result: [{ status: "refused", reason: "rateLimited", hops: 1 }] });
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it("validates the query-key definition while preview stays offline", () => {
+  const def = { ...definition, match: { origin: keyPolicy.source.origin, pathPrefix: "/open" }, network: keyNetwork };
+  const input = { kind: "crawler" as const, url: click, body: "one" };
+  expect(runDefinitionPreview({ ...def, resolveLinks: { ...helper, params: keyPolicy } }, input))
+    .toEqual(runDefinitionPreview(def, input));
+  expect(lookup).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it.each([
+  { maxRedirects: 2 }, { source: { ...keyPolicy.source, path: "/open/*" } },
+  { target: { ...keyPolicy.target, path: "/outside" } }, { source: { ...keyPolicy.source, origin: "https://other.example.org" } },
+  { key: { ...keyPolicy.key, format: "[0-9]+" } }, { key: { ...keyPolicy.key, cardinality: "first" } },
+  { canonicalQuery: [] }, { canonicalQuery: ["other"] }, { canonicalQuery: ["item", "item"] }, { canonicalQuery: ["item", "*"] },
+  { allowedHosts: ["example.com"] }, { maxHops: 1 }, { headers: {} },
+])("rejects invalid or mixed query-key policies before I/O (%#)", patch => {
+  expect(() => validateDefinition({ ...definition, network: keyNetwork,
+    resolveLinks: { ...helper, params: { ...keyPolicy, ...patch } } })).toThrow("/resolveLinks/params");
+});
+
+it("honors the lower network redirect cap and rejects partial query policies on a chain", () => {
+  expect(() => registry.resolveRedirects.compile(keyPolicy, "/params", { ...keyNetwork, maxRedirects: 0 })).toThrow("/maxRedirects");
+  expect(() => validateDefinition({ ...definition, resolveLinks: { ...helper, params: { ...params, key: keyPolicy.key } } }))
+    .toThrow("/resolveLinks/params");
 });

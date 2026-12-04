@@ -218,17 +218,37 @@ const definitionSchema = {
           "items": {"type": "string", "minLength": 1, "maxLength": 256}},
         "method": {"enum": ["HEAD", "GET"]},
         "maxHops": {"type": "integer", "minimum": 0, "maximum": 3},
-        "canonical": {
+        "canonical": {"$ref": "#/$defs/redirectEndpoint"},
+        "acceptFinalLocationAtLimit": {"type": "boolean"},
+        "source": {"$ref": "#/$defs/redirectEndpoint"},
+        "target": {"$ref": "#/$defs/redirectEndpoint"},
+        "maxRedirects": {"const": 1},
+        "key": {
           "type": "object", "additionalProperties": false,
+          "required": ["queryParam", "format", "cardinality"],
           "properties": {
-            "origin": {"type": "string", "minLength": 1, "maxLength": 256},
-            "path": {"type": "string", "minLength": 1, "maxLength": 256}
-          },
-          "required": ["origin", "path"]
+            "queryParam": {"$ref": "#/$defs/redirectParamName"},
+            "format": {"enum": ["digits", "alnum"]},
+            "cardinality": {"const": "one"}
+          }
         },
-        "acceptFinalLocationAtLimit": {"type": "boolean"}
+        "canonicalQuery": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/redirectParamName"}}
       },
-      "required": ["allowedHosts", "forbiddenPathPatterns"]
+      "oneOf": [
+        {"required": ["allowedHosts", "forbiddenPathPatterns"],
+          "properties": {"source": false, "maxRedirects": false, "target": false, "key": false, "canonicalQuery": false}},
+        {"required": ["source", "maxRedirects", "target", "key", "canonicalQuery"],
+          "properties": {"allowedHosts": false, "forbiddenPathPatterns": false, "maxHops": false, "canonical": false, "acceptFinalLocationAtLimit": false}}
+      ]
+    },
+    "redirectParamName": {"type": "string", "minLength": 1, "maxLength": 64},
+    "redirectEndpoint": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "origin": {"type": "string", "minLength": 1, "maxLength": 256},
+        "path": {"type": "string", "minLength": 1, "maxLength": 256}
+      },
+      "required": ["origin", "path"]
     },
     "ratioParams": {
       "type": "object",
