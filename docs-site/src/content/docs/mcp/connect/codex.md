@@ -3,19 +3,19 @@ title: "Connect Codex CLI"
 description: "Use the remote MCP server entry in Codex and complete PKCE login."
 ---
 
-Use the URL shown in [AI Connections](/mcp/connect/) if it differs from the hosted example.
+Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
 
 In `~/.codex/config.toml`, add the HTTP server:
 
 ```toml
 [mcp_servers.goodbrief]
-url = "https://api-app.goodbrief.co/mcp"
+url = "https://api.example.com/mcp"
 ```
 
 Alternatively register it on the command line. Run login if browser authorization is still needed:
 
 ```sh
-codex mcp add goodbrief --url 'https://api-app.goodbrief.co/mcp'
+codex mcp add goodbrief --url 'https://api.example.com/mcp'
 codex mcp login goodbrief
 ```
 

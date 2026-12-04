@@ -3,7 +3,7 @@ title: "Connect Gemini CLI"
 description: "Select Streamable HTTP with httpUrl and authorize the native loopback callback."
 ---
 
-Use the URL shown in [AI Connections](/mcp/connect/) if it differs from the hosted example.
+Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
 
 Merge this entry into `~/.gemini/settings.json`:
 
@@ -11,7 +11,7 @@ Merge this entry into `~/.gemini/settings.json`:
 {
   "mcpServers": {
     "goodbrief": {
-      "httpUrl": "https://api-app.goodbrief.co/mcp"
+      "httpUrl": "https://api.example.com/mcp"
     }
   }
 }

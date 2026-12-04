@@ -3,16 +3,16 @@ title: "Connect Claude web, Desktop or Claude Code"
 description: "Add a remote connector on the web or Desktop, or register an HTTP server with Claude Code."
 ---
 
-Use the URL shown in [AI Connections](/mcp/connect/) if it differs from the hosted example.
+Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
 
 ## Web and Desktop
 
-In **Customize → Connectors**, choose **Add custom connector**. Enter GoodBrief and `https://api-app.goodbrief.co/mcp`. Choose automatic registration when offered. In a managed workspace, an administrator may need to enable the connector first. Sign in to GoodBrief, then enable the connector in a conversation. The remote connector uses a hosted callback even when configured from Desktop. GoodBrief accepts the documented `claude.ai` callback.
+In **Customize → Connectors**, choose **Add custom connector**. Enter GoodBrief and `https://api.example.com/mcp`. Choose automatic registration when offered. In a managed workspace, an administrator may need to enable the connector first. Sign in to GoodBrief, then enable the connector in a conversation. The remote connector uses a hosted callback even when configured from Desktop. GoodBrief accepts the documented `claude.ai` callback.
 
 ## Claude Code
 
 ```sh
-claude mcp add --transport http goodbrief 'https://api-app.goodbrief.co/mcp'
+claude mcp add --transport http goodbrief 'https://api.example.com/mcp'
 ```
 
 Start Claude Code, open `/mcp`, select GoodBrief and authenticate. For an entry shared by your local projects use `--scope user` when adding it. Its loopback `/callback` is supported. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)

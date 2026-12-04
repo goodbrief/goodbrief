@@ -2,47 +2,47 @@
 <rss version="2.0">
   <channel>
     <title>Pleatline Release Notes</title>
-    <link>https://example.invalid/feeds/release-notes.xml</link>
+    <link>https://example.com/feeds/release-notes.xml</link>
     <description>Fictional release desk for a folding return-tote pilot. Synthetic demo, November 2026.</description>
     <language>en</language>
     <item>
       <title>The seventh depot logs a handoff</title>
-      <link>https://example.invalid/read/last-handoff</link>
+      <link>https://example.com/read/last-handoff</link>
       <guid isPermaLink="false">release-notes-last-handoff</guid>
       <pubDate>Fri, 20 Nov 2026 16:00:00 GMT</pubDate>
       <description>The final depot recorded a readable collar on its first accepted tote. All seven trial depots have now passed the same handoff check. The closing sheet counts each depot once.</description>
     </item>
     <item>
       <title>The replacement tray reaches the bench</title>
-      <link>https://example.invalid/read/tray-arrives</link>
+      <link>https://example.com/read/tray-arrives</link>
       <guid isPermaLink="false">release-notes-tray-arrives</guid>
       <pubDate>Thu, 19 Nov 2026 10:00:00 GMT</pubDate>
       <description>The last depot unpacked its replacement tray. The closing count still stands at six because no marked tote has gone through that depot yet.</description>
     </item>
     <item>
       <title>A paper template for the spare collars</title>
-      <link>https://example.invalid/read/spare-template</link>
+      <link>https://example.com/read/spare-template</link>
       <guid isPermaLink="false">release-notes-spare-template</guid>
       <pubDate>Wed, 18 Nov 2026 11:00:00 GMT</pubDate>
       <description>The Pleatline kit now includes a printable collar outline. A depot can cut a spare from plain card while waiting for fresh stock. Cutting a collar does not count as a completed handoff.</description>
     </item>
     <item>
       <title>Six depots clear the return test</title>
-      <link>https://example.invalid/read/six-open</link>
+      <link>https://example.com/read/six-open</link>
       <guid isPermaLink="false">release-notes-six-open</guid>
       <pubDate>Tue, 17 Nov 2026 15:00:00 GMT</pubDate>
       <description>A wider fold guide kept the collar code visible after closing the tote. Two waiting depots logged their first accepted return this afternoon, bringing the count from four to six. The seventh is waiting for a replacement tray.</description>
     </item>
     <item>
       <title>Four depots now accept Pleatline returns</title>
-      <link>https://example.invalid/read/four-open</link>
+      <link>https://example.com/read/four-open</link>
       <guid isPermaLink="false">release-notes-four-open</guid>
       <pubDate>Mon, 16 Nov 2026 15:00:00 GMT</pubDate>
       <description>Two more depots completed their first handoff. Four of the seven trial depots are now open for marked totes. The other three have kits but have not logged a return.</description>
     </item>
     <item>
       <title>Two depots accept the first marked totes</title>
-      <link>https://example.invalid/read/first-tote</link>
+      <link>https://example.com/read/first-tote</link>
       <guid isPermaLink="false">release-notes-first-tote</guid>
       <pubDate>Sun, 15 Nov 2026 18:00:00 GMT</pubDate>
       <description>The fictional Pleatline trial pairs a folding return tote with a paper collar. Two depots accepted a marked tote and logged a readable collar on Sunday. Five more depots have workbench kits.</description>

@@ -3,7 +3,7 @@ title: "Connect Cursor"
 description: "Add the GoodBrief remote HTTP URL in Cursor’s MCP server configuration."
 ---
 
-Use the URL shown in [AI Connections](/mcp/connect/) if it differs from the hosted example.
+Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
 
 Use the MCP settings panel or merge this entry into `~/.cursor/mcp.json`. Project-specific configuration goes in `.cursor/mcp.json`.
 
@@ -11,7 +11,7 @@ Use the MCP settings panel or merge this entry into `~/.cursor/mcp.json`. Projec
 {
   "mcpServers": {
     "goodbrief": {
-      "url": "https://api-app.goodbrief.co/mcp"
+      "url": "https://api.example.com/mcp"
     }
   }
 }

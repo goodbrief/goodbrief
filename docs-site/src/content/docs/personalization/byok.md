@@ -12,6 +12,8 @@ answer: "GoodBrief uses personal provider credentials for user-initiated and sch
 | Process podcast audio or narrate | A supported transcription route for a show, or a speech-output route for narration. |
 | Poll X or use a retrieval provider | Your own X, Bright Data or Firecrawl credentials as applicable. |
 
+Bright Data Web Unlocker is available for configured feed, article/image and crawler retrieval. Set the personal API key and zone in **Settings → AI → API Keys**. An empty zone uses `web_unlocker1`. A missing key prevents that retrieval.
+
 Set provider access in the reader, then check allowed models, caps and usage before enabling automation. MCP clients can inspect allowlisted settings with consent. They cannot retrieve the actual keys.
 
 [Provider budget workflow](/workflows/catalog/budget/) · [Connection permissions](/mcp/scopes/)

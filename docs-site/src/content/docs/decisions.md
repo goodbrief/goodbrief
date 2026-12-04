@@ -12,7 +12,7 @@ description: "The trade-offs behind readiness, retained history, personal keys a
 | Use personal provider access | The reader chooses the capable route and budget. | Processing needs separate provider setup. [Provider credentials](/personalization/byok/) |
 | Grant each client its own rights | A report writer can deliver with a narrower grant than a library editor. | After a grant change the client may need to rediscover tools. [MCP permissions](/mcp/scopes/) |
 
-The public release is planned under the MIT licence. Feedback and feature proposals go through issues. External pull requests are closed to contributions for now.
+The public repository is MIT licensed. Feedback and feature proposals go through issues. External pull requests are closed to contributions for now.
 
 ## Decision records
 
