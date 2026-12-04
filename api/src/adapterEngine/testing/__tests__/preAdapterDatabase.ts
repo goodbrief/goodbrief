@@ -43,7 +43,7 @@ export function useSchemaDatabase(kind: "previous" | "current") {
     execFileSync("psql", ["-X", "-w", "-v", "owner_role=" + owner, "-v", "runtime_role=" + runtime,
       "-f", fileURLToPath(new URL("db/roles.sql", tools))], { stdio: "pipe", env: {
       PATH: process.env.PATH, PGHOST: url.hostname, PGPORT: url.port || "5432", PGDATABASE: database,
-      PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password) || process.env.PGPASSWORD,
+      PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password),
     } });
     const relations = await pool.query(`SELECT name, to_regclass('public.' || name)::text AS relation
       FROM unnest($1::text[]) AS name`, [tables]);
