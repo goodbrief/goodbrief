@@ -6,6 +6,10 @@ import { app } from "../../app.js";
 const publicRoutes = new Set([
   "GET /health",
   "GET /api/podcast/:token",
+  // Like the feed itself, enclosures use a narrowly scoped URL capability.
+  // podcastFeed.integration.test.ts verifies ownership and revocation.
+  "GET /api/podcast/audio/:digestId/:proof",
+  "HEAD /api/podcast/audio/:digestId/:proof",
   "GET /api/storage/cached-image/:filename",
   "GET /api/auth/approve/:token",
   "POST /api/auth/approve/:token",
@@ -32,6 +36,13 @@ vi.mock("../../lib/db.js", () => {
 });
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+it.each(["GET", "HEAD"])("rejects a malformed audio capability before database access (%s)", async (method) => {
+  vi.stubEnv("EDGE_GATE", "");
+  const response = await app.request("/api/podcast/audio/00000000-0000-4000-8000-000000000000/invalid", { method });
+  expect(response.status).toBe(404);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+});
 
 it("requires authentication on every mounted endpoint outside the public allowlist", async () => {
   // Exercise route auth behind the edge, with an origin accepted by the passkey middleware.
