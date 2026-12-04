@@ -1,55 +1,547 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GoodBrief is open source</title>
-  <meta name="description" content="GoodBrief is an MIT-licensed data pipeline for the sources you follow, with MCP access for agents and customizable workflows." />
-  <link rel="canonical" href="https://goodbrief.co/" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="GoodBrief is open source" />
-  <meta property="og:description" content="A data pipeline for the sources you follow, with MCP access for agents and customizable workflows. MIT licensed." />
-  <meta property="og:url" content="https://goodbrief.co/" />
-  <meta name="twitter:card" content="summary" />
-  <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GoodBrief – one cited brief from every source you follow</title>
+  <meta name="description" content="Turn feeds, newsletters, videos and podcasts into a scheduled brief. Open the saved sources behind each claim or explore the same library through MCP.">
+  <link rel="canonical" href="https://goodbrief.co/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GoodBrief – one cited brief from every source you follow">
+  <meta property="og:description" content="Read one scheduled brief, check its citations and give your agents access to the same saved library.">
+  <meta property="og:url" content="https://goodbrief.co/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="GoodBrief – one cited brief from every source you follow">
+  <link rel="icon" href="/favicon.ico">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": [
+        "SoftwareApplication",
+        "SoftwareSourceCode"
+      ],
+      "@id": "https://goodbrief.co/#software",
+      "name": "GoodBrief",
+      "url": "https://goodbrief.co/",
+      "applicationCategory": "NewsApplication",
+      "operatingSystem": "Web",
+      "description": "Turn feeds, newsletters, videos and podcasts into a scheduled brief. Open the saved sources behind each claim or explore the same library through MCP.",
+      "license": "https://github.com/goodbrief/goodbrief/blob/main/LICENSE",
+      "codeRepository": "https://github.com/goodbrief/goodbrief",
+      "sameAs": "https://github.com/goodbrief/goodbrief"
+    },
+    {
+      "@type": "WebSite",
+      "name": "GoodBrief",
+      "url": "https://goodbrief.co/",
+      "about": {
+        "@id": "https://goodbrief.co/#software"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Do I need a model key to read feeds?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "You can follow and read public RSS feeds without a model key. Writing a brief uses your own model credentials. Transcription and narration each need a provider that supports the task."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I choose which sources enter a brief?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Set recap participation on each source and choose the prompt and schedule for a recurring edition."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What happens when a story stays quiet?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The check stays in the story’s run history. When the evidence meets your publication rule, GoodBrief saves a sourced update."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an agent send a report without managing feeds?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. A delivery grant lets a client append a report to an existing Agent News channel. Creating a channel requires a separate sources grant."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I self-host GoodBrief?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Self-hosting is planned. Docker Compose is the first target. The hosted app is invite-only."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
   <style>
-    :root { color-scheme: light dark; --fg: #0f172a; --muted: #475569; --bg: #ffffff; --line: #e2e8f0; --link: #2563eb; }
-    @media (prefers-color-scheme: dark) { :root { --fg: #e2e8f0; --muted: #94a3b8; --bg: #0f172a; --line: #1e293b; --link: #60a5fa; } }
-    body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
-    main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
-    h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .75rem; }
-    h2 { font-size: 1.15rem; margin: 2rem 0 .4rem; }
-    p, li { color: var(--muted); }
-    a { color: var(--link); }
-    .lead { font-size: 1.15rem; color: var(--fg); }
-    .links { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
-    .links a { display: inline-block; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: .5rem; text-decoration: none; font-weight: 600; }
-    footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+    :root {
+      color-scheme: light dark;
+      --paper: hsl(40 33% 97%); --ink: hsl(220 20% 12%); --card: hsl(40 30% 99%);
+      --side: hsl(40 20% 95%); --line: hsl(40 15% 88%); --rule: #c6c4b8;
+      --orange: hsl(24 80% 50%); --rust: #a64413; --wash: #f9e9d9; --muted: #565b5a;
+      --teal: hsl(175 50% 38%); --tag: hsl(175 45% 92%); --tag-ink: hsl(175 50% 28%);
+      --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+      --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      --radius: .625rem;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: hsl(225 20% 8%); --ink: hsl(40 15% 90%); --card: hsl(225 18% 11%);
+        --side: hsl(225 18% 10%); --line: hsl(225 15% 18%); --rule: #565a60;
+        --orange: hsl(24 80% 55%); --rust: #f29c64; --wash: #38271e; --muted: #b2b2aa;
+        --teal: hsl(175 50% 42%); --tag: hsl(175 40% 15%); --tag-ink: hsl(175 50% 65%);
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 1rem/1.55 var(--sans); }
+    h1, h2, h3, p, figure, ol, ul, dl, dd { margin: 0; }
+    h1, h2, h3 { font-family: var(--serif); font-weight: 500; text-wrap: balance; }
+    h2 { font-size: clamp(2rem, 3vw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
+    a { color: inherit; text-underline-offset: .2em; }
+    a:hover { color: var(--rust); }
+    button, select, input { font: inherit; color: inherit; accent-color: var(--teal); }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--rust); outline-offset: 2px; }
+    .wrap { width: min(94rem, 92%); margin-inline: auto; }
+    .skip { position: absolute; left: 1rem; top: -8rem; z-index: 2; background: var(--card); padding: .5rem 1rem; }
+    .skip:focus { top: .5rem; }
+    .mast { border-bottom: 1px solid var(--rule); }
+    .top, .foot, .top nav, .foot nav, .identity, .actions, .button, .chrome, .chrome-title, .dots, .demo-head, .controls, .links, .source-row { display: flex; align-items: center; }
+    .top, .foot { justify-content: space-between; gap: 1rem; }
+    .top { min-height: 4.4rem; }
+    .identity { gap: .55rem; color: var(--ink); font: 700 1.68rem/1 var(--serif); letter-spacing: -.065em; text-decoration: none; }
+    .mark { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: .35rem; background: var(--orange); color: #201810; font: bold 1.45rem/1 var(--serif); letter-spacing: -.08em; padding-right: .08em; }
+    .top nav, .foot nav { gap: 1.45rem; flex-wrap: wrap; font-size: .88rem; }
+    .top nav a, .foot a, .links a { text-decoration: none; }
+    .top nav a:hover, .foot a:hover, .links a:hover { text-decoration: underline; }
+    .hero { display: grid; grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr); align-items: center; gap: clamp(1.8rem, 4vw, 4.5rem); padding-block: clamp(3rem, 5.6vw, 5.8rem); }
+    h1 { font-size: clamp(3.6rem, 5.15vw, 5.6rem); line-height: .99; letter-spacing: -.062em; max-width: 11ch; }
+    h1 em { color: var(--rust); display: inline-block; }
+    .lead { font-size: clamp(1rem, 1.25vw, 1.18rem); line-height: 1.55; color: var(--muted); margin-top: 1.45rem; max-width: 42ch; }
+    .actions { gap: .65rem; flex-wrap: wrap; margin-top: 1.75rem; }
+    .button { gap: .65rem; padding: .64rem .92rem; background: var(--card); border: 1px solid var(--rule); border-radius: .45rem; font-size: .88rem; font-weight: 650; text-decoration: none; }
+    .button.primary { color: #201810; background: var(--orange); border-color: var(--orange); }
+    .button:hover { box-shadow: inset 0 0 0 1px currentColor; }
+    .access { font-size: .78rem; color: var(--muted); margin-top: .85rem; }
+    #demo { min-width: 0; scroll-margin-top: 1rem; }
+    .window { overflow: hidden; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); box-shadow: 0 12px 28px -17px #231b1950, 0 2px 6px #231b190a; }
+    .chrome { height: 2.25rem; padding: 0 .85rem; gap: .8rem; background: var(--side); border-bottom: 1px solid var(--line); font-size: .72rem; color: var(--muted); }
+    .chrome-title { gap: .35rem; }
+    .chrome-title b { color: var(--ink); }
+    .dots { gap: 4px; }
+    .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--rule); }
+    .sample { margin-left: auto; font: .65rem var(--mono); }
+    .sample::before { content: ''; display: inline-block; width: .45rem; height: .45rem; background: var(--teal); border-radius: 50%; margin-right: .38rem; }
+    .screen { display: grid; grid-template-columns: clamp(6.3rem, 8vw, 8rem) minmax(0, 1fr); height: 21rem; }
+    .sidebar { overflow: auto; min-width: 0; background: var(--side); padding: .95rem .35rem; border-right: 1px solid var(--line); font-size: .69rem; color: var(--muted); }
+    .sidebar b, .kicker, .micro { font: 600 .63rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .07em; }
+    .sidebar b { display: block; margin: .62rem .35rem .18rem; }
+    .sidebar b:first-child { margin-top: 0; }
+    .source-row { padding: .24rem .36rem; gap: .24rem; border-radius: .24rem; }
+    .source-row.active { background: var(--wash); color: var(--rust); font-weight: 650; }
+    .source-row small { margin-left: auto; font: .6rem var(--mono); }
+    .icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .work, .panel, .library { min-width: 0; min-height: 0; height: 100%; }
+    .panel { overflow: auto; overscroll-behavior: contain; }
+    .panel:focus-visible { outline-offset: -3px; }
+    .library { display: grid; grid-template-columns: minmax(8rem, .78fr) minmax(0, 1.22fr); }
+    .article-list, .read { overflow: auto; }
+    .article-list { border-right: 1px solid var(--line); }
+    .list-title { font-weight: 700; font-size: .8rem; padding: .76rem .7rem; border-bottom: 1px solid var(--line); }
+    .item { display: block; border-bottom: 1px solid var(--line); padding: .63rem .72rem; text-align: left; line-height: 1.32; }
+    button.item { width: 100%; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); }
+    .item.current { background: var(--wash); box-shadow: inset 3px 0 var(--orange); }
+    .meta, .excerpt { display: block; font-size: .69rem; color: var(--muted); }
+    .item-title { display: block; font: 600 .92rem/1.14 var(--serif); margin: .22rem 0; }
+    .dot { display: inline-block; width: .4rem; height: .4rem; background: var(--orange); border-radius: 50%; }
+    .read, .workspace-content { padding: clamp(.9rem, 1.5vw, 1.45rem); }
+    .kicker { color: var(--rust); display: block; }
+    .read h3, .workspace-content h3 { margin: .48rem 0; font-size: clamp(1.3rem, 1.9vw, 1.95rem); line-height: 1.04; letter-spacing: -.04em; }
+    .read p, .prose { margin: .65rem 0; font: .92rem/1.43 var(--serif); }
+    .landscape { display: block; width: 100%; height: 6.6rem; border-radius: .3rem; margin-top: .7rem; }
+    .tag { display: inline-block; background: var(--tag); color: var(--tag-ink); padding: .12rem .43rem; border-radius: .3rem; font: 600 .66rem/1.5 var(--sans); }
+    .workspace-content { max-width: 38rem; margin-inline: auto; font-size: .85rem; }
+    .workspace-content h3 { font-size: 1.8rem; }
+    .workspace-content .meta { font-size: .75rem; }
+    .workspace-content hr { border: 0; border-top: 1px solid var(--line); margin-block: .9rem; }
+    .record, .field, .chat { display: block; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .36rem; margin-top: .45rem; }
+    .field, .chat { background: var(--side); }
+    .record strong, .record small, .field strong { display: block; }
+    .record small { color: var(--muted); }
+    .chat.answer { background: var(--tag); }
+    .workspace-content select { padding: .27rem .6rem; border-radius: .3rem; background: var(--card); border: 1px solid var(--rule); }
+    .workspace-content label { display: block; margin-top: .6rem; }
+    .cite, .back { font-size: .8rem; cursor: pointer; color: var(--rust); padding: .16rem .24rem; border: 0; background: transparent; text-decoration: underline; text-underline-offset: .17em; }
+    .cite { font-weight: bold; }
+    .back { margin-bottom: .5rem; }
+    .metric { font: 2rem/1.2 var(--serif); }
+    .chart { width: 100%; height: 6rem; display: block; color: var(--teal); }
+    .axis { display: flex; justify-content: space-between; color: var(--muted); font: .69rem var(--mono); }
+    mark { background: var(--wash); color: var(--rust); }
+    .demo-head { min-height: 2rem; justify-content: space-between; gap: .7rem; margin-bottom: .4rem; }
+    .demo-title { letter-spacing: normal; font: 600 .97rem/1.25 var(--sans); }
+    .controls { gap: .46rem; }
+    .counter { font: .73rem var(--mono); white-space: nowrap; color: var(--muted); margin-right: .25rem; }
+    .controls button { display: grid; place-items: center; width: 2rem; height: 2rem; background: var(--card); color: var(--ink); border: 1px solid var(--rule); border-radius: 50%; }
+    .controls button:hover { color: var(--rust); border-color: var(--rust); }
+    .caption { min-height: 2.75em; color: var(--muted); font-size: .83rem; margin: .65rem 0 0; }
+    .rail { margin-bottom: .75rem; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; list-style: none; font-size: .75rem; }
+    .rail a { display: block; text-align: center; padding: .35rem .12rem; border-top: 2px solid var(--line); text-decoration: none; }
+    .rail a[aria-selected="true"] { border-color: var(--orange); background: var(--wash); color: var(--rust); font-weight: 700; }
+    .mobile-back { display: none; }
+    .enhanced .item { cursor: pointer; }
+    .enhanced .item:hover { background: var(--side); }
+    .item:focus-visible { outline-offset: -3px; }
+    .how, .directory, .chooser, .about, .faq { border-top: 1px solid var(--rule); padding-block: clamp(2.2rem, 4.4vw, 4.6rem); }
+    .how h2 { font-size: 1.8rem; }
+    .flow { margin-top: 1.5rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; list-style: none; padding: 0; }
+    .flow li { display: grid; grid-template-columns: 2.6rem 1fr; column-gap: .85rem; align-content: start; }
+    .flow .symbol { display: grid; place-items: center; grid-row: span 2; width: 2.6rem; height: 2.6rem; border: 1px solid var(--rule); color: var(--rust); border-radius: var(--radius); }
+    .symbol svg { width: 1.3rem; height: 1.3rem; }
+    .flow h3, .features h3 { font-size: 1.38rem; letter-spacing: -.025em; line-height: 1.22; }
+    .flow p, .features p, .about p, .faq p, .intro p { color: var(--muted); }
+    .flow p { margin-top: .32rem; font-size: .91rem; }
+    .directory, .chooser, .faq { display: grid; grid-template-columns: minmax(12rem, .7fr) minmax(0, 2.3fr); gap: clamp(2rem, 5vw, 5rem); }
+    .intro p { font-size: .95rem; margin-top: .8rem; max-width: 34ch; }
+    .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(1.4rem, 3.4vw, 3.6rem); }
+    .feature { border-top: 1px solid var(--line); padding: 1.12rem 0; }
+    .feature:nth-child(-n+2) { border-top: 2px solid var(--orange); }
+    .features p { font-size: .91rem; margin: .42rem 0 .6rem; }
+    .links { flex-wrap: wrap; gap: .8rem; font-size: .81rem; }
+    .links a:first-child, .chooser a { color: var(--tag-ink); text-decoration: underline; }
+    .links a:last-child { color: var(--rust); }
+    table { border-collapse: collapse; width: 100%; font-size: .94rem; }
+    th, td { padding: .68rem .6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: var(--side); font-size: .85rem; }
+    .about { display: grid; grid-template-columns: 1fr 1fr; gap: 8%; }
+    .about h2 { font-size: 2rem; }
+    .about p { margin-top: .75rem; max-width: 60ch; }
+    .faq details { border-bottom: 1px solid var(--line); }
+    .faq summary { font: 500 1.18rem/1.3 var(--serif); cursor: pointer; padding: .75rem 0; }
+    .faq summary::marker { color: var(--rust); }
+    .faq details p { margin: 0 0 .85rem; max-width: 72ch; }
+    footer { border-top: 1px solid var(--rule); }
+    .foot { padding-block: 1.65rem; }
+    .foot .identity { font-size: 1.25rem; }
+    @media (max-width: 62rem) {
+      .hero { grid-template-columns: 1fr; gap: 2.2rem; }
+      h1, .lead { max-width: 19ch; }
+      .lead { max-width: 60ch; }
+      .hero #demo { width: min(100%, 54rem); }
+      .screen { grid-template-columns: 8.2rem 1fr; }
+      .read h3 { font-size: 1.8rem; }
+    }
+    @media (max-width: 759px) {
+      .wrap { width: min(92%, 38rem); }
+      .top { min-height: 3.6rem; }
+      .top nav, .foot nav { gap: .9rem; }
+      .identity { font-size: 1.45rem; }
+      .hero { padding-block: 2.5rem; gap: 2rem; }
+      h1 { max-width: 12ch; font-size: clamp(3.3rem, 11vw, 4.6rem); }
+      .lead { margin-top: 1rem; }
+      .actions { margin-top: 1.3rem; }
+      .hero #demo { max-width: 29rem; justify-self: center; }
+      .window { border: 3px solid var(--rule); border-radius: 1.3rem; }
+      .chrome { height: 2rem; }
+      .dots { display: none; }
+      .screen, .library { display: block; }
+      .screen { height: 21rem; }
+      .sidebar, .article-list { display: none; }
+      .read, .article-list { height: 100%; }
+      .read, .workspace-content { padding: 1rem 1.1rem; }
+      .landscape { height: 7.5rem; }
+      .enhanced .mobile-back { display: inline-block; }
+      .library.browsing .article-list { display: block; }
+      .library.browsing .read { display: none; }
+      .rail { font-size: .68rem; }
+      .rail a { padding-block: .48rem; }
+      .flow, .directory, .chooser, .about, .faq { grid-template-columns: 1fr; gap: 1.5rem; }
+      .flow { gap: 1rem; }
+      .intro p { max-width: 100%; }
+      .features { grid-template-columns: 1fr; }
+      .feature:nth-child(2) { border-top: 1px solid var(--line); }
+      .foot { flex-wrap: wrap; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+    }
   </style>
+  <script src="/open-source/landing.js" defer></script>
 </head>
-<body>
-  <main>
-    <h1>GoodBrief is open source</h1>
-    <p class="lead">A data pipeline for the sources you follow. Agents operate it through MCP, and workflows are pre-built but customizable.</p>
-    <ul class="links">
-      <li><a href="https://github.com/goodbrief/goodbrief">Source on GitHub</a></li>
-      <li><a href="https://docs.goodbrief.co/">Documentation</a></li>
-      <li><a href="https://docs.goodbrief.co/mcp/tools/">MCP tool reference</a></li>
-    </ul>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <defs>
+      <symbol id="i-feed" viewBox="0 0 24 24"><circle cx="5" cy="19" r="1.4" fill="currentColor"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM10 4h3v16h-3zM15 5l4-1 3 15-4 1z"/></symbol>
+      <symbol id="i-brief" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h3M8 16h8M14 12h2"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM4 6l8 7 8-7"/></symbol>
+      <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
+    </defs>
+  </svg>
+  <header class="mast">
+    <div class="wrap top">
+      <a href="#top" class="identity"><span class="mark" aria-hidden="true">G</span>GoodBrief</a>
+      <nav aria-label="Main"><a href="https://docs.goodbrief.co/">Docs <span aria-hidden="true">↗</span></a><a href="https://github.com/goodbrief/goodbrief">GitHub <span aria-hidden="true">↗</span></a></nav>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div>
+        <h1 id="headline">One brief from <em>every source</em> you follow.</h1>
+        <p class="lead">GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, then writes a cited brief on your schedule. Every claim links back to the saved article, and your agents can work the same library through MCP.</p>
+        <div class="actions">
+          <a class="button primary" href="https://docs.goodbrief.co/">Read the docs <span aria-hidden="true">→</span></a>
+          <a class="button" href="https://github.com/goodbrief/goodbrief">Source on GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="access">Open source, MIT licensed. The hosted app is invite-only.</p>
+      </div>
+      <section id="demo" aria-label="Interactive GoodBrief demo with sample data">
+        <div class="demo-head">
+          <h2 class="demo-title" id="demo-title">The source library</h2>
+          <div class="controls" hidden>
+            <span class="counter">1 / 10</span>
+            <button type="button" id="prev" aria-label="Previous demo step">←</button>
+            <button type="button" id="next" aria-label="Next demo step">→</button>
+          </div>
+        </div>
+        <ol class="rail" aria-label="Demo steps">
+          <li><a href="#feature-library" data-panel="panel-library" data-title="The source library">Library</a></li>
+          <li><a href="#feature-edition" data-panel="panel-edition" data-title="The morning edition" data-caption="Open either citation to check the queue update or the lender’s condition.">Citations</a></li>
+          <li><a href="#feature-recap" data-panel="panel-recap" data-title="A recurring topic brief" data-caption="Choose a weekday for a brief on Veyrill’s financing prospects.">Schedule</a></li>
+          <li><a href="#feature-stories" data-panel="panel-stories" data-title="A followed story" data-caption="Follow the financing question through a queue update and a quiet day.">Stories</a></li>
+          <li><a href="#feature-chat" data-panel="panel-chat" data-title="An article conversation" data-caption="Check which document the newsletter says the lender still needs.">Chat</a></li>
+          <li><a href="#feature-tracker" data-panel="panel-tracker" data-title="A change tracker" data-caption="Five daily captures show Veyrill moving from seventh to fourth in the queue.">Trackers</a></li>
+          <li><a href="#feature-media" data-panel="panel-media" data-title="An Episode Brief" data-caption="Read the grid costs episode at 04:12 and see where its narrated brief is saved.">Media</a></li>
+          <li><a href="#feature-search" data-panel="panel-search" data-title="Full-history search" data-caption="Find “grid agreement” in the latest newsletter and the original project filing.">Search</a></li>
+          <li><a href="#feature-grants" data-panel="panel-grants" data-title="Connection permissions" data-caption="Choose whether the Quillbay research client can deliver its findings.">MCP grants</a></li>
+          <li><a href="#feature-report" data-panel="panel-report" data-title="A delivered agent report" data-caption="Read Quillbay’s financing update and the two sources behind it.">Reports</a></li>
+        </ol>
+        <div class="window">
+          <div class="chrome">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="chrome-title"><b>GoodBrief</b> / Workspace</span><span class="sample">Sample data</span>
+          </div>
+          <div class="screen">
+            <div class="sidebar" aria-hidden="true">
+              <b>Library</b>
+              <span class="source-row active" data-section="articles"><svg class="icon"><use href="#i-brief"/></svg> All Articles</span>
+              <span class="source-row" data-section="editions"><svg class="icon"><use href="#i-spark"/></svg> What’s New</span>
+              <span class="source-row"><svg class="icon"><use href="#i-bookmark"/></svg> Bookmarks</span>
+              <b>Feeds</b>
+              <span class="source-row"><svg class="icon"><use href="#i-feed"/></svg> Kilnwire Ledger <small>3</small></span>
+              <b>Newsletters</b>
+              <span class="source-row"><svg class="icon"><use href="#i-mail"/></svg> The Bayvolt Letter <small>2</small></span>
+              <b>X</b>
+              <span class="source-row">@ternfold_queue</span>
+              <b>YouTube</b>
+              <span class="source-row">Ternfold Lens</span>
+              <b>Podcasts</b>
+              <span class="source-row"><svg class="icon"><use href="#i-audio"/></svg> Switchbay Minutes <small>1</small></span>
+              <b>Crawlers</b>
+              <span class="source-row" data-section="trackers">Ternfold queue</span>
+              <b>Research</b>
+              <span class="source-row" data-section="reports">Agent News</span>
+              <span class="source-row" data-section="stories">Veyrill financing</span>
+            </div>
+            <div class="work">
+              <div class="panel" id="panel-library" data-section="articles">
+                <div class="library">
+                  <div class="article-list">
+                    <div class="list-title">All Articles</div>
+                    <div class="item current" data-article="inlet"><span class="meta">Kilnwire Ledger · 08:10</span><span class="item-title">Veyrill moves up the grid queue</span><span class="excerpt">The project now ranks fourth.</span></div>
+                    <div class="item" data-article="gauge"><span class="meta"><i class="dot" aria-label="Unread"></i> The Bayvolt Letter · 07:40</span><span class="item-title">What Veyrill’s lender requires</span><span class="excerpt">The grid agreement is still a draft.</span></div>
+                    <div class="item" data-article="episode"><span class="meta"><i class="dot" aria-label="Unread"></i> Switchbay Minutes · 06:30</span><span class="item-title">Who pays for the grid connection?</span><span class="excerpt">How lenders read the agreement.</span></div>
+                  </div>
+                  <div class="read">
+                    <button class="mobile-back back" type="button" hidden>← All Articles</button>
+                    <button class="back" id="return-to-brief" type="button" hidden>← Morning Briefing</button>
+                    <article id="article-inlet">
+                      <span class="kicker">Kilnwire Ledger</span><h3 tabindex="-1">Veyrill moves up the grid queue</h3><span class="meta">May 16 · RSS feed</span>
+                      <svg class="landscape" viewBox="0 0 420 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration of a proposed grid battery site with storage enclosures beside a power line">
+                        <defs>
+                          <pattern id="sky-lines" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 4.5h5" stroke="#ac9978" stroke-width=".5"/></pattern>
+                          <pattern id="grass-lines" width="12" height="8" patternUnits="userSpaceOnUse"><path d="M2 3h2m4 4h2" stroke="#aa9f88"/></pattern>
+                          <g id="reeds" stroke="#425751" stroke-linejoin="round">
+                            <path d="m0 0 15-9h77L78 0z" fill="#e6dfc9"/><path d="M78 0l14-9v34l-14 9z" fill="#82968b"/>
+                            <rect width="78" height="34" rx="1" fill="#b9c6b7"/>
+                            <path d="M6 5h15v24H6z" fill="#e6dfc9"/><path d="M17 17v4m10-15v22m6-22v22m6-22v22m6-22v22m6-22v22m6-22v22m6-22v22m6-22v22" fill="none"/>
+                          </g>
+                        </defs>
+                        <rect width="420" height="160" fill="#eee5d1"/><rect width="420" height="93" fill="url(#sky-lines)"/>
+                        <path d="M0 88q55-20 101-9t97-1 99-7 123 1v33H0z" fill="#aab6a2"/>
+                        <path d="M0 95 420 80v80H0z" fill="#d4cbb7"/><path d="M0 95 420 80v80H0z" fill="url(#grass-lines)"/>
+                        <g fill="none" stroke="#515f58" stroke-width="2">
+                          <path d="m337 94 11-65 13 64m-22-15 18-14-14-12 10-10m-18-3h27l-14-10zm-3 11h34l-17-11z"/>
+                          <path d="M0 14Q175 65 335 39q43 9 85-6M0 24q174 52 332 26 45 9 88-6" stroke-width="1"/>
+                        </g>
+                        <g opacity=".85"><use href="#reeds" transform="translate(147 78) scale(.72)"/><use href="#reeds" transform="translate(225 75) scale(.72)"/></g>
+                        <use href="#reeds" transform="translate(51 106) scale(1.15)"/><use href="#reeds" transform="translate(169 101) scale(1.15)"/>
+                      </svg>
+                      <p>Veyrill Storage’s proposed 400 MWh battery moved from fifth to fourth in the Ternfold grid connection queue on May 16.</p><span class="tag">Grid storage</span>
+                    </article>
+                    <article id="article-gauge" hidden><span class="kicker">The Bayvolt Letter</span><h3 tabindex="-1">What Veyrill’s lender requires</h3><span class="meta">May 16 · Newsletter</span><p>Veyrill’s lender needs a signed grid agreement before it will commit funds. The company says the agreement is still in draft.</p><span class="tag">Project finance</span></article>
+                    <article id="article-episode" hidden><span class="kicker">Switchbay Minutes</span><h3 tabindex="-1">Who pays for the grid connection?</h3><span class="meta">May 16 · Podcast</span><p>Using Veyrill’s project as an example, the episode explains why lenders ask who will pay to connect a battery to the grid.</p><span class="tag">Grid costs</span></article>
+                  </div>
+                </div>
+              </div>
+              <div class="panel" id="panel-edition" data-section="editions" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">What’s New / Friday</span><h3>Morning Briefing</h3><span class="meta">May 16 · 09:00 · 2 sources</span><hr>
+                  <strong>A queue move and an open financing question</strong>
+                  <p class="prose">Veyrill’s battery moved up one place to fourth in the Ternfold queue. <button class="cite" data-cite="inlet" aria-label="Open citation 1, Kilnwire Ledger">[1]</button> Its lender is waiting for a signed grid agreement before committing funds. <button class="cite" data-cite="gauge" aria-label="Open citation 2, The Bayvolt Letter">[2]</button></p>
+                  <span class="micro">Sources</span><p class="meta">[1] Kilnwire Ledger · Queue update<br>[2] The Bayvolt Letter · Financing terms</p>
+                </div>
+              </div>
+              <div class="panel" id="panel-recap" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">Settings / Recurring briefings</span><h3>Veyrill financing review</h3><span class="tag">Weekly edition</span>
+                  <div class="field"><strong>Editorial prompt</strong>What changed this week in Veyrill’s grid connection or its ability to secure financing by June 30?</div>
+                  <label>Publish every <select id="weekday"><option>Friday</option><option>Monday</option><option>Wednesday</option></select> at 08:00</label>
+                  <hr><p id="schedule-preview" class="meta" aria-live="polite">Delivery every Friday at 08:00 in your local time.</p>
+                </div>
+              </div>
+              <div class="panel" id="panel-stories" data-section="stories" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">Followed stories / Activity</span><h3>Will Veyrill secure financing for its 400 MWh battery this quarter?</h3><span class="meta">Publish when the queue position, grid agreement or financing terms change.</span>
+                  <div class="record"><small>May 17 · Quiet check</small><strong>No material change</strong>The queue still lists Veyrill fourth. The agreement remains in draft.</div>
+                  <div class="record"><small>May 16 · Published update</small><strong>Veyrill moved up one place</strong>The public queue now lists the project fourth.</div>
+                </div>
+              </div>
+              <div class="panel" id="panel-chat" data-section="articles" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">The Bayvolt Letter / Article chat</span><h3>Ask about this article</h3><span class="meta">Reading “What Veyrill’s lender requires”</span>
+                  <div class="chat"><strong>You</strong><p>Has the lender committed funds now that Veyrill is fourth?</p></div>
+                  <div class="chat answer"><strong>Article chat</strong><p>The lender is waiting for a signed grid agreement. Veyrill says it is still a draft.</p></div>
+                </div>
+              </div>
+              <div class="panel" id="panel-tracker" data-section="trackers" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">Crawlers / Collected data</span><h3>Ternfold connection queue</h3><span class="meta">Veyrill’s position on the public project list</span><hr>
+                  <strong class="metric">4th</strong> in line
+                  <svg class="chart" viewBox="0 0 360 92" preserveAspectRatio="none" role="img" aria-label="Veyrill’s queue position from May 12 through 16 was seventh, sixth, sixth, fifth and fourth">
+                    <path d="M5 15h350M5 35h350M5 55h350M5 75h350" fill="none" stroke="var(--rule)" stroke-dasharray="2 5"/>
+                    <path d="M5 75l87-20h88l87-20 88-20v72H5z" fill="var(--tag)"/><path d="M5 75l87-20h88l87-20 88-20" fill="none" stroke="currentColor" stroke-width="3"/>
+                    <g fill="currentColor"><circle cx="5" cy="75" r="4"/><circle cx="92" cy="55" r="4"/><circle cx="180" cy="55" r="4"/><circle cx="267" cy="35" r="4"/><circle cx="355" cy="15" r="4"/></g>
+                  </svg><div class="axis"><span>May 12 · 7th</span><span>May 16 · 4th</span></div>
+                </div>
+              </div>
+              <div class="panel" id="panel-media" data-section="editions" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">What’s New / Episode Brief</span><h3>Who pays for the grid connection?</h3><span class="meta">Switchbay Minutes · Podcast summary</span>
+                  <p class="prose">The episode looks at the cost of connecting Veyrill’s battery and why lenders want that cost in writing.</p>
+                  <div class="record"><strong>Transcript · 04:12</strong>“The agreement spells out who pays for the line from the battery to the substation.”</div>
+                  <div class="record"><strong>Narrated edition</strong><small>Recording saved · Available in your private podcast feed</small></div>
+                </div>
+              </div>
+              <div class="panel" id="panel-search" data-section="articles" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">Library / Search results</span><h3>“grid agreement”</h3><span class="meta">Across saved history · 2 passages shown</span>
+                  <div class="record"><small>May 16 · The Bayvolt Letter · Article</small><strong>What Veyrill’s lender requires</strong>“…a signed <mark>grid agreement</mark> before it will commit funds.”</div>
+                  <div class="record"><small>October 2, previous year · Project filing · PDF, page 4</small><strong>Veyrill’s initial application</strong>“Connection costs will be set out in the <mark>grid agreement</mark>.”</div>
+                </div>
+              </div>
+              <div class="panel" id="panel-grants" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">AI Connections / Browser consent</span><h3>Quillbay research desk</h3><span class="meta">Choose how this MCP client can use the project library.</span>
+                  <div class="field"><strong>Requested read scope</strong>Read articles and feeds</div>
+                  <label class="record"><input type="checkbox" id="delivery-grant"> Allow delivery to Agent News</label>
+                  <hr><p class="meta" id="grant-preview" aria-live="polite">This client can read the library.</p>
+                </div>
+              </div>
+              <div class="panel" id="panel-report" data-section="reports" hidden>
+                <div class="workspace-content">
+                  <span class="kicker">Agent News / Storage finance</span><h3>Veyrill’s financing is still open</h3><span class="meta">May 17 · Report from Quillbay</span>
+                  <p class="prose">Veyrill is fourth in line for a grid connection. Its lender still needs a signed agreement. Watch for that filing before revising the June financing outlook.</p>
+                  <div class="record"><strong>Evidence supplied by the agent</strong><small>Kilnwire Ledger · May 16 queue update<br>The Bayvolt Letter · Financing terms</small></div>
+                  <p class="meta" style="margin-top:.65rem">Source policy · Include in the next eligible briefing</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="caption" id="demo-caption" aria-live="polite">Follow Veyrill Storage’s proposed battery project across feeds, newsletters and episodes.</p>
+      </section>
+    </section>
 
-    <h2>Data pipeline</h2>
-    <p>Feed entries, incoming newsletters, video summaries and research reports become saved articles in a searchable library. Briefings cite those articles, so a reader or an authorized agent can return to the evidence.</p>
+    <section class="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="flow">
+        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><h3>Follow a source</h3><p>Subscribe to a feed, give a newsletter its own address or set a page to watch.</p></li>
+        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-library"/></svg></span><h3>Keep the evidence</h3><p>Each arrival becomes a saved item. Search the library and reopen the passage you need.</p></li>
+        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-brief"/></svg></span><h3>Put it to work</h3><p>Read a cited brief, follow a developing story or give an MCP client access to the same records.</p></li>
+      </ol>
+    </section>
 
-    <h2>MCP access for agents</h2>
-    <p>Connect a remote MCP client to page through the library, fetch a passage, deliver a report or configure a schedule. Each connection gets the grants you choose in a browser consent step. The generated reference documents every tool and its schema.</p>
+    <section class="directory" aria-labelledby="features-title">
+      <div class="intro"><h2 id="features-title">Ten things it does</h2><p>Start with a source and follow its evidence through a briefing, a question or an agent’s report.</p></div>
+      <div class="features">
+        <div class="feature" id="feature-library"><h3>One library holds your sources</h3><p>RSS and Atom feeds, newsletters, YouTube channels, podcasts and PDF publications share a reader. Add X account timelines or news queries with your own X access.</p><div class="links"><a href="https://docs.goodbrief.co/sources/">Source guide</a><a href="#demo" data-demo="panel-library">View library ↑</a></div></div>
+        <div class="feature" id="feature-edition"><h3>Briefs link to the evidence</h3><p>A morning edition gathers eligible arrivals in What’s New. Open a numbered reference to read the source, or have the edition delivered by email.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/morning/">Morning briefing guide</a><a href="#demo" data-demo="panel-edition">View citations ↑</a></div></div>
+        <div class="feature" id="feature-recap"><h3>Your question sets the brief</h3><p>Give a recurring edition its own prompt, weekdays and local hour. Choose which sources participate and whether that edition goes to email.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/cookbook/weekly-topic-brief/">Weekly briefing guide</a><a href="#demo" data-demo="panel-recap">View schedule ↑</a></div></div>
+        <div class="feature" id="feature-stories"><h3>Stories can have quiet days</h3><p>Define a question, its evidence and what would change the answer. A followed story records quiet checks and publishes a sourced update when your rule is met.</p><div class="links"><a href="https://docs.goodbrief.co/processing/followed-stories/">Followed stories guide</a><a href="#demo" data-demo="panel-stories">View story ↑</a></div></div>
+        <div class="feature" id="feature-chat"><h3>You can question an article</h3><p>Ask article chat about a passage, compare the answer with the saved text and keep your conclusion as a note attached to the article.</p><div class="links"><a href="https://docs.goodbrief.co/processing/articles/">Article analysis guide</a><a href="#demo" data-demo="panel-chat">View chat ↑</a></div></div>
+        <div class="feature" id="feature-tracker"><h3>A page change becomes a record</h3><p>Choose fields to extract from a webpage and capture a baseline. Later checks show which values moved and when.</p><div class="links"><a href="https://docs.goodbrief.co/sources/change-trackers/">Change tracker guide</a><a href="#demo" data-demo="panel-tracker">View tracker ↑</a></div></div>
+        <div class="feature" id="feature-media"><h3>Episodes become readable briefs</h3><p>Transcribe a podcast or analyze a video with a compatible model. Request narration for a saved edition to hear it in your private podcast feed.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/media-to-player/">Episode delivery guide</a><a href="#demo" data-demo="panel-media">View episode ↑</a></div></div>
+        <div class="feature" id="feature-search"><h3>Search reaches back through history</h3><p>Find a term across retained articles, transcripts, chats and indexed documents. Open the matching passage to check a quotation in context.</p><div class="links"><a href="https://docs.goodbrief.co/processing/search/">Passage search guide</a><a href="#demo" data-demo="panel-search">View results ↑</a></div></div>
+        <div class="feature" id="feature-grants"><h3>Each agent gets its own permissions</h3><p>Connect a client through the Model Context Protocol (MCP). Review its grants in the browser and revoke the connection later in AI Connections.</p><div class="links"><a href="https://docs.goodbrief.co/mcp/scopes/">Connection grants guide</a><a href="#demo" data-demo="panel-grants">View grants ↑</a></div></div>
+        <div class="feature" id="feature-report"><h3>Agent research comes back to the reader</h3><p>An external agent can read a collection and send its cited report to an Agent News channel. Include that channel in a later edition for reader or email delivery.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/agent-roundtrip/">Report delivery guide</a><a href="#demo" data-demo="panel-report">View report ↑</a></div></div>
+      </div>
+    </section>
 
-    <h2>Customizable workflows</h2>
-    <p>Start from pre-built workflows such as a weekly topic briefing, a followed story that publishes only material changes, or a daily report delivered by an external agent. Prompts, sources and schedules are yours to change. Adapters add your own source types without touching the core.</p>
+    <section class="chooser" aria-labelledby="workflow-title">
+      <div class="intro"><h2 id="workflow-title">Pick a workflow</h2><p>Choose a guide by the result you want to keep.</p></div>
+      <table aria-labelledby="workflow-title">
+        <thead><tr><th scope="col">If you want to…</th><th scope="col">Start here</th></tr></thead>
+        <tbody>
+          <tr><td>Read a feed before connecting a model</td><td><a href="https://docs.goodbrief.co/start/first-source/">Follow your first source</a></td></tr>
+          <tr><td>Get a cited review every Friday</td><td><a href="https://docs.goodbrief.co/workflows/cookbook/weekly-topic-brief/">Build a weekly topic edition</a></td></tr>
+          <tr><td>Find out when a webpage changes</td><td><a href="https://docs.goodbrief.co/workflows/cookbook/page-change/">Monitor a version table</a></td></tr>
+          <tr><td>Listen to a brief on the way to work</td><td><a href="https://docs.goodbrief.co/delivery/podcast-feed/">Narrate a saved edition</a></td></tr>
+          <tr><td>Bring a research agent’s findings back</td><td><a href="https://docs.goodbrief.co/workflows/cookbook/daily-agent-report/">Deliver an agent report</a></td></tr>
+        </tbody>
+      </table>
+    </section>
 
-    <h2>License and status</h2>
-    <p>MIT licensed. The hosted app is invite-only. Self-hosting is planned, starting with Docker Compose. Bugs and feature requests go to <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a>. Report security issues privately as described in the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p>
-
-    <footer><a href="https://docs.goodbrief.co/workflows/catalog/">Workflow catalog</a> · <a href="https://docs.goodbrief.co/adapters/">Adapters</a></footer>
+    <div class="about">
+      <section><h2>Why it exists</h2><p>Following hundreds of feeds, reading newsletters and listening to hours of podcasts can take more time than acting on what you learn. GoodBrief reads and listens for you, then puts the findings in one brief. Each claim links to its source, so you can open the original when a detail matters.</p></section>
+      <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. The hosted app is invite-only. Self-hosting is planned, starting with Docker Compose.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
+    </div>
+    <section class="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Frequently asked questions</h2>
+      <div>
+        <details open><summary>Do I need a model key to read feeds?</summary><p>You can follow and read public RSS feeds without a model key. Writing a brief uses your own model credentials. Transcription and narration each need a provider that supports the task.</p></details>
+        <details><summary>Can I choose which sources enter a brief?</summary><p>Yes. Set recap participation on each source and choose the prompt and schedule for a recurring edition.</p></details>
+        <details><summary>What happens when a story stays quiet?</summary><p>The check stays in the story’s run history. When the evidence meets your publication rule, GoodBrief saves a sourced update.</p></details>
+        <details><summary>Can an agent send a report without managing feeds?</summary><p>Yes. A delivery grant lets a client append a report to an existing Agent News channel. Creating a channel requires a separate sources grant.</p></details>
+        <details><summary>Can I self-host GoodBrief?</summary><p>Self-hosting is planned. Docker Compose is the first target. The hosted app is invite-only.</p></details>
+      </div>
+    </section>
   </main>
+  <footer>
+    <div class="wrap foot">
+      <a class="identity" href="#top">GoodBrief</a>
+      <nav aria-label="Footer"><a href="https://docs.goodbrief.co/workflows/catalog/">Workflow catalog</a><a href="https://docs.goodbrief.co/adapters/">Adapters</a><a href="https://github.com/goodbrief/goodbrief">GitHub</a><a href="https://github.com/goodbrief/goodbrief/security/policy">Security policy</a></nav>
+    </div>
+  </footer>
 </body>
 </html>
