@@ -16,4 +16,4 @@ CI and both commit identities before merging. Keep protected main rules
 active. No schema or dependency changes are included.
 
 The marketing assets live under site/; the application has no copy of the
-landing page. Self-hosting with Docker Compose is still planned, not built.
+landing page. GoodBrief targets Google Cloud only. Docker Compose and Render are no longer planned; a guided Google Cloud setup is being documented.

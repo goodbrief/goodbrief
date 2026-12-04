@@ -23,4 +23,4 @@ Connect a remote MCP client to page through your library, fetch a passage, deliv
 
 A morning edition gathers eligible arrivals into one place and links back to the originals. Open the references that matter, and return to older evidence when a question comes up.
 
-The hosted app is invite-only. [Self-hosting status and local development](/self-host/requirements/)
+The hosted app is invite-only. [Running it yourself on Google Cloud, and local development](/self-host/requirements/)
