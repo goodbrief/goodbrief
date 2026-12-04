@@ -12,6 +12,7 @@ import {
   audit, bindFeed, createDefinition, getActiveBindingForFeed, listRecords, pauseBinding, saveVersion, upsertRecords,
   type BindingApproval
 } from "../store.js";
+import { reprocessRun } from "../reprocess.js";
 import { claim } from "../leases.js";
 import { digestParts } from "../budget.js";
 import { processNextRun, routeMail } from "../worker.js";
@@ -31,6 +32,8 @@ vi.mock("../../lib/db.js", () => ({
 vi.mock("../../lib/secrets.js", () => ({ getSecret: async name => name === "RESEND_WEBHOOK_SECRET" ? signingKey : name === "CRON_SECRET" ? cronCredential : undefined }));
 vi.mock("../../feeds/dispatcher.js", () => ({ syncAllFeeds: async () => ({ total: 0, synced: 0, errors: 0, skipped: 0 }) }));
 vi.mock("../../lib/articleAttachmentStorage.js", async orig => ({ ...await orig<object>(), cleanupArticleAttachments: async () => { } }));
+const verifyIdToken = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken }) }));
 const fetchHop = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/ssrf.js", async orig => ({ ...await orig<object>(), safeFetch: fetchHop }));
 const legacy = vi.hoisted(() => ({ prefs: vi.fn(), scrape: vi.fn(), key: vi.fn() }));
@@ -70,6 +73,25 @@ async function setup(definition = example as unknown as Definition, options: Par
   };
   const binding = await bindFeed(owner, approval, session(owner));
   return { ...feed, id, version, binding, approval };
+}
+const issueDefinition: Definition = {
+  schemaVersion: 1, name: "Workshop bulletin", kind: "newsletter", match: { senderDomain: "example.com" },
+  fields: [{ name: "title", type: "text", required: true }, { name: "link", type: "url", required: true }],
+  extract: { html: { items: "main > article", columns: [
+    { field: "title", selector: "a" }, { field: "link", selector: "a", attribute: "href" },
+  ] } },
+  network: { allowedOrigins: ["https://example.com"], pathPrefixes: ["/listings"] },
+  identity: { fields: ["link"] }, publish: { mode: "issue" },
+  emptyResult: { when: "marker", marker: "There are no listings in this issue." },
+};
+const issueLayouts: Definition = { ...issueDefinition, extract: {
+  html: { layouts: [{ name: "article", items: issueDefinition.extract.html.items, columns: issueDefinition.extract.html.columns }] },
+  expectedCount: { source: "subject", grammar: "leadingInteger", whenPresent: true, compare: "recognizedCards", onMismatch: "warn" },
+} };
+const fixture = (name: "issue" | "empty") => readFileSync(new URL(`./fixtures/classifieds/${name}.html`, import.meta.url), "utf8");
+async function incidents(owner: string, binding: string) {
+  return (await pool.query(`SELECT details FROM error_logs WHERE user_id=$1 AND function_name='adapter-processing'
+    AND details->>'binding_id'=$2 ORDER BY details->>'error_class'`, [owner, binding])).rows.map(r => r.details);
 }
 async function runFor(binding: string) {
   return (await pool.query("SELECT * FROM adapter_runs WHERE binding_id=$1 ORDER BY started_at DESC", [binding])).rows[0];
@@ -119,6 +141,22 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     expect(sql).not.toMatch(/\b(?:feed_adapter_bindings|adapter_(?:definitions?|definition_versions|runs|records|audit_events|rate_limits))\b/);
     const { libraryResource } = await import("../../lib/mcpLibraryResources.js");
     expect(libraryResource("adapter_record")).toBeUndefined();
+  });
+
+  it("uses the ordinary signed webhook for a bound issue feed when the deployment gate is off", async () => {
+    const { owner, address, binding } = await setup(issueDefinition, { publishMode: "issue" });
+    vi.stubEnv("ADAPTER_ENGINE", "off");
+    vi.resetModules();
+    connect.mockClear();
+    expect(await (await publishMail(address)).json()).toEqual({ success: true, title: mail.subject });
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect(connect).not.toHaveBeenCalled();
+    expect(await runFor(binding)).toBeUndefined();
+    expect((await pool.query("SELECT content_source FROM articles WHERE user_id=$1", [owner])).rows)
+      .toEqual([{ content_source: "newsletter" }]);
+    const { contentRoutes } = await import("../../routes/content.js");
+    expect((await contentRoutes.request(`/adapter-engine/runs/${randomUUID()}/reprocess?generation=1`, { method: "POST" })).status).toBe(404);
+    vi.resetModules();
   });
 
   it("preserves ordinary ingestion for unbound feeds when enabled", async () => {
@@ -174,7 +212,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
       expect(await res.json()).toEqual({ success: true, queued: true });
     expect(await processNextRun()).toEqual({ processed: true });
     expect(await processNextRun()).toEqual({ processed: false });
-    expect(await runFor(binding)).toMatchObject({ generation: 1, status: "done", checkpoint: {}, counts: { inserted: 2 } });
+    expect(await runFor(binding)).toMatchObject({ generation: 1, status: "done", checkpoint: { input }, counts: { inserted: 2 } });
     await routeMail(owner, feed, { ...mail, messageId: "issue-2", text: mail.text.replace("Lamp", "<Lamp>") });
     await processNextRun();
     expect(await runFor(binding)).toMatchObject({ counts: { inserted: 0 } });
@@ -188,14 +226,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     expect(await clusterTopStories(owner)).toMatchObject({ reason: "only 0 articles in window" });
   });
 
-  it("publishes an opted-in issue once for its new identities and exposes an owner-only fixed MCP projection", async () => {
+  it("publishes an opted-in delivery once and exposes an owner-only fixed MCP projection", async () => {
     const { owner, feed } = await setup(undefined, { publishMode: "issue", includeInSearch: true });
     await routeMail(owner, feed, mail);
     await processNextRun();
     const records = await listRecords(owner);
     expect(records).toHaveLength(2);
     expect(records[0].article_id).toBe(records[1].article_id);
-    await routeMail(owner, feed, { ...mail, messageId: "issue-2" });
+    await routeMail(owner, feed, mail);
     await processNextRun();
     expect((await pool.query("SELECT id FROM articles WHERE user_id=$1", [owner])).rowCount).toBe(1);
     const { chronologicalSearchSql } = await import("../../lib/articleSearch.js");
@@ -222,6 +260,171 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     await pool.query("UPDATE articles SET user_id=$1 WHERE id=$2", [foreign.owner, records[0].article_id]);
     expect((await pool.query(libraryResourceSql(resource), [owner])).rows).toEqual([]);
     expect(await listRecords(owner)).toEqual([]);
+  });
+
+  it("isolates duplicate issue deliveries across two feeds of one owner and another owner", async () => {
+    const first = await setup(issueDefinition, { publishMode: "issue" });
+    const other = await setup(issueDefinition, { publishMode: "issue" });
+    const feed = randomUUID();
+    await pool.query("INSERT INTO feeds(id,user_id,url,title,feed_type) VALUES ($1,$2,$3,'Second bulletin','newsletter')",
+      [feed, first.owner, "https://example.com/second"]);
+    const binding = await bindFeed(first.owner, { ...first.approval, feedId: feed }, session(first.owner));
+    for (const target of [first, { owner: first.owner, feed, binding }, other]) {
+      const delivery = { ...mail, html: fixture("issue") };
+      await Promise.all([routeMail(target.owner, target.feed, delivery), routeMail(target.owner, target.feed, delivery)]);
+      expect(await processNextRun()).toEqual({ processed: true });
+      expect(await processNextRun()).toEqual({ processed: false });
+      const run = await runFor(target.binding);
+      expect(run).toMatchObject({ status: "done", counts: { extracted: 4, items: 3, inserted: 3, articlesInserted: 1 } });
+      const children = (await listRecords(target.owner)).filter(r => r.feed_id === target.feed);
+      expect(children).toHaveLength(3);
+      expect(new Set(children.map(r => r.article_id))).toEqual(new Set([run.id]));
+    }
+    expect(await listRecords(first.owner)).toHaveLength(6);
+    await routeMail(first.owner, first.feed, { ...mail, messageId: "next-issue", html: fixture("issue") });
+    await processNextRun();
+    expect(await listRecords(first.owner)).toHaveLength(9);
+    expect(await listRecords(other.owner)).toHaveLength(3);
+  });
+
+  it("reprocesses the recorded issue with its confirmed version and fences old generations", async () => {
+    const feed = await setup(issueLayouts, { publishMode: "issue" });
+    await expect(bindFeed(feed.owner, { ...feed.approval, publishMode: "items" }, session(feed.owner))).rejects.toThrow();
+    const subject = "5 cards";
+    const html = fixture("issue").replace("</main>", "<article>Missing link</article></main>");
+    await routeMail(feed.owner, feed.feed, { ...mail, subject, html });
+    await processNextRun();
+    const run = await runFor(feed.binding);
+    expect(run.counts).toMatchObject({ extracted: 5, items: 3, rejected: 1, warnings: 0, empty: false, articlesInserted: 1 });
+    const original = await listRecords(feed.owner);
+    await saveVersion(feed.owner, feed.id, 1, { ...issueDefinition, match: { subjectContains: "Other template", senderDomain: "example.com" } });
+    expect(await reprocessRun(randomUUID(), run.id, run.generation)).toBe(false);
+    // Remove a value to demonstrate that replay actually re-extracts and writes the fields.
+    await pool.query("UPDATE adapter_records SET fields='{}' WHERE user_id=$1 AND article_id=$2", [feed.owner, run.id]);
+    for (let generation = 1; generation <= 4; generation++) {
+      expect((await Promise.all([reprocessRun(feed.owner, run.id, generation), reprocessRun(feed.owner, run.id, generation)])).sort())
+        .toEqual([false, true]);
+      await processNextRun();
+      expect(await reprocessRun(feed.owner, run.id, generation)).toBe(false);
+      expect(await runFor(feed.binding)).toMatchObject({ status: "done", generation: generation + 1,
+        counts: { extracted: 5, items: 3, rejected: 1, warnings: 0, inserted: 0, articlesInserted: 0, attempts: 1 } });
+      expect(await listRecords(feed.owner)).toEqual(original);
+    }
+    expect((await pool.query("SELECT title FROM articles WHERE user_id=$1", [feed.owner])).rows).toEqual([{ title: subject }]);
+    await pauseBinding(feed.owner, feed.binding);
+    expect(await reprocessRun(feed.owner, run.id, 5)).toBe(false);
+  });
+
+  it("recognizes empty mail and records separate, deduplicated incidents for missing HTML and template drift", async () => {
+    const { owner, feed, binding } = await setup(issueLayouts, { publishMode: "issue" });
+    await routeMail(owner, feed, { ...mail, subject: "1 card", html: fixture("empty") });
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", error_class: null,
+      counts: { extracted: 0, inserted: 0, warnings: 1, empty: true, articlesInserted: 1 } });
+    await routeMail(owner, feed, { ...mail, messageId: "zero", subject: "0 cards", html: "<main></main>" });
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", counts: { empty: true, warnings: 0, articlesInserted: 1 } });
+    const marker = "There are no listings in this issue.";
+    for (const [messageId, html, category] of [
+      ["absent", "", "missing_html"], ["blank", "   ", "missing_html"],
+      ["changed", "<section>Different layout</section>", "unrecognized_template"],
+      ["attribute", `<p title="${marker}">Changed layout</p>`, "unrecognized_template"],
+      ["script", `<main><script>${marker}</script></main>`, "unrecognized_template"],
+    ]) {
+      await routeMail(owner, feed, { ...mail, messageId, html });
+      await expect(processNextRun()).rejects.toThrow(category);
+      expect(await runFor(binding)).toMatchObject({ status: "failed", error_class: category,
+        counts: { extracted: 0, inserted: 0, attempts: 1 } });
+    }
+    expect(await listRecords(owner)).toEqual([]);
+    await routeMail(owner, feed, { ...mail, messageId: "other-envelope", sender: "bulletin@alerts.example.com", html: "" });
+    await expect(processNextRun()).rejects.toThrow("unrecognized_template");
+    expect((await pool.query("SELECT id FROM articles WHERE user_id=$1", [owner])).rowCount).toBe(2);
+    expect(await incidents(owner, binding)).toEqual(["missing_html", "unrecognized_template"].map(error_class => ({ binding_id: binding, error_class })));
+    expect(await incidents(randomUUID(), binding)).toEqual([]);
+  });
+
+  it("accepts an explicit noItems rule on a present document and still fails on missing HTML", async () => {
+    const { owner, feed, binding } = await setup({ ...issueDefinition, emptyResult: { when: "noItems" } }, { publishMode: "issue" });
+    await routeMail(owner, feed, { ...mail, html: "<main></main>" });
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", counts: { empty: true, articlesInserted: 1 } });
+    await routeMail(owner, feed, { ...mail, messageId: "absent" });
+    await expect(processNextRun()).rejects.toThrow("missing_html");
+  });
+
+  it("accepts an A2 pending checkpoint and requires recorded input for historical replay", async () => {
+    const { owner, feed, binding } = await setup({ ...example, publish: { mode: "items" } } as Definition, { publishMode: "items" });
+    await routeMail(owner, feed, mail);
+    const { id } = await runFor(binding);
+    await pool.query("UPDATE adapter_runs SET checkpoint=checkpoint->'input' WHERE user_id=$1 AND id=$2", [owner, id]);
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", counts: { extracted: 2, inserted: 2, articlesInserted: 2 } });
+    await pool.query("UPDATE adapter_runs SET checkpoint='{}' WHERE user_id=$1 AND id=$2", [owner, id]);
+    expect(await reprocessRun(owner, id, 1)).toBe(false);
+  });
+
+  it("rolls back a failed issue and recovers the saved mail on its next lease", async () => {
+    const { owner, feed, binding } = await setup(issueDefinition, { publishMode: "issue" });
+    await routeMail(owner, feed, { ...mail, html: fixture("issue") });
+    await pool.query("ALTER TABLE adapter_records ADD CONSTRAINT fixture_write_failure CHECK (NOT fields ? 'link') NOT VALID");
+    try {
+      await expect(processNextRun()).rejects.toThrow("database");
+      expect(await runFor(binding)).toMatchObject({ status: "pending", counts: { attempts: 1, extracted: 4, inserted: 0 } });
+      expect((await pool.query("SELECT id FROM articles WHERE user_id=$1", [owner])).rows).toEqual([]);
+      expect(await incidents(owner, binding)).toEqual([]);
+      expect(await processNextRun()).toEqual({ processed: false });
+    } finally { await pool.query("ALTER TABLE adapter_records DROP CONSTRAINT fixture_write_failure"); }
+    await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND binding_id=$2", [owner, binding]);
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", error_class: null, counts: { attempts: 2, extracted: 4, inserted: 3, articlesInserted: 1 } });
+  });
+
+  it("fences an expired final claim across owner-requested replay and keeps its incident bounded", async () => {
+    const { owner, feed, binding } = await setup(issueDefinition, { publishMode: "issue" });
+    await routeMail(owner, feed, { ...mail, html: fixture("issue") });
+    const { id } = await runFor(binding);
+    let stale;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      stale = await claim(owner, id);
+      expect(stale.generation).toBe(attempt);
+      await pool.query("UPDATE adapter_runs SET lease_expires_at=now() WHERE user_id=$1 AND id=$2", [owner, id]);
+    }
+    expect(await claim(owner, id)).toBeNull();
+    expect(await incidents(owner, binding)).toEqual([{ binding_id: binding, error_class: "expired" }]);
+    vi.resetModules();
+    const { contentRoutes } = await import("../../routes/content.js");
+    const path = `/adapter-engine/runs/${id}/reprocess?generation=3`;
+    expect((await contentRoutes.request(path, { method: "POST" })).status).toBe(401);
+    const post = (token: string) => contentRoutes.request(path, { method: "POST", headers: { Authorization: "Bearer " + token } });
+    expect((await post(cronCredential)).status).toBe(403);
+    const { withInternalUserRequest: delegated } = await import("../../lib/internalUserRequest.js");
+    const request = new Request("https://example.com" + path, { method: "POST" });
+    expect((await delegated(owner, request, async () => contentRoutes.request(request))).status).toBe(403);
+    verifyIdToken.mockResolvedValueOnce({ uid: owner, email_verified: true, exp: Date.now() / 1000 + 3600 });
+    expect((await post(randomUUID())).status).toBe(202);
+    await expect(upsertRecords(owner, stale, preview)).rejects.toThrow("fenced");
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ generation: 4, status: "done", counts: { attempts: 1, inserted: 3 } });
+  });
+
+  it("recovers a transient page failure, then replays its saved HTML without another GET", async () => {
+    const definition: Definition = { ...issueDefinition, kind: "crawler", match: { origin: "https://example.com", pathPrefix: "/listings" } };
+    const { owner, feed, binding } = await setup(definition, { publishMode: "issue" });
+    const { routeCrawl } = await import("../worker.js");
+    fetchHop.mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(new Response(fixture("issue")));
+    await expect(routeCrawl(owner, feed, "https://example.com/listings")).rejects.toThrow("transport");
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect(await incidents(owner, binding)).toEqual([]);
+    await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND binding_id=$2", [owner, binding]);
+    await processNextRun();
+    const run = await runFor(binding);
+    expect(run).toMatchObject({ status: "done", generation: 2, counts: { attempts: 2, requests: 2, inserted: 3 } });
+    expect(await reprocessRun(owner, run.id, 2)).toBe(true);
+    await processNextRun();
+    expect(await runFor(binding)).toMatchObject({ status: "done", counts: { attempts: 1, requests: 2, inserted: 0 } });
+    expect(fetchHop).toHaveBeenCalledTimes(2);
+    expect(legacy.key).not.toHaveBeenCalled();
   });
 
   it.each(["deployment", "binding"])("shadow %s counts results and preserves ordinary mail publication", async level => {
@@ -386,7 +589,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
         await pool.query("UPDATE adapter_runs SET available_at=now() WHERE binding_id=$1", [binding]);
         await expect(processNextRun()).rejects.toThrow("rate_limit");
       }
-      expect(await runFor(binding)).toMatchObject({ generation: 3, status: "failed", checkpoint: {} });
+      expect(await runFor(binding)).toMatchObject({ generation: 3, status: "failed", counts: { attempts: 3 } });
+      expect(await incidents(owner, binding)).toEqual([{ binding_id: binding, error_class: "rate_limit" }]);
       expect(fetchHop).not.toHaveBeenCalled();
       expect(legacy.key).not.toHaveBeenCalled();
     } finally { await pool.query("DELETE FROM adapter_rate_limits WHERE scope_key=$1", [key]); }

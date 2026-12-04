@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { attemptCap, recordIncident, retryDelay, type FailureClass } from "./failures.js";
 import { bindingParents, runnable, transaction } from "./persistence.js";
 import type { Definition, PreviewInput } from "./types.js";
 
-export type WorkInput = Extract<PreviewInput, { kind: "newsletter" }> | { kind: "crawler"; url: string };
+export { RunFailure } from "./failures.js";
+export type WorkInput = PreviewInput | { kind: "crawler"; url: string };
 export interface Lease {
   id: string; lease_owner: string; generation: number;
 }
@@ -18,20 +20,24 @@ const ready = `${due} AND ${runnable}`;
 // Lock the binding before the job in each mutating transaction (also the pause order).
 async function takeLease(client: PoolClient, owner?: string, runId?: string): Promise<Claimed | null> {
   // Targeted crawls and the cron queue use the same lock/eligibility predicate.
-  const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.generation,v.definition FROM ${runParents}
+  const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,v.id AS version_id,v.definition,
+      coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${runParents}
     WHERE ${ready} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF b,j SKIP LOCKED`, runId ? [owner, runId] : []);
   if (!row) return null;
-  if (row.generation >= 3) {
+  if (row.attempts >= attemptCap) {
     await client.query(`UPDATE adapter_runs SET status='failed',finished_at=now(),error_class='expired',
-      checkpoint='{}',lease_expires_at=NULL,lease_owner=NULL WHERE user_id=$1 AND id=$2`, [row.user_id, row.id]);
+      counts=counts || '{"extracted":0,"inserted":0}',lease_expires_at=NULL,lease_owner=NULL WHERE user_id=$1 AND id=$2`, [row.user_id, row.id]);
+    await recordIncident(client, row.user_id, row.binding_id, "expired");
     return null;
   }
   const { rows: [lease] } = await client.query(`UPDATE adapter_runs SET status='running',generation=generation+1,
+    counts=jsonb_set(counts,'{attempts}',to_jsonb($4::int)),
+    checkpoint=CASE WHEN checkpoint ? 'kind' THEN jsonb_build_object('input',checkpoint,'versionId',$5::uuid) ELSE checkpoint END,
     lease_owner=$3,lease_expires_at=clock_timestamp()+interval '60 seconds'
     WHERE user_id=$1 AND id=$2 RETURNING user_id,id,lease_owner,generation,checkpoint,started_at`,
-    [row.user_id, row.id, randomUUID()]);
-  return { ...lease, definition: row.definition } as Claimed;
+    [row.user_id, row.id, randomUUID(), row.attempts + 1, row.version_id]);
+  return { ...lease, checkpoint: lease.checkpoint.input, definition: row.definition } as Claimed;
 }
 
 export function claim(owner: string, id: string) {
@@ -44,25 +50,24 @@ export function claimNext() {
 }
 
 export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
-  const { rows: [row] } = await c.query(`SELECT j.shadow,j.started_at::text,b.mode,b.id AS binding_id,b.feed_id,b.publish_mode,
-    b.include_in_search,d.id AS definition_id,v.definition FROM ${runParents}
+  const { rows: [row] } = await c.query(`SELECT j.shadow,j.started_at::text,j.counts,
+    j.checkpoint #>> '{input,subject}' AS subject,j.checkpoint ? 'issueArticleId' AS issue_published,
+    b.mode,b.id AS binding_id,b.feed_id,b.publish_mode,b.include_in_search,d.id AS definition_id,v.definition FROM ${runParents}
     WHERE j.user_id=$1 AND j.id=$2 AND j.lease_owner=$3 AND j.generation=$4 AND j.status='running'
-      AND j.lease_expires_at>clock_timestamp() AND ${runnable} FOR UPDATE OF b,j FOR SHARE OF d,f`,
+      AND j.checkpoint->>'versionId'=v.id::text AND j.lease_expires_at>clock_timestamp() AND ${runnable} FOR UPDATE OF b,j FOR SHARE OF d,f`,
     [owner, lease.id, lease.lease_owner, lease.generation]);
   if (!row) throw new Error("Adapter lease expired or fenced");
   return row;
 }
 
-export class RunFailure extends Error {
-  constructor(readonly category: "rate_limit" | "transport" | "input" | "policy" | "database" | "internal") { super(category); }
-}
-export function failLease(owner: string, lease: Lease, category: RunFailure["category"]) {
+export function failLease(owner: string, lease: Lease, category: FailureClass, extracted = 0) {
   return transaction(async c => {
-    await lockedLease(c, owner, lease);
-    const retry = lease.generation < 3 && ["transport", "rate_limit", "database"].includes(category);
+    const binding = await lockedLease(c, owner, lease);
+    const delay = retryDelay(category, binding.counts.attempts);
     await c.query(`UPDATE adapter_runs SET status=$3,lease_owner=NULL,lease_expires_at=NULL,error_class=$4,
-      available_at=now()+$5::int*interval '1 second',finished_at=CASE WHEN $6 THEN NULL ELSE now() END,
-      checkpoint=CASE WHEN $6 THEN checkpoint ELSE '{}' END WHERE user_id=$1 AND id=$2`,
-      [owner, lease.id, retry ? "pending" : "failed", category, 60 * lease.generation, retry]);
+      available_at=now()+$5::int*interval '1 second',finished_at=CASE WHEN $5=0 THEN now() ELSE NULL END,
+      counts=counts || jsonb_build_object('extracted',$6::int,'inserted',0) WHERE user_id=$1 AND id=$2`,
+      [owner, lease.id, delay ? "pending" : "failed", category, delay, extracted]);
+    if (!delay) await recordIncident(c, owner, binding.binding_id, category);
   });
 }

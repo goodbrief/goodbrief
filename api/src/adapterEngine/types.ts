@@ -70,7 +70,8 @@ export interface Definition {
   extract?: Extract;
   identity?: Projection;
   diff?: Projection;
-  publish?: { titleField: string };
+  publish?: { titleField?: string; mode?: "issue" | "items" };
+  emptyResult?: { when: "noItems" } | { when: "marker"; marker: string };
   library?: Projection;
   view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; population?: "observations" | "latestPerListing"; pipeline: Ref<ViewStep>[] }[] };
   prompts?: { instruction: string };

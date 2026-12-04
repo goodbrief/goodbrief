@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 const tooLong = Symbol("field length exceeded");
 const exceeded = () => { throw new PreviewLimit("Extraction limit exceeded"); };
 
-function htmlRows(body: string, spec: Extract["html"]): Row[] {
+function htmlRows(body: string, spec: Extract["html"], marker?: string) {
   // Bound markup before parsing. DOMParser builds an inert document without a
   // browsing context. Do not set innerHTML or move subtrees before checking depth:
   // jsdom recurses when detaching a deeply nested document fragment.
@@ -34,7 +34,7 @@ function htmlRows(body: string, spec: Extract["html"]): Row[] {
     }
     boundTree(doc, 0);
     const root = doc.body;
-    if (!(root instanceof dom.window.HTMLBodyElement)) return [];
+    if (!(root instanceof dom.window.HTMLBodyElement)) return { rows: [], matched: 0, markerFound: false };
     createDOMPurify(dom.window as unknown as Parameters<typeof createDOMPurify>[0]).sanitize(root, {
       IN_PLACE: true, USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "script", "iframe", "object", "embed", "form", "base", "meta", "link", "template"],
@@ -52,7 +52,8 @@ function htmlRows(body: string, spec: Extract["html"]): Row[] {
       }
       return text;
     }
-    return projectHtml(root, spec, visit, readText);
+    const rows = projectHtml(root, spec, visit, readText);
+    return { rows, matched: rows.length, markerFound: !rows.length && !!marker && root.textContent.includes(marker) };
   } finally { dom.window.close(); }
 }
 
@@ -108,8 +109,10 @@ function lineRows(body: string, spec: Extract["lines"]): Row[] {
   });
 }
 
-export function extractRows(body: string, spec: Extract) {
-  if (spec.html) return htmlRows(body, spec.html);
-  if (spec.json) return jsonRows(body, spec.json);
-  return lineRows(body, spec.lines);
+export function extractRows(body: string, spec: Extract, marker?: string) {
+  if (spec.html) return htmlRows(body, spec.html, marker);
+  const rows = spec.json ? jsonRows(body, spec.json) : lineRows(body, spec.lines);
+  // The lines extractor retains malformed lines as empty rows for A1 rejection diagnostics.
+  const matched = spec.lines ? rows.filter(row => Object.keys(row).length > 0).length : rows.length;
+  return { rows, matched, markerFound: !matched && !!marker && body.includes(marker) };
 }

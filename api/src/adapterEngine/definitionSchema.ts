@@ -23,8 +23,18 @@ const definitionSchema = {
     "publish": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"titleField": {"type": "string", "minLength": 1, "maxLength": 48}},
-      "required": ["titleField"]
+      "minProperties": 1,
+      "properties": {"titleField": {"$ref": "#/$defs/fieldName"}, "mode": {"enum": ["items", "issue"]}}
+    },
+    "emptyResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"when": {"enum": ["noItems", "marker"]}, "marker": {"type": "string", "minLength": 1, "maxLength": 256}},
+      "required": ["when"],
+      "allOf": [
+        {"if": {"properties": {"when": {"const": "marker"}}}, "then": {"required": ["marker"]}},
+        {"if": {"properties": {"when": {"const": "noItems"}}}, "then": {"properties": {"marker": false}}}
+      ]
     },
     "library": {"$ref": "#/$defs/projection"},
     "view": {"$ref": "#/$defs/view"},
@@ -57,6 +67,7 @@ const definitionSchema = {
           "identity": false,
           "diff": false,
           "publish": false,
+          "emptyResult": false,
           "library": false,
           "view": false,
           "network": false,

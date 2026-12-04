@@ -5,7 +5,7 @@ import { DefinitionError, limits, PreviewLimit } from "./limits.js";
 import { parseDate } from "./helpers/dates.js";
 import { expectedCards } from "./helpers/reconcile.js";
 import { malformed } from "./helpers/classifieds.js";
-import { matchesInput } from "./match.js";
+import { matchesEnvelope } from "./match.js";
 import { allowedUrl, normalizeNetwork } from "./network.js";
 import { checkJson } from "./schema.js";
 import type { PreviewDeps, PreviewInput, PreviewResult, Value } from "./types.js";
@@ -42,39 +42,50 @@ function identity(fields: string[], item: Record<string, Value>) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
-function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps = {}): PreviewResult {
+interface Extraction { result: PreviewResult; extracted: number }
+type Purpose = "preview" | "ingestion";
+
+function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, purpose: Purpose): Extraction {
   const { def, derivations, validation, selection, statistics } = prepareDefinition(definition);
   const result: PreviewResult = { items: [], rejected: [], identityKeys: [], warnings: [] };
-  if (def.kind === "editorialDefaults") return result;
-  const classify = !!(def.extract.html?.layouts || def.extract.expectedCount);
-  if (!validInput(input, classify)) {
+  const extraction = { result, extracted: 0 };
+  if (def.kind === "editorialDefaults") return extraction;
+  // Legacy public previews omit classification. Every bound run needs a publication decision.
+  const publicationRules = !!(def.emptyResult || def.publish?.mode);
+  const classify = purpose === "ingestion" || publicationRules || !!(def.extract.html?.layouts || def.extract.expectedCount);
+  const classifyHtml = classify && !!def.extract.html;
+  if (!validInput(input, classifyHtml)) {
     result.warnings.push("Invalid or oversized preview input");
-    return result;
+    return extraction;
   }
-  if (classify && input.kind === "newsletter" && def.kind === "newsletter") {
-    // The envelope must match before reporting any template diagnostic.
-    if (!matchesInput({ ...def, match: { ...def.match, bodyContains: undefined } }, input)) return result;
-    if (!input.body?.trim()) {
-      result.outcome = "missingHtml";
-      return result;
-    }
-    if (!matchesInput(def, input)) {
-      result.outcome = "unrecognizedTemplate";
-      return result;
-    }
-  } else if (!matchesInput(def, input)) return result;
+  if (!matchesEnvelope(def, input)) return extraction;
+  // A1.1 projects a fetched crawler layout even when the response is blank.
+  const layoutCrawl = input.kind === "crawler" && def.extract.html?.layouts && !publicationRules;
+  if (classifyHtml && !layoutCrawl && !input.body?.trim()) {
+    result.outcome = "missingHtml";
+    return extraction;
+  }
+  if (def.match.bodyContains && !input.body.includes(def.match.bodyContains)) {
+    if (classify) result.outcome = "unrecognizedTemplate";
+    return extraction;
+  }
   const policy = def.network && normalizeNetwork(def.network);
   const base = input.kind === "crawler" ? input.url : input.baseUrl;
   if (base !== undefined && policy && !allowedUrl(policy, base)) {
     result.warnings.push("Base URL outside network policy");
-    return result;
+    return extraction;
   }
-  const rows = extractRows(input.body, def.extract);
+  const rule = def.emptyResult;
+  const { rows, matched, markerFound } = extractRows(input.body, def.extract, rule?.when === "marker" ? rule.marker : undefined);
   const expected = def.extract.expectedCount && input.kind === "newsletter" ? expectedCards(input.subject) : undefined;
-  if (classify) result.outcome = rows.length ? "matched" : expected === 0 ? "matchedEmpty" : "unrecognizedTemplate";
+  if (classify) {
+    if (matched) result.outcome = "matched";
+    else if (expected === 0 || markerFound || rule?.when === "noItems") result.outcome = "matchedEmpty";
+    else result.outcome = "unrecognizedTemplate";
+  }
   if (expected === "invalid") result.warnings.push("Invalid expected card count");
-  else if (expected !== undefined && expected !== rows.length) {
-    result.warnings.push(`Expected ${expected} cards, recognized ${rows.length}`);
+  else if (expected !== undefined && expected !== matched) {
+    result.warnings.push(`Expected ${expected} cards, recognized ${matched}`);
   }
   let snapshot: number | undefined;
   function now() {
@@ -110,6 +121,11 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps = {
     }
     if (failed.length) {
       result.rejected.push({ index, reason: "Missing or invalid fields: " + failed.join(", ") });
+      continue;
+    }
+    // Envelope fields can satisfy the identity even on a malformed line.
+    if (classify && def.extract.lines && !Object.keys(row).length) {
+      result.rejected.push({ index, reason: "Unrecognized line" });
       continue;
     }
     const failure = validation.findIndex(test => !test(item, now));
@@ -148,13 +164,18 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps = {
       return [name, run(rows, now)];
     }));
   }
-  return result;
+  return { result, extracted: matched };
+}
+
+export function extractDefinitionInput(definition: unknown, input: PreviewInput, deps: PreviewDeps = {},
+  purpose: Purpose = "ingestion"): Extraction {
+  try { return preview(definition, input, deps, purpose); }
+  catch (err) {
+    if (!(err instanceof PreviewLimit)) throw err;
+    return { result: { items: [], rejected: [], identityKeys: [], warnings: [err.message] }, extracted: 0 };
+  }
 }
 
 export function runDefinitionPreview(definition: unknown, input: PreviewInput, deps: PreviewDeps = {}): PreviewResult {
-  try { return preview(definition, input, deps); }
-  catch (err) {
-    if (!(err instanceof PreviewLimit)) throw err;
-    return { items: [], rejected: [], identityKeys: [], warnings: [err.message] };
-  }
+  return extractDefinitionInput(definition, input, deps, "preview").result;
 }

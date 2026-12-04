@@ -30,6 +30,11 @@ describe("crawler hop budgets", () => {
   it.each([{ maxRedirects: 0 }, { maxRequestsPerRun: 1 }])("stops at the first exhausted budget", async limit => {
     expect((await redirect("/feed/next", limit)).transcript).toHaveLength(1);
   });
+  it.each([[404, "source_http"], [429, "rate_limit"], [408, "transport"], [503, "transport"]] as const)(
+    "classifies HTTP %s for the shared processing policy", async (status, category) => {
+      await expect(fetchInput(definition, start, async () => {}, async () => new Response(null, { status })))
+        .rejects.toMatchObject({ category });
+    });
   it("requires a committed debit before calling the transport", async () => {
     await runRecorded({}, async replay => {
       await expect(fetchInput(definition, start, async () => { throw new Error("budget unavailable"); }, async url => {

@@ -8,6 +8,7 @@ import { isSourceStopped } from "../feeds/following.js";
 import { Hono } from "hono";
 import { requireAuth, requireCron } from "../middleware/auth.js";
 import { query, queryOne, queryRows } from "../lib/db.js";
+import { internalRequestOwner } from "../lib/internalUserRequest.js";
 import { logError } from "../lib/errorLogger.js";
 import { getSecret } from "../lib/secrets.js";
 import { getUserPrefs } from "../lib/gemini.js";
@@ -227,6 +228,26 @@ contentRoutes.post("/newsletter", async (c) => {
 });
 
 if (adapterEngineMode() !== "off") {
+  contentRoutes.post("/adapter-engine/runs/:id/reprocess", requireAuth, async c => {
+    const owner = c.get("userId");
+    if (!owner || c.get("isCron") || internalRequestOwner(c.req.raw))
+      return c.json({ error: "An authenticated owner session is required" }, 403);
+    const id = c.req.param("id");
+    const generation = Number(c.req.query("generation"));
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+        !Number.isInteger(generation) || generation < 1 || generation > 2147483647)
+      return c.json({ error: "Invalid run or generation" }, 400);
+    const { reprocessRun } = await import("../adapterEngine/reprocess.js");
+    try {
+      if (!await reprocessRun(owner, id, generation)) return c.json({ error: "Run unavailable for replay" }, 409);
+      return c.json({ queued: true }, 202);
+    } catch (error) {
+      const { RunFailure } = await import("../adapterEngine/failures.js");
+      if (error instanceof RunFailure && error.category === "rate_limit") return c.json({ error: "Replay rate limit reached" }, 429);
+      return c.json({ error: "Could not queue replay" }, 500);
+    }
+  });
+
   contentRoutes.post("/adapter-engine/process-next", requireCron, async c => {
     const { processNextRun } = await import("../adapterEngine/worker.js");
     try { return c.json(await processNextRun()); }

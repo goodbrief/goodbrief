@@ -231,12 +231,15 @@ link, or `scope: "document"` for a preheader. An `all` projection takes a select
 optional attribute and a limit of one to eight. Use a `textList` or `urlList` field. Every
 URL in a gallery must pass the same URL policy as a single link.
 
-Newsletter text fields can take `fromInput: "subject"` or `"receivedAt"`. A layout preview
-reports `missingHtml` for an absent or blank body after envelope matching. With
-`extract.expectedCount`, a leading integer in the subject is compared with the number of
-structurally recognized cards before field validation, selection and identity replacement.
-An explicit zero and zero recognized cards give `matchedEmpty`. A missing body marker
-or a template with no cards and no confirmed zero gives `unrecognizedTemplate`.
+Newsletter text fields can take `fromInput: "subject"` or `"receivedAt"`. A newsletter
+layout reports `missingHtml` for an absent or blank body after envelope matching.
+A crawler layout without `emptyResult` or `publish.mode` treats a fetched blank document
+as `unrecognizedTemplate`. With `extract.expectedCount`, a leading integer in the
+subject is compared with the number of structurally recognized cards before field
+validation, selection and identity replacement. A missing required `match.bodyContains`
+literal gives `unrecognizedTemplate`. When the body matches but no cards qualify,
+either an expected count of zero or a satisfied `emptyResult` rule gives `matchedEmpty`.
+Otherwise the zero-card outcome is `unrecognizedTemplate`.
 
 | Derivation | Output |
 | --- | --- |
@@ -302,13 +305,54 @@ Each destination origin also allows 60 GETs per minute across owners. A failed d
 stops the request.
 
 The publication transaction rechecks the lease and ownership. Item mode updates
-the article for a repeated identity. Issue mode publishes one issue for the new
-identities in that delivery. Records whose article was deleted retain a null link.
+the article for a repeated identity. Issue mode groups the records of one delivery.
+Records whose article was deleted retain a null link.
 Search and clustering use the binding's publication marker, including when ingestion
 is subsequently disabled. Inclusion requires explicit opt-in. The fixed MCP
 `adapter_record` collection requires `articles:read`, verifies the feed, binding,
 version, definition and optional article, and indexes only the `title` and
 `description` text fields. Shadow previews are available only in run storage.
+
+### Issue articles and replay
+
+A definition can declare `"publish": {"mode": "issue"}` or `{"mode": "items"}`.
+The owner's confirmed binding must agree with a declared mode. Definitions that omit
+the mode continue to use the binding's choice. Use the existing item selector or
+layout, extraction columns and `identity.fields` to describe the children.
+
+For example, a newsletter with `extract.html.items` set to `main > article` can declare
+`"emptyResult": {"when": "marker", "marker": "There are no listings in this issue."}`.
+When the item boundary matches nothing, the worker looks for the case-sensitive
+literal (1–256 characters) in the sanitized HTML body text, or the input text for
+other formats. An explicit `{"when": "noItems"}` accepts zero matches without a marker.
+A recognized empty issue has preview outcome `matchedEmpty` and publishes one article
+with zero children. A conflicting subject count still produces a warning. A matching
+envelope with missing HTML gives `missingHtml`, which the worker records as
+`missing_html`. An envelope mismatch leaves the preview outcome absent. The worker
+records envelope mismatches and `unrecognizedTemplate` as `unrecognized_template`.
+
+One delivery to a bound feed creates one issue article. Its child records reference
+that article through `article_id`. Repeated keys within the issue share one child.
+A later delivery can include the same key in its own issue. Receiving the same
+message in another feed or account preserves that feed's separate issue and records.
+Run counts report matched rows before validation and deduplication (`extracted`),
+accepted unique items (`items`), new records (`inserted`) and new articles
+(`articlesInserted`). A successful empty rule sets `empty` to true.
+
+A signed-in owner can queue a finished or failed run with
+`POST /api/content/adapter-engine/runs/:id/reprocess?generation=N`, using the run's
+terminal generation. Replay requires a runnable binding and a recorded body. Mail
+retains the selected input and crawls checkpoint the first successful GET body.
+The consumer uses that snapshot, the original clock and version pin under a fresh
+lease. Replay preserves record and article IDs. Older terminal runs that discarded
+their input cannot be replayed. The gate and input rate limits also apply to replay.
+
+Transport, database and rate-limit failures retry after one and two minutes.
+Permanent input, template, policy and processing errors terminate on their first
+failure. Exhausting three claims, including expired leases, also terminates the run.
+A terminal failure writes one owner-scoped incident in `error_logs` per binding
+and error class. Later failures refresh that row. Its details contain the binding
+ID and class. A failed or paused delivery stops before ordinary crawler or AI work.
 
 ### Database operator migration
 

@@ -59,7 +59,7 @@ export async function saveVersion(owner: string, definitionId: string, expectedB
 // so explicitly reject its in-process capability as well as cron credentials.
 export interface BindingApproval {
   confirmed: true; feedId: string; versionId: string;
-  mode: "shadow" | "active"; publishMode: "item" | "issue"; includeInSearch: boolean;
+  mode: "shadow" | "active"; publishMode: "item" | "items" | "issue"; includeInSearch: boolean;
 }
 export async function bindFeed(owner: string, approval: BindingApproval, session: Context): Promise<string> {
   if (approval.confirmed !== true || !owner || session.get("userId") !== owner ||
@@ -71,6 +71,8 @@ export async function bindFeed(owner: string, approval: BindingApproval, session
       SELECT $1,f.id,v.id,$4,$5,$6 FROM feeds f, adapter_definition_versions v
       JOIN adapter_definitions d ON d.id=v.definition_id AND d.user_id=v.user_id
       WHERE f.id=$2 AND f.user_id=$1 AND v.id=$3 AND v.user_id=$1 AND d.status='active'
+        AND (v.definition #>> '{publish,mode}' IS NULL OR
+          v.definition #>> '{publish,mode}' = CASE WHEN $5='item' THEN 'items' ELSE $5 END)
         AND d.kind=f.feed_type AND d.kind IN ('newsletter','crawler')
         AND EXISTS (SELECT 1 FROM profiles p WHERE p.user_id=$1 AND p.approved AND p.signup_rejected_at IS NULL)
       ON CONFLICT (feed_id) DO UPDATE SET mode=excluded.mode,paused_at=NULL
@@ -79,7 +81,7 @@ export async function bindFeed(owner: string, approval: BindingApproval, session
         AND feed_adapter_bindings.publish_mode=excluded.publish_mode
         AND feed_adapter_bindings.include_in_search=excluded.include_in_search
       RETURNING id`,
-      [owner, approval.feedId, approval.versionId, approval.mode, approval.publishMode, approval.includeInSearch]);
+      [owner, approval.feedId, approval.versionId, approval.mode, approval.publishMode === "items" ? "item" : approval.publishMode, approval.includeInSearch]);
     if (!b) throw new Error("Feed or version unavailable");
     if (approval.mode === "shadow") {
       await client.query(`UPDATE adapter_runs SET shadow=true WHERE user_id=$1 AND binding_id=$2

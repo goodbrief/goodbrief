@@ -35,6 +35,22 @@ it("reports bounded JSON pointers for invalid shapes, limits and references", ()
   fails({ ...example, extra: deep }, "/extra" + "/a".repeat(12));
 });
 
+it("validates bounded literal empty rules and publication choices on data definitions", () => {
+  for (const mode of ["items", "issue"]) {
+    for (const emptyResult of [{ when: "noItems" }, { when: "marker", marker: "No issues (today)." }]) {
+      const def = { ...example, publish: { mode }, emptyResult };
+      expect(validateDefinition(def)).toEqual(def);
+    }
+  }
+  fails({ ...example, publish: { mode: "other" } }, "/publish/mode");
+  fails({ ...example, publish: {} }, "/publish");
+  fails({ ...example, emptyResult: { when: "marker" } }, "/emptyResult/marker");
+  fails({ ...example, emptyResult: { when: "marker", marker: "  " } }, "/emptyResult/marker");
+  fails({ ...example, emptyResult: { when: "marker", marker: "x".repeat(257) } }, "/emptyResult/marker");
+  fails({ ...example, emptyResult: { when: "noItems", marker: "absent" } }, "/emptyResult/marker");
+  fails({ ...example, emptyResult: { when: "noItems", code: "invalid" } }, "/emptyResult/code");
+});
+
 it("rejects non-JSON values, accessors, sparse arrays, cycles and prototype keys", () => {
   const getter = vi.fn();
   for (const value of [NaN, Infinity, new Date(), Symbol(), 1n, new Map(), undefined, getter,
