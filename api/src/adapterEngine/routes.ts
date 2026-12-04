@@ -8,9 +8,9 @@ interface RouteOptions {
   gate?: boolean;
 }
 
-// A2 will supply the installation gate at startup.
+// The caller passes the resolved ADAPTER_ENGINE setting; anything but an explicit true stays off.
 function engineEnabled(gate?: boolean) {
-  return gate ?? (process.env.ADAPTER_ENGINE === "true");
+  return gate === true;
 }
 
 declare module "hono" {

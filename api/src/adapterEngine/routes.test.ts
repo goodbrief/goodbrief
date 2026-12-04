@@ -24,13 +24,16 @@ afterEach(() => vi.unstubAllEnvs());
 describe("adapter record routes", () => {
   it("leaves the router and mount empty by default and when explicitly disabled", () => {
     const { store, requireAuth } = setup();
-    for (const setting of [undefined, "false", "unexpected", "true"]) {
+    // The environment alone never enables the routes; only an explicit resolved gate does.
+    for (const setting of [undefined, "false", "unexpected", "true", "on"]) {
       vi.stubEnv("ADAPTER_ENGINE", setting);
-      const options = { store, requireAuth, gate: setting === "true" ? false : undefined };
-      const app = new Hono();
-      mountAdapterRecordRoutes(app, options);
-      expect(app.routes).toEqual([]);
-      expect(createAdapterRecordRoutes(options).routes).toEqual([]);
+      for (const gate of [undefined, false]) {
+        const options = { store, requireAuth, gate };
+        const app = new Hono();
+        mountAdapterRecordRoutes(app, options);
+        expect(app.routes).toEqual([]);
+        expect(createAdapterRecordRoutes(options).routes).toEqual([]);
+      }
     }
   });
 
