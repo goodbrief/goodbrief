@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import { query, queryOne } from "./db.js";
 import { getAuth } from "./firebase.js";
 import { getSecret } from "./secrets.js";
@@ -112,7 +113,7 @@ function userAlertCopy(category: string, opts: LogErrorOpts, context: Credential
       <p>${explanation}</p>
       ${context.model ? `<p><b>Model:</b> ${escapeHtml(context.model)}</p>` : ""}
       <p>${quota ? "Automatic work will retry when applicable. You can wait for the provider quota to reset or configure a backup model/key; manual actions can be tried again." : missing ? "Add the required personal credential, then retry the affected feature. GoodBrief will never substitute another user's or a shared provider key." : "Please test or replace the key."}</p>
-      <p><a href="https://app.goodbrief.co/">Open GoodBrief</a>, then choose AI Settings.</p>
+      <p><a href="${readerOrigin()}/">Open GoodBrief</a>, then choose AI Settings.</p>
       <p style="color:#666;font-size:12px;margin-top:24px">No API key value is stored in this alert or sent by email. Similar notifications are limited to one per hour.</p>
     </div>`,
   };

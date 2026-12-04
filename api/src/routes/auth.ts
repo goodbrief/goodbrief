@@ -1,3 +1,4 @@
+import { readerOrigin } from "../lib/publicOrigins.js";
 import { requiredEnv } from "../lib/deploymentEnv.js";
 import { Hono } from "hono";
 import crypto from "node:crypto";
@@ -913,7 +914,7 @@ authRoutes.post("/approve/:token", async (c) => {
           subject: "Your GoodBrief account is approved!",
           html: `<p>Hi ${escapeHtml(profile.display_name || "there")},</p>
 <p>Your GoodBrief account has been approved. You can now sign in and start using the app.</p>
-<p><a href="https://app.goodbrief.co" style="display:inline-block;padding:12px 24px;background:#111;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Open GoodBrief</a></p>
+<p><a href="${readerOrigin()}" style="display:inline-block;padding:12px 24px;background:#111;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Open GoodBrief</a></p>
 <p style="color:#888;font-size:12px;margin-top:16px">— GoodBrief</p>`,
         }),
       });

@@ -1,3 +1,4 @@
+import { readerOrigin } from "../lib/publicOrigins.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { adapterRecaps } from "../adapters/registry.js";
 /**
@@ -268,6 +269,7 @@ podcastRoutes.get("/:token", async (c) => {
   // see nothing identifying.
   const feedTitle = "Personal Briefings";
   const feedUrl = publicPodcastFeedUrl(token);
+  const reader = readerOrigin();
 
   const items = episodes
     .map((ep) => {
@@ -310,7 +312,7 @@ podcastRoutes.get("/:token", async (c) => {
   xmlns:content="http://purl.org/rss/1.0/modules/content/">
   <channel>
     <title>${escXml(feedTitle)}</title>
-    <link>https://app.goodbrief.co</link>
+    <link>${reader}</link>
     <description>Personal AI briefings compiled from the listener's own chosen sources. All editorial choices and source content remain the responsibility of the listener. GoodBrief provides the technical infrastructure only.</description>
     <language>en</language>
     <copyright>© ${year} Listener</copyright>
@@ -319,7 +321,7 @@ podcastRoutes.get("/:token", async (c) => {
       <itunes:name>Personal Briefings</itunes:name>
       <itunes:email>podcast@example.com</itunes:email>
     </itunes:owner>
-    <itunes:image href="https://app.goodbrief.co/icon-512.png"/>
+    <itunes:image href="${reader}/icon-512.png"/>
     <itunes:category text="News">
       <itunes:category text="Daily News"/>
     </itunes:category>

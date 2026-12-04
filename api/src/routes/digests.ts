@@ -1,3 +1,4 @@
+import { readerOrigin } from "../lib/publicOrigins.js";
 import type { UserPreferences, RecapSettings, RecapSourceFilters } from "../lib/userPreferences.js";
 import type { RecapArticle } from "../lib/recapCandidates.js";
 import { adapterRecaps, recapRules, suppliedPhotosFor } from "../adapters/registry.js";
@@ -1025,7 +1026,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
   }
 });
 
-async function sendDigestEmail(
+export async function sendDigestEmail(
   userId: string,
   digestType: string,
   content: string,
@@ -1053,6 +1054,7 @@ async function sendDigestEmail(
 
     if (!recapEmailAddr || !resendKey) throw new Error("Recap email delivery failed: email service or recipient unavailable");
 
+    const reader = readerOrigin();
     const RECAP_LABELS: Record<string, string> = {
       morning: "☀️ Morning Briefing",
       evening: "🌙 Evening Recap",
@@ -1074,7 +1076,7 @@ async function sendDigestEmail(
     for (const r of articleRefs) {
       const art = allArticles.find((a) => a.id === r.articleId);
       const isNewsletter = art?.feed_type === "newsletter";
-      const linkUrl = r.articleId ? `https://app.goodbrief.co/?article=${r.articleId}` : r.url;
+      const linkUrl = r.articleId ? `${reader}/?article=${r.articleId}` : r.url;
       refMap.set(r.ref, { url: linkUrl, title: r.title, isNewsletter });
       if (Array.isArray((r).gallery) && (r).gallery.length) {
         galleryMap.set(r.ref, (r).gallery);
@@ -1100,8 +1102,8 @@ async function sendDigestEmail(
       const ref = refMap.get(parseInt(n));
       if (!ref) return `<sup style="font-size:10px;color:#888">[${n}]</sup>`;
       const color = ref.isNewsletter ? "#0a7c5c" : "#0066cc";
-      // Validate href before interpolation (NL-03): linkUrl is either an
-      // app.goodbrief.co article link or a raw article.url from an external feed.
+      // Validate href before interpolation (NL-03): linkUrl is either a
+      // reader article link or a raw article.url from an external feed.
       const hrefSafe = safeExternalUrl(ref.url) || "#";
       return `<a href="${escapeHtml(hrefSafe)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:${color}22;color:${color};font-size:9px;font-weight:700;text-decoration:none;vertical-align:super;line-height:1;margin:0 1px">${n}</a>`;
     };
@@ -1184,7 +1186,7 @@ async function sendDigestEmail(
       // (NL-03). r.title and r.source come from inbound feed / email Subject —
       // attacker-controlled. linkUrl is internal-app or external article URL.
       const linkUrl = r.articleId
-        ? `https://app.goodbrief.co/?article=${encodeURIComponent(r.articleId)}`
+        ? `${reader}/?article=${encodeURIComponent(r.articleId)}`
         : (safeExternalUrl(r.url) || "#");
       const badge = isNewsletter ? `<span style="font-size:9px;background:#0a7c5c22;color:#0a7c5c;padding:1px 4px;border-radius:3px;margin-left:4px">newsletter</span>` : "";
       return `<li style="margin-bottom:4px;font-size:11px;color:#666"><strong>[${r.ref}]</strong> <a href="${escapeHtml(linkUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0066cc;text-decoration:none">${escapeHtml(r.title)}</a>${badge} <span style="color:#999">— ${escapeHtml(r.source)}</span></li>`;
@@ -1193,7 +1195,7 @@ async function sendDigestEmail(
     const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Europe/Zurich" }).format(now);
     const emailLanguage = normalizeRecapOutputLanguage(userPrefs.recap_output_language);
     const podcastChip = digestId
-      ? `<a href="https://app.goodbrief.co/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
+      ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
       : "";
     const htmlBody = `<!DOCTYPE html>
 <html lang="${emailLanguage}" dir="ltr"><head><title>${escapeHtml(recapLabel)}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -1208,7 +1210,7 @@ async function sendDigestEmail(
   ${weatherData ? weatherEmailHtml(weatherData) : ""}
   ${stockData ? stocksEmailHtml(stockData) : ""}
   ${refsHtml ? `<hr style="border:none;border-top:1px solid #eee;margin:24px 0"><h3 style="font-size:12px;color:#666;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em">Sources</h3><ul style="list-style:none;padding:0;margin:0">${refsHtml}</ul>` : ""}
-  <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="https://app.goodbrief.co" style="color:#bbb">app.goodbrief.co</a></p>
+  <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="${reader}" style="color:#bbb">${new URL(reader).host}</a></p>
   </div>
 </body></html>`;
 
@@ -1225,7 +1227,7 @@ async function sendDigestEmail(
         text: [recapLabel, formattedDate, content,
           weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
           stockData ? stocksPlainText(stockData) : "",
-          citedRefs.map(r => `[${r.ref}] ${r.title}: ${r.articleId ? `https://app.goodbrief.co/?article=${encodeURIComponent(r.articleId)}` : (safeExternalUrl(r.url) || "")}`).join("\n")].filter(Boolean).join("\n\n"),
+          citedRefs.map(r => `[${r.ref}] ${r.title}: ${r.articleId ? `${reader}/?article=${encodeURIComponent(r.articleId)}` : (safeExternalUrl(r.url) || "")}`).join("\n")].filter(Boolean).join("\n\n"),
       }),
     });
     if (!emailResp.ok) {
@@ -1321,8 +1323,9 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
             .join("\n");
 
           const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "Europe/Zurich" }).format(now);
+          const reader = readerOrigin();
           const ytPodcastChip = ytDigestId
-            ? `<a href="https://app.goodbrief.co/?digest=${ytDigestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
+            ? `<a href="${reader}/?digest=${ytDigestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
             : "";
           const htmlBody = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -1335,7 +1338,7 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
   <div style="line-height:1.6;font-size:14px">${summaryHtml}</div>
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
   <p style="font-size:12px;color:#888;margin:0"><a href="${escapeHtml(safeExternalUrl(article.url) || "#")}" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Watch on YouTube</a></p>
-  <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="https://app.goodbrief.co" style="color:#bbb">app.goodbrief.co</a></p>
+  <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="${reader}" style="color:#bbb">${new URL(reader).host}</a></p>
 </body></html>`;
 
           const emailResponse = await fetch("https://api.resend.com/emails", {

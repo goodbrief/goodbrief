@@ -46,7 +46,7 @@ Set the reader and API addresses on the API service and on jobs that generate li
 
 | Setting | Default | What it controls | Who sets it |
 | --- | --- | --- | --- |
-| `APP_ORIGIN` | Existing hosted reader. Local MCP and attachment links use `http://localhost:8080`. | Primary reader for API CORS, passkeys, CSP reports, research citations, quarterly admin review links and provider attribution. | Every installation with its own reader, for example `https://reader.example.com`. |
+| `APP_ORIGIN` | Existing hosted reader. Local MCP and attachment links use `http://localhost:8080`. | Primary reader for API CORS, passkeys, CSP reports, research citations, mail and alert links, podcast channel and artwork links, and provider attribution. | Every installation with its own reader, for example `https://reader.example.com`. |
 | `ADDITIONAL_READER_ORIGINS` | Empty | Comma-separated exact HTTPS origins for API CORS and CSP reports. Only listed origins within the RP domain can also use passkeys. | Operators with reader aliases. The primary origin is always included. |
 | `WEBAUTHN_RP_ID` | Primary reader hostname | Passkey relying party. To keep an existing parent-domain RP after a reader move, include the HTTPS origin of that exact RP host in the reader list. Passkeys stay bound to the RP under which they were registered. | Operators retaining an existing RP on the reader's parent domain. The local Firebase Auth emulator uses its separate localhost RP and two local origins. |
 | `API_BASE_URL` | Required at API startup in production. The local API defaults to `http://localhost:<PORT>` (port 8080 by default). Standalone podcast and image generators historically default to the hosted public API. | Public API, OAuth issuer, podcast feed, enclosures, new image links and CSP resource classification. | Every hosted installation, for example `https://api.example.net`. |
@@ -55,7 +55,5 @@ Set the reader and API addresses on the API service and on jobs that generate li
 | `VITE_API_URL` | Same-origin browser requests. The built security headers retain the historical hosted API destination when unset. | Browser API calls, the API entry in CSP `connect-src`, and both browser CSP reporting endpoints. | Set at reader build time to the same public origin as `API_BASE_URL`. Local development supports loopback HTTP. |
 
 The standalone edge Worker's preflight allowlist is compiled into its script. Operators using that Worker must align its exact reader origins separately. Changing the API environment or the example JSON alone does not update a running Worker.
-
-Approval and digest mail, immediate admin and processing alerts, source-health review mail, and the podcast channel's reader and artwork links still use the hosted reader in their sender templates. A self-hosted installation using these features can still send links with local record identifiers to the hosted reader.
 
 See the [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issues/39) for the remaining self-hosting work.

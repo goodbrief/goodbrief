@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import type { IncidentEvidence } from "./adminAlertPolicy.js";
 import { requiredEnv } from "./deploymentEnv.js";
 import { acquireBoundedClient } from './boundedReadDb.js';
@@ -20,7 +21,7 @@ export function adminIncidentEmail(incident:IncidentEvidence & { category: strin
     `Latest log ID: ${incident.latest_log_id}`,'',action,'',
     'This is an actionable investigation, not proof of a permanent fault. Known successful source/job recovery is excluded before sending. Silence alone is not treated as recovery.',
     'This incident will not send hourly or daily reminders. Routine source problems remain in Source Health.',
-    'Open protected logs: https://app.goodbrief.co/?panel=admin','',
+    `Open protected logs: ${readerOrigin()}/?panel=admin`,'',
     'Maintenance handoff: investigate this operation and log ID; verify the cause, fix confirmed failures, test and deploy through the reviewed release process. Keep BYOK and tenant isolation intact.'].join('\n');
   return {subject:`[GoodBrief] Action needed: ${incident.operation} — ${incident.category}`,text,
     html:`<!doctype html><html lang="en"><head><title>GoodBrief needs attention</title></head><body><pre style="font-family:Arial,sans-serif;white-space:pre-wrap;line-height:1.6">${escapeHtml(text)}</pre></body></html>`};

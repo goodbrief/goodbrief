@@ -1,3 +1,4 @@
+import { readerOrigin } from "./publicOrigins.js";
 import { createHash } from "node:crypto";
 import { getPool, query, queryRows } from "./db.js";
 import { getAuth } from "./firebase.js";
@@ -130,9 +131,13 @@ export function processingFailureEmail(details: FailureNotice): { subject: strin
       : details.story_id ? "Automatic processing could not complete; no further retry is queued for this run. Automatic story research is paused in Source Health until you review or retry it."
       : "This attempt is finished; no further retry is queued for this run. Open GoodBrief to retry or adjust the settings. Future scheduled runs are unaffected.";
   const grouping=details.failure_group ? 'Similar failures on this provider, model and your key are grouped for 24 hours rather than emailed for every item. Review AI Settings for the recorded key route.' : '';
-  const url = details.story_id ? `https://app.goodbrief.co/?story=${encodeURIComponent(details.story_id)}&storyTab=activity` : details.article_id ? `https://app.goodbrief.co/?article=${encodeURIComponent(details.article_id)}` : recap ? "https://app.goodbrief.co/?view=whatsnew&recapKind=briefings" : "https://app.goodbrief.co/";
+  const reader = readerOrigin();
+  const path = details.story_id ? `/?story=${encodeURIComponent(details.story_id)}&storyTab=activity`
+    : details.article_id ? `/?article=${encodeURIComponent(details.article_id)}`
+    : recap ? "/?view=whatsnew&recapKind=briefings" : "/";
+  const url = reader + path;
   const linkText=details.story_id?'View story activity in GoodBrief':recap?'Open recaps in GoodBrief':'View the item in GoodBrief';
-  const healthLink=grouping&&!recap;
+  const healthLink = grouping && !recap ? `${reader}/?panel=source-health` : null;
   const diagnostic=safeDiagnostics(details.diagnostics);
   const facts=recovered?[]:[
     diagnostic?.code?`Diagnostic: ${diagnostic.code}`:'',
@@ -150,8 +155,8 @@ export function processingFailureEmail(details: FailureNotice): { subject: strin
   ].filter(Boolean);
   return {
     subject: `[GoodBrief] ${status}: ${String(details.title).replace(/[\r\n]/g, " ").slice(0, 140)}`,
-    html: `<html lang="en" dir="ltr"><head><title>${status} — GoodBrief</title></head><body><div lang="en" dir="ltr" style="font-family:sans-serif;line-height:1.5"><h1>${status}</h1><p><b>${escapeHtml(details.title)}</b></p>${recovered?'':`<p><b>Failed step:</b> ${escapeHtml(details.stage)}</p><p>${escapeHtml(details.reason)}</p>`}${facts.length?`<ul>${facts.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>`:''}<p>${next}</p><p><a href="${escapeHtml(url)}">${linkText}</a></p>${grouping?`<p>${grouping}</p>`:''}${healthLink?'<p><a href="https://app.goodbrief.co/?panel=source-health">Review Source Health</a></p>':''}</div></body></html>`,
-    text:[status,String(details.title),...(recovered?[]:[`Failed step: ${details.stage}`,details.reason]),...facts,next,`${linkText}: ${url}`,grouping,healthLink?'Review Source Health: https://app.goodbrief.co/?panel=source-health':''].filter(Boolean).join('\n\n'),
+    html: `<html lang="en" dir="ltr"><head><title>${status} — GoodBrief</title></head><body><div lang="en" dir="ltr" style="font-family:sans-serif;line-height:1.5"><h1>${status}</h1><p><b>${escapeHtml(details.title)}</b></p>${recovered?'':`<p><b>Failed step:</b> ${escapeHtml(details.stage)}</p><p>${escapeHtml(details.reason)}</p>`}${facts.length?`<ul>${facts.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>`:''}<p>${next}</p><p><a href="${escapeHtml(url)}">${linkText}</a></p>${grouping?`<p>${grouping}</p>`:''}${healthLink?`<p><a href="${healthLink}">Review Source Health</a></p>`:''}</div></body></html>`,
+    text:[status,String(details.title),...(recovered?[]:[`Failed step: ${details.stage}`,details.reason]),...facts,next,`${linkText}: ${url}`,grouping,healthLink?`Review Source Health: ${healthLink}`:''].filter(Boolean).join('\n\n'),
   };
 }
 
