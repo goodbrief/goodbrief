@@ -156,7 +156,7 @@ export default function AuthPage() {
         </p>
         </>}
         <p className="text-center text-xs text-muted-foreground mt-6">
-          <a href="/open-source/" className="hover:underline">Open source</a>{" · "}
+          <a href="https://goodbrief.co/" className="hover:underline">Open source</a>{" · "}
           <a href="https://docs.goodbrief.co/" className="hover:underline">Documentation</a>
         </p>
       </div>
