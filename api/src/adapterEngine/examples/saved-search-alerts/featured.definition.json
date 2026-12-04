@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "name": "Saved-search weekly featured card",
+  "kind": "newsletter",
+  "match": {
+    "senderDomain": "alerts.example.com",
+    "bodyContains": "track.example.com",
+    "subjectContains": "Woche"
+  },
+  "network": {
+    "allowedOrigins": [
+      "https://track.example.com",
+      "https://media.example.org"
+    ],
+    "pathPrefixes": [
+      "/"
+    ],
+    "maxRedirects": 0
+  },
+  "fields": [
+    {
+      "name": "title",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "hero",
+      "type": "url",
+      "required": true
+    },
+    {
+      "name": "link",
+      "type": "url"
+    },
+    {
+      "name": "detailLink",
+      "type": "url",
+      "required": true
+    },
+    {
+      "name": "priceLabel",
+      "type": "text"
+    },
+    {
+      "name": "price",
+      "type": "money",
+      "locale": "de-DE",
+      "currency": "EUR"
+    },
+    {
+      "name": "priceAmount",
+      "type": "number",
+      "locale": "de-DE"
+    },
+    {
+      "name": "specLine",
+      "type": "text"
+    },
+    {
+      "name": "registration",
+      "type": "date"
+    },
+    {
+      "name": "kmLabel",
+      "type": "text"
+    },
+    {
+      "name": "km",
+      "type": "integer",
+      "locale": "de-DE"
+    },
+    {
+      "name": "powerLabel",
+      "type": "text"
+    },
+    {
+      "name": "powerPS",
+      "type": "integer",
+      "locale": "de-DE"
+    },
+    {
+      "name": "fuel",
+      "type": "enum",
+      "values": [
+        "Benzin",
+        "Diesel",
+        "Elektro",
+        "Hybrid",
+        "Wasserstoff",
+        "Autogas",
+        "Erdgas"
+      ]
+    }
+  ],
+  "extract": {
+    "html": {
+      "items": ".bg-neutral-1100 > tbody > tr > td > table:nth-of-type(2)",
+      "columns": [
+        {
+          "field": "title",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) a.copy"
+        },
+        {
+          "field": "hero",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) img.trenner",
+          "attribute": "src"
+        },
+        {
+          "field": "link",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) a.copy",
+          "attribute": "href"
+        },
+        {
+          "field": "detailLink",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(2) a[title=\"Details anzeigen\"]",
+          "attribute": "href"
+        },
+        {
+          "field": "priceLabel",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy:nth-of-type(3) td.copy > a.copy"
+        },
+        {
+          "field": "price",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy:nth-of-type(3) td.copy > a.copy"
+        },
+        {
+          "field": "priceAmount",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy:nth-of-type(3) td.copy > a.copy"
+        },
+        {
+          "field": "specLine",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) tr:nth-of-type(4) > td.copy-neutral-300"
+        },
+        {
+          "field": "registration",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) tr:nth-of-type(4) > td.copy-neutral-300"
+        },
+        {
+          "field": "kmLabel",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy-neutral-300 td.copy:nth-of-type(4) > span"
+        },
+        {
+          "field": "km",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy-neutral-300 td.copy:nth-of-type(4) > span"
+        },
+        {
+          "field": "powerLabel",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy-neutral-300 td.copy:nth-of-type(8) > span"
+        },
+        {
+          "field": "powerPS",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy-neutral-300 td.copy:nth-of-type(8) > span"
+        },
+        {
+          "field": "fuel",
+          "selector": "table.bg-neutral-900 > tbody > tr > td > table:nth-of-type(1) td.copy-neutral-300 td.copy:nth-of-type(12) > span"
+        }
+      ]
+    }
+  },
+  "identity": {
+    "fields": [
+      "hero"
+    ]
+  },
+  "diff": {
+    "fields": [
+      "priceLabel",
+      "specLine",
+      "title"
+    ]
+  },
+  "publish": {
+    "titleField": "title"
+  },
+  "library": {
+    "fields": [
+      "title",
+      "price",
+      "km",
+      "powerPS",
+      "fuel",
+      "registration",
+      "hero",
+      "detailLink",
+      "priceLabel",
+      "specLine"
+    ]
+  },
+  "view": {
+    "fields": [
+      "title",
+      "price",
+      "km",
+      "powerPS",
+      "fuel",
+      "registration",
+      "hero",
+      "detailLink"
+    ],
+    "statistics": [
+      {
+        "name": "vehicleCount",
+        "pipeline": [
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "countByFuel",
+        "pipeline": [
+          {
+            "helper": "groupByField",
+            "params": {
+              "field": "fuel"
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "medianPrice",
+        "pipeline": [
+          {
+            "helper": "median",
+            "params": {
+              "field": "priceAmount",
+              "variant": "mean"
+            }
+          }
+        ]
+      },
+      {
+        "name": "pricedInRange",
+        "pipeline": [
+          {
+            "helper": "plausibleRange",
+            "params": {
+              "field": "priceAmount",
+              "min": 1,
+              "max": 2000000,
+              "inclusive": true
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "kmInRange",
+        "pipeline": [
+          {
+            "helper": "plausibleRange",
+            "params": {
+              "field": "km",
+              "min": 0,
+              "max": 2000000,
+              "inclusive": true
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "mileageHistogram",
+        "pipeline": [
+          {
+            "helper": "histogram",
+            "params": {
+              "field": "km",
+              "bucketSize": 10000
+            }
+          }
+        ]
+      },
+      {
+        "name": "medianByRegistrationMonth",
+        "pipeline": [
+          {
+            "helper": "groupByPeriod",
+            "params": {
+              "dateField": "registration",
+              "period": "month",
+              "zone": "UTC"
+            }
+          },
+          {
+            "helper": "median",
+            "params": {
+              "field": "priceAmount",
+              "variant": "mean"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

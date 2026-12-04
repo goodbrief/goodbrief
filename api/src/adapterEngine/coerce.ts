@@ -1,5 +1,5 @@
 import { allowedUrl, type NetworkPolicy } from "./network.js";
-import type { Field, Locale, Value } from "./types.js";
+import type { Field, Locale, Money, Value } from "./types.js";
 import { limits } from "./limits.js";
 
 const numeric = {
@@ -8,7 +8,7 @@ const numeric = {
   "de-CH": /^[+-]?(?:\d+|\d{1,3}(?:'\d{3})+)(?:\.\d+)?$/,
   "fr-CH": /^[+-]?(?:\d+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+)(?:[.,]\d+)?$/,
 };
-function number(raw: string, locale: Locale) {
+export function parseNumber(raw: string, locale: Locale) {
   let s = raw.replaceAll("’", "'").replace(/[\u00a0\u202f]/g, " ");
   if (!numeric[locale].test(s)) return;
   if (locale === "de-DE") s = s.replaceAll(".", "").replace(",", ".");
@@ -27,14 +27,30 @@ function date(s: string) {
 }
 
 export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?: string): Value | undefined {
+  if (field.type === "boolean") return typeof raw === "boolean" ? raw : undefined;
+  if (field.type === "urlList" || field.type === "textList") {
+    if (!Array.isArray(raw) || raw.length > 8) return;
+    const scalar: Field = { ...field, type: field.type === "urlList" ? "url" : "text" };
+    const values = raw.map(value => coerce(scalar, value, policy, base));
+    return values.every((v): v is string => typeof v === "string") ? values : undefined;
+  }
+  if (field.derive?.helper === "parseMoney") {
+    // Only the compiled parser supplies this structured value. Legacy money columns stay scalar.
+    if (raw && typeof raw === "object" && "currency" in raw && raw.currency === field.currency && "amount" in raw &&
+        (raw.amount === null || typeof raw.amount === "number")) return raw as Money;
+    return;
+  }
   if (typeof raw !== "string" && typeof raw !== "number") return;
   const source = String(raw);
   if (source.length > limits.value || (field.maxLength && Array.from(source).length > field.maxLength)) return;
   const s = source.trim();
   if (!s || /[^\t\n\r\u0020-\u007e\u0080-\u{10ffff}]/u.test(s)) return;
   switch (field.type) {
-    case "text": return !field.format || /^[a-z0-9-]+$/.test(source) ? s : undefined;
+    case "text":
+      if (field.format === "literal") return source;
+      return !field.format || /^[a-z0-9-]+$/.test(source) ? s : undefined;
     case "enum": return field.values.includes(s) ? s : undefined;
+    case "month": return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(s) ? s : undefined;
     case "date": return date(s);
     case "url": return allowedUrl(policy, s, base)?.href;
     case "integer":
@@ -48,7 +64,7 @@ export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?
           if (s.startsWith(field.currency + " ")) digits = s.slice(4).trim();
           else if (s.endsWith(" " + field.currency)) digits = s.slice(0, -4).trim();
         }
-        amount = number(digits, field.locale ?? "en-US");
+        amount = parseNumber(digits, field.locale ?? "en-US");
       }
       if (amount === undefined || (field.type === "integer" && !Number.isSafeInteger(amount))) return;
       return field.type === "money" ? { amount, currency: field.currency } : amount;

@@ -2,7 +2,10 @@
 // data and literal parameters. Only the network operation can resolve links.
 import schema from "../definitionSchema.js";
 import { invalid } from "../limits.js";
-import type { Field, Network } from "../types.js";
+import type { Field, Network, Value } from "../types.js";
+import { bucketFloor, datePart, malformed, moneyAmount, monthYear, parseMoney, parseQuantity, titleTruncated } from "./classifieds.js";
+import { observedChange } from "./observations.js";
+import { specLine } from "./specLine.js";
 import { inTimeWindow, periodGrouper } from "./dates.js";
 import { dedupByFields, labelMapper, normalizeText, rangePredicate, ratio } from "./records.js";
 import { compileResolver, type ResolveBatch } from "./resolveRedirects.js";
@@ -11,7 +14,7 @@ import type { Bucket, Group, HelperName, Now, Params, Point, Ref, Row, Trend } f
 
 interface Operations {
   network: ResolveBatch;
-  derive: (row: Row) => string | number | null;
+  derive: (row: Row) => Value | typeof malformed | null;
   predicate: (row: Row, now: Now) => boolean;
   select: (rows: Row[]) => Row[];
   group: (rows: Row[]) => Group[];
@@ -23,11 +26,14 @@ interface Operations {
 
 interface Kinds {
   resolveRedirects: "network";
+  parseMoney: "derive"; parseQuantity: "derive"; specLine: "derive"; monthYear: "derive";
+  datePart: "derive"; moneyAmount: "derive"; bucketFloor: "derive"; titleTruncated: "derive";
   ratio: "derive"; normalizeText: "derive"; mapLabel: "derive";
   plausibleRange: "predicate"; inTimeWindow: "predicate";
   dedupByFields: "select"; percentileClip: "select";
   groupByField: "group"; groupByPeriod: "group"; minGroupSize: "groupFilter";
   median: "metric"; mean: "metric"; min: "metric"; max: "metric"; count: "metric";
+  observedChange: "metric";
   histogram: "histogram"; trendDirection: "trend";
 }
 
@@ -61,6 +67,15 @@ export const registry: Catalogue = {
   count: entry("count", () => ({ kind: "metric", run: rows => rows.length })),
   histogram: entry("histogram", (p, path) => ({ kind: "histogram", run: histogram(p, path) })),
   trendDirection: entry("trendDirection", () => ({ kind: "trend", run: trendDirection })),
+  parseMoney: entry("parseMoney", p => ({ kind: "derive", run: row => parseMoney(p, row) })),
+  parseQuantity: entry("parseQuantity", p => ({ kind: "derive", run: row => parseQuantity(p, row) })),
+  specLine: entry("specLine", p => ({ kind: "derive", run: row => specLine(p, row) })),
+  monthYear: entry("monthYear", p => ({ kind: "derive", run: row => monthYear(p, row) })),
+  datePart: entry("datePart", p => ({ kind: "derive", run: row => datePart(p, row) })),
+  moneyAmount: entry("moneyAmount", p => ({ kind: "derive", run: row => moneyAmount(p, row) })),
+  bucketFloor: entry("bucketFloor", p => ({ kind: "derive", run: row => bucketFloor(p, row) })),
+  titleTruncated: entry("titleTruncated", p => ({ kind: "derive", run: row => titleTruncated(p, row) })),
+  observedChange: entry("observedChange", p => ({ kind: "metric", run: rows => observedChange(p, rows) })),
 };
 
 const numeric = new Set<HelperName>(["ratio", "plausibleRange", "percentileClip", "histogram", "median", "mean", "max", "min"]);
@@ -70,20 +85,21 @@ export function compileHelper<N extends Exclude<HelperName, "resolveRedirects">>
   function checkField(name: string, key: string) {
     const field = fields.get(name);
     if (!field) invalid(paramsPath + "/" + key, "unknown or unavailable field");
-    if (numeric.has(ref.helper) && field.type !== "number" && field.type !== "integer") {
+    if ((numeric.has(ref.helper) || (ref.helper === "observedChange" && key === "field")) && field.type !== "number" && field.type !== "integer") {
       invalid(paramsPath + "/" + key, "expected a numeric field");
     }
     if (["normalizeText", "mapLabel"].includes(ref.helper) && !["text", "enum", "url", "date"].includes(field.type)) {
       invalid(paramsPath + "/" + key, "expected a string field");
     }
-    if (ref.helper === "groupByField" && field.type === "money") {
+    if (key === "listingField" && !["text", "integer", "number", "url", "enum"].includes(field.type)) invalid(paramsPath + "/" + key, "expected a listing key");
+    if (ref.helper === "groupByField" && !["text", "enum", "url", "date", "month", "number", "integer"].includes(field.type)) {
       invalid(paramsPath + "/" + key, "expected a scalar grouping field");
     }
     if (["dateField", "fallbackField"].includes(key) && field.type !== "date" && field.type !== "text") {
       invalid(paramsPath + "/" + key, "expected date or ISO text field");
     }
   }
-  for (const key of ["field", "numerator", "denominator", "dateField", "fallbackField"] as const) {
+  for (const key of ["field", "listingField", "numerator", "denominator", "dateField", "fallbackField"] as const) {
     if (Object.prototype.hasOwnProperty.call(ref.params, key)) checkField(ref.params[key], key);
   }
   if ("fields" in ref.params) {

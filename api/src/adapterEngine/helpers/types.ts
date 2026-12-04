@@ -1,4 +1,4 @@
-import type { Value } from "../types.js";
+import type { Locale, Value } from "../types.js";
 
 export type Row = Record<string, Value>;
 type Rounding = "round" | "ceil" | "floor";
@@ -23,7 +23,15 @@ export interface RedirectKeyParams {
 export type ResolveRedirectsParams = RedirectChainParams | RedirectKeyParams;
 export interface Params {
   resolveRedirects: ResolveRedirectsParams;
-  ratio: { numerator: string; denominator: string; rounding: Rounding };
+  ratio: { numerator: string; denominator: string; rounding?: Rounding; decimals?: number; zero?: "null" };
+  parseMoney: Field & { locale: Locale; currency: string; symbols?: string[]; qualifiers?: string[] };
+  parseQuantity: Field & { locale: Locale; unit: "km" | "PS" | "kW" };
+  specLine: Field & { part: "registration" | "km" | "powerPS" | "powerKW" | "fuel" | "consumption" | "co2" | "emissionClass" };
+  monthYear: Field & { prefix?: string; precision: "month"; formats?: ("MM/YYYY" | "M/YYYY")[] };
+  titleTruncated: Field;
+  moneyAmount: Field & { currency: string };
+  datePart: Field & { part: "year" };
+  bucketFloor: Field & { size: number };
   normalizeText: Field;
   mapLabel: Field & { table: { from: string; to: string }[] };
   dedupByFields: DateFields & { fields: string[]; keep: "earliest" | "latest"; order: "input" | "dateAsc" | "dateDesc" };
@@ -39,12 +47,14 @@ export interface Params {
   histogram: Field & ({ bucketSize: number; niceSteps?: never } | { niceSteps: number[]; bucketSize?: never });
   groupByPeriod: DateFields & { period: "day" | "week" | "month"; zone: string; dropFirst?: boolean; format?: "YYYY-MM" | "YY-MM" };
   groupByField: Field & { minGroupSize?: number };
+  observedChange: Field & { dateField: string; listingField: string };
   trendDirection: Record<string, never>;
 }
 
 export type HelperName = keyof Params;
 export type Ref<K extends HelperName = HelperName> = { [N in K]: { helper: N; params: Params[N] } }[K];
-export type Derive = "ratio" | "normalizeText" | "mapLabel";
+export type Derive = "ratio" | "normalizeText" | "mapLabel" | "parseMoney" | "parseQuantity" | "specLine" | "monthYear" |
+  "titleTruncated" | "moneyAmount" | "datePart" | "bucketFloor";
 export type Predicate = "plausibleRange" | "inTimeWindow";
 export type Selection = Predicate | "dedupByFields" | "percentileClip";
 export type ViewStep = Exclude<HelperName, Derive | "resolveRedirects">;

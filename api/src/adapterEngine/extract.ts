@@ -2,7 +2,8 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import createDOMPurify from "dompurify";
 import { checkJson } from "./schema.js";
 import { DefinitionError, limits, PreviewLimit } from "./limits.js";
-import { jsonPath, parseSelector, select } from "./selectors.js";
+import { projectHtml } from "./htmlLayouts.js";
+import { jsonPath } from "./selectors.js";
 import type { Extract } from "./types.js";
 
 type Row = Record<string, unknown>;
@@ -41,9 +42,6 @@ function htmlRows(body: string, spec: Extract["html"]): Row[] {
     });
     let visits = 0;
     const visit = () => { if (++visits > limits.visits) exceeded(); };
-    const items = select(root, parseSelector(spec.items, "/extract/html/items"), visit, limits.items + 1);
-    if (items.length > limits.items) exceeded();
-    const cols = spec.columns.map(c => ({ ...c, steps: c.selector && parseSelector(c.selector, "/extract/html/columns") }));
     function readText(el: Element) {
       const walker = doc.createTreeWalker(el, dom.window.NodeFilter.SHOW_ALL);
       let text = "";
@@ -54,14 +52,7 @@ function htmlRows(body: string, spec: Extract["html"]): Row[] {
       }
       return text;
     }
-    return items.map(item => {
-      const row: Row = Object.create(null);
-      for (const c of cols) {
-        const el = c.steps ? select(item, c.steps, visit, 1)[0] : item;
-        if (el) row[c.field] = c.attribute ? el.getAttribute(c.attribute) : readText(el);
-      }
-      return row;
-    });
+    return projectHtml(root, spec, visit, readText);
   } finally { dom.window.close(); }
 }
 

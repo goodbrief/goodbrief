@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "name": "Saved search cards",
+  "kind": "newsletter",
+  "match": {
+    "senderDomain": "alerts.example.com",
+    "bodyContains": "track.example.com"
+  },
+  "network": {
+    "allowedOrigins": ["https://track.example.com", "https://media.example.org"],
+    "pathPrefixes": ["/"],
+    "maxRedirects": 0
+  },
+  "fields": [
+    {"name": "title", "type": "text", "format": "literal", "required": true},
+    {"name": "hero", "type": "url", "required": true},
+    {"name": "link", "type": "url"},
+    {"name": "detailLink", "type": "url", "required": true},
+    {"name": "gallery", "type": "urlList"},
+    {"name": "priceLabel", "type": "text"},
+    {"name": "specLine", "type": "text"},
+    {"name": "mileageText", "type": "text"},
+    {"name": "powerText", "type": "text"},
+    {"name": "fuelText", "type": "text"},
+    {"name": "preheader", "type": "text"},
+    {"name": "subject", "type": "text", "fromInput": "subject"},
+    {"name": "observedAt", "type": "text", "fromInput": "receivedAt"},
+    {"name": "truncated", "type": "boolean", "derive": {"helper": "titleTruncated", "params": {"field": "title"}}},
+    {"name": "price", "type": "money", "derive": {"helper": "parseMoney", "params": {"field": "priceLabel", "locale": "de-DE", "currency": "EUR", "symbols": ["€"], "qualifiers": ["VB", "Netto", "Brutto", "Preis auf Anfrage"]}}, "currency": "EUR"},
+    {"name": "priceAmount", "type": "number", "derive": {"helper": "moneyAmount", "params": {"field": "price", "currency": "EUR"}}},
+    {"name": "registrationLabel", "type": "text", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "registration"}}},
+    {"name": "registration", "type": "month", "derive": {"helper": "monthYear", "params": {"field": "registrationLabel", "prefix": "EZ", "precision": "month"}}},
+    {"name": "year", "type": "integer", "derive": {"helper": "datePart", "params": {"field": "registration", "part": "year"}}},
+    {"name": "km", "type": "integer", "derive": {"helper": "specLine", "params": {"field": "mileageText", "part": "km"}}},
+    {"name": "powerPS", "type": "integer", "derive": {"helper": "specLine", "params": {"field": "powerText", "part": "powerPS"}}},
+    {"name": "powerKW", "type": "integer", "derive": {"helper": "specLine", "params": {"field": "powerText", "part": "powerKW"}}},
+    {"name": "fuel", "type": "text", "derive": {"helper": "specLine", "params": {"field": "fuelText", "part": "fuel"}}},
+    {"name": "consumption", "type": "number", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "consumption"}}},
+    {"name": "co2", "type": "number", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "co2"}}},
+    {"name": "emissionClass", "type": "text", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "emissionClass"}}},
+    {"name": "mileageBand", "type": "number", "derive": {"helper": "bucketFloor", "params": {"field": "km", "size": 10000}}},
+    {"name": "pricePerKm", "type": "number", "derive": {"helper": "ratio", "params": {"numerator": "priceAmount", "denominator": "km", "decimals": 2, "zero": "null"}}}
+  ],
+  "extract": {
+    "expectedCount": {"source": "subject", "grammar": "leadingInteger", "whenPresent": true, "compare": "recognizedCards", "onMismatch": "warn"},
+    "html": {
+      "layouts": [
+        {
+          "name": "daily",
+          "items": ".bg-neutral-900 > tbody > tr > td > table",
+          "start": "td:nth-of-type(2) > table td.copy > span",
+          "requiredAnchor": {"tag": "a", "attribute": {"title": "Details anzeigen"}, "textEquals": "Details anzeigen"},
+          "columns": [
+            {"field": "title", "selector": "a.copy"},
+            {"field": "hero", "selector": "img.trenner", "attribute": "src"},
+            {"field": "link", "selector": "a.copy", "attribute": "href"},
+            {"field": "priceLabel", "selector": "td.copy:nth-of-type(3) td.copy > a.copy"},
+            {"field": "specLine", "selector": "tr:nth-of-type(4) > td.copy-neutral-300"},
+            {"field": "detailLink", "scope": "anchor", "attribute": "href"},
+            {"field": "preheader", "scope": "document", "selector": "div:nth-of-type(1)"},
+            {"field": "mileageText", "selector": "td:nth-of-type(2) > table span"},
+            {"field": "powerText", "selector": "td:nth-of-type(4) > table span"},
+            {"field": "fuelText", "selector": "td:nth-of-type(6) > table span"},
+            {"field": "gallery", "all": {"selector": "a[title=\"Nebenansicht\"] > img", "attribute": "src", "limit": 4}}
+          ],
+          "includeFollowingUntil": "td.border-neutral-800",
+          "maxFollowing": 1
+        },
+        {
+          "name": "featured",
+          "items": ".bg-neutral-900 > tbody > tr > td > table",
+          "start": "td.copy-neutral-300 td.copy:nth-of-type(4) > span",
+          "requiredAnchor": {"tag": "a", "attribute": {"title": "Details anzeigen"}, "textEquals": "Details anzeigen"},
+          "columns": [
+            {"field": "title", "selector": "a.copy"},
+            {"field": "hero", "selector": "img.trenner", "attribute": "src"},
+            {"field": "link", "selector": "a.copy", "attribute": "href"},
+            {"field": "priceLabel", "selector": "td.copy:nth-of-type(3) td.copy > a.copy"},
+            {"field": "specLine", "selector": "tr:nth-of-type(4) > td.copy-neutral-300"},
+            {"field": "detailLink", "scope": "anchor", "attribute": "href"},
+            {"field": "preheader", "scope": "document", "selector": "div:nth-of-type(1)"},
+            {"field": "mileageText", "selector": "td.copy-neutral-300 td.copy:nth-of-type(4) > span"},
+            {"field": "powerText", "selector": "td.copy-neutral-300 td.copy:nth-of-type(8) > span"},
+            {"field": "fuelText", "selector": "td.copy-neutral-300 td.copy:nth-of-type(12) > span"}
+          ],
+          "includeFollowingUntil": "td.border-neutral-800",
+          "maxFollowing": 1
+        },
+        {
+          "name": "compact",
+          "items": ".bg-neutral-900 > tbody > tr > td > table",
+          "start": "a.copy-orange-400",
+          "requiredAnchor": {"tag": "a", "attribute": {"title": "Details anzeigen"}, "textEquals": "Details anzeigen"},
+          "columns": [
+            {"field": "title", "selector": "a.copy"},
+            {"field": "hero", "selector": "tr:nth-of-type(1) > td:nth-of-type(1) > a > img.copy", "attribute": "src"},
+            {"field": "link", "selector": "a.copy", "attribute": "href"},
+            {"field": "priceLabel", "selector": "tr:nth-of-type(2) > td.copy > a.copy"},
+            {"field": "specLine", "selector": "tr:nth-of-type(5) > td.copy-neutral-300"},
+            {"field": "detailLink", "scope": "anchor", "attribute": "href"},
+            {"field": "preheader", "scope": "document", "selector": "div:nth-of-type(1)"},
+            {"field": "mileageText", "selector": "tr:nth-of-type(5) > td.copy-neutral-300"},
+            {"field": "powerText", "selector": "tr:nth-of-type(5) > td.copy-neutral-300"},
+            {"field": "fuelText", "selector": "tr:nth-of-type(5) > td.copy-neutral-300"}
+          ]
+        }
+      ]
+    }
+  },
+  "identity": {
+    "fields": ["detailLink"]
+  },
+  "view": {
+    "statistics": [
+      {
+        "name": "inventory",
+        "population": "latestPerListing",
+        "pipeline": [
+          {"helper": "count", "params": {}}
+        ]
+      },
+      {
+        "name": "observations",
+        "population": "observations",
+        "pipeline": [
+          {"helper": "count", "params": {}}
+        ]
+      },
+      {
+        "name": "priced",
+        "pipeline": [
+          {"helper": "plausibleRange", "params": {"field": "priceAmount", "min": 0, "max": 9007199254740991, "inclusive": true}},
+          {"helper": "count", "params": {}}
+        ]
+      },
+      {
+        "name": "byYear",
+        "pipeline": [
+          {"helper": "groupByField", "params": {"field": "year"}},
+          {"helper": "median", "params": {"field": "priceAmount", "variant": "mean"}}
+        ]
+      },
+      {
+        "name": "byMileage",
+        "pipeline": [
+          {"helper": "groupByField", "params": {"field": "mileageBand"}},
+          {"helper": "median", "params": {"field": "priceAmount", "variant": "mean"}}
+        ]
+      },
+      {
+        "name": "monthly",
+        "population": "observations",
+        "pipeline": [
+          {"helper": "groupByPeriod", "params": {"dateField": "observedAt", "period": "month", "zone": "UTC"}},
+          {"helper": "median", "params": {"field": "priceAmount", "variant": "mean"}}
+        ]
+      }
+    ]
+  }
+}

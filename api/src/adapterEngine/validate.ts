@@ -5,7 +5,8 @@ import { child, invalid, safeName } from "./limits.js";
 import { validateMatch } from "./match.js";
 import { normalizeNetwork } from "./network.js";
 import { checkShape } from "./schema.js";
-import { jsonPath, parseSelector } from "./selectors.js";
+import { validateHtml } from "./htmlValidation.js";
+import { jsonPath } from "./selectors.js";
 import type { Definition, Field } from "./types.js";
 
 function validateField(f: Field, path: string) {
@@ -31,7 +32,10 @@ function checkedDefinition(value: unknown): Definition {
   def.fields.forEach((f, i) => {
     validateField(f, "/fields/" + i);
     if (names.has(f.name)) invalid("/fields/" + i + "/name", "duplicate field");
-    if (f.type === "url" && !def.network) invalid("/network", "URL fields require an allowed destination");
+    if (["url", "urlList"].includes(f.type) && !def.network) invalid("/network", "URL fields require an allowed destination");
+    if (f.fromInput && (def.kind !== "newsletter" || f.derive || f.type !== "text")) {
+      invalid("/fields/" + i + "/fromInput", "envelope source requires a newsletter text field without a derivation");
+    }
     names.add(f.name);
   });
   function references(fields: string[], pointer: string) {
@@ -47,21 +51,19 @@ function checkedDefinition(value: unknown): Definition {
   if (def.view?.listing) validateListing(def.view.listing, def.fields);
   if (def.publish && !names.has(def.publish.titleField)) invalid("/publish/titleField", "unknown field");
   const { html, json, lines } = def.extract;
-  const format = html ? "html" : json ? "json" : "lines";
-  const cols = (html ?? json ?? lines).columns;
-  const extracted = new Set(def.fields.filter(field => !field.derive).map(field => field.name));
-  const seen = new Set<string>();
-  cols.forEach((column, i) => {
-    if (!extracted.has(column.field) || seen.has(column.field)) invalid(`/extract/${format}/columns/${i}/field`, "unknown or repeated field");
-    seen.add(column.field);
-  });
-  if (seen.size !== extracted.size) invalid(`/extract/${format}/columns`, "each extracted field needs one column");
-  if (html) {
-    parseSelector(html.items, "/extract/html/items");
-    html.columns.forEach((c, i) => {
-      if (c.selector) parseSelector(c.selector, `/extract/html/columns/${i}/selector`);
-      if (c.attribute && !/^[a-zA-Z][\w-]*$/.test(c.attribute)) invalid(`/extract/html/columns/${i}/attribute`, "invalid attribute name");
+  const extracted = new Map(def.fields.filter(f => !f.derive && !f.fromInput).map(f => [f.name, f]));
+  if (def.extract.expectedCount && (def.kind !== "newsletter" || !html)) {
+    invalid("/extract/expectedCount", "expected an HTML newsletter");
+  }
+  if (html) validateHtml(html, extracted);
+  else {
+    const path = "/extract/" + (json ? "json" : "lines") + "/columns";
+    const seen = new Set<string>();
+    (json ?? lines).columns.forEach((column, i) => {
+      if (!extracted.has(column.field) || seen.has(column.field)) invalid(path + "/" + i + "/field", "unknown or repeated field");
+      seen.add(column.field);
     });
+    if (seen.size !== extracted.size) invalid(path, "each extracted field needs one column");
   }
   if (json) {
     jsonPath(json.items, "/extract/json/items", true);

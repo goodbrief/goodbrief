@@ -5,9 +5,10 @@ import type { Params, Row } from "./types.js";
 export function ratio(p: Params["ratio"], row: Row) {
   const n = row[p.numerator];
   const d = row[p.denominator];
-  if (typeof n !== "number" || typeof d !== "number" || !n || !d) return null;
-  const value = Math[p.rounding](n / d);
-  return Number.isSafeInteger(value) ? value : null;
+  if (typeof n !== "number" || typeof d !== "number" || !d || (!n && p.zero === undefined)) return null;
+  const scale = 10 ** (p.decimals ?? 0);
+  const scaled = Math[p.rounding ?? "round"]((n / d) * scale);
+  return Number.isSafeInteger(scaled) ? scaled / scale : null;
 }
 
 export function normalizeText(p: Params["normalizeText"], row: Row) {

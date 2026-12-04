@@ -4,13 +4,14 @@ import type { ListingDefinition } from "./listing/types.js";
 export type Locale = "de-CH" | "de-DE" | "en-US" | "fr-CH";
 export interface Field {
   name: string;
-  type: "text" | "number" | "integer" | "date" | "money" | "url" | "enum";
+  type: "text" | "number" | "integer" | "date" | "money" | "url" | "enum" | "month" | "boolean" | "urlList" | "textList";
   required?: boolean;
   maxLength?: number;
   locale?: Locale;
   currency?: string;
   values?: string[];
-  format?: "slug";
+  format?: "slug" | "literal";
+  fromInput?: "subject" | "receivedAt";
   derive?: Ref<Derive>;
 }
 
@@ -33,10 +34,28 @@ export interface Network {
   maxRequestsPerRun?: number;
 }
 
+export interface HtmlColumn {
+  field: string;
+  selector?: string;
+  attribute?: string;
+  scope?: "item" | "document" | "anchor";
+  all?: { selector: string; attribute?: string; limit: number };
+}
+export interface Layout {
+  name: string;
+  items?: string;
+  start?: string;
+  ancestorLevels?: number;
+  includeFollowingUntil?: string;
+  maxFollowing?: number;
+  requiredAnchor?: { tag: "a"; attribute?: { name: string; value: string } | { title: string }; textEquals?: string };
+  columns: HtmlColumn[];
+}
 export interface Extract {
+  expectedCount?: { source: "subject"; grammar: "leadingInteger"; whenPresent: true; compare: "recognizedCards"; onMismatch: "warn" };
   validate?: Ref<Predicate>[];
   select?: Ref<Selection>[];
-  html?: { items: string; columns: { field: string; selector?: string; attribute?: string }[] };
+  html?: { items?: string; columns?: HtmlColumn[]; layouts?: Layout[] };
   json?: { items: string; columns: { field: string; path: string }[] };
   lines?: { delimiter: string; maxBytes?: number; columns: { field: string; index: number; prefix?: string }[] };
 }
@@ -53,14 +72,14 @@ export interface Definition {
   diff?: Projection;
   publish?: { titleField: string };
   library?: Projection;
-  view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; pipeline: Ref<ViewStep>[] }[] };
+  view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; population?: "observations" | "latestPerListing"; pipeline: Ref<ViewStep>[] }[] };
   prompts?: { instruction: string };
   network?: Network;
   resolveLinks?: Ref<"resolveRedirects">;
 }
 
 export type PreviewInput =
-  | { kind: "newsletter"; sender: string; subject: string; body: string; baseUrl?: string }
+  | { kind: "newsletter"; sender: string; subject: string; receivedAt?: string; body?: string; baseUrl?: string }
   | { kind: "crawler"; url: string; body: string };
 
 export interface PreviewDeps {
@@ -69,11 +88,13 @@ export interface PreviewDeps {
   model?: { complete(prompt: string): Promise<string> };
 }
 
-export type Value = string | number | { amount: number; currency: string };
+export interface Money { amount: number | null; currency: string; qualifier?: string }
+export type Value = string | number | boolean | Money | string[];
 export interface PreviewResult {
   items: Record<string, Value>[];
   rejected: { index: number; reason: string }[];
   identityKeys: string[];
   warnings: string[];
+  outcome?: "matched" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml";
   statistics?: Record<string, Statistic>;
 }

@@ -1,3 +1,6 @@
+import { classifiedDerivations, classifiedParams, observedChangeParams } from "./helpers/classifiedsSchema.js";
+import { expectedCountSchema, htmlSchema } from "./layoutSchema.js";
+
 // Closed JSON Schema (draft 2020-12) for adapter definitions. Kept as a TypeScript module so
 // it ships with the compiled API; images copy only TypeScript sources.
 import { listingSchema, periodProperties } from "./listing/schema.js";
@@ -71,10 +74,12 @@ const definitionSchema = {
     }
   ],
   "$defs": {
+    ...classifiedParams,
+    observedChangeParams,
     "fieldName": {"type": "string", "minLength": 1, "maxLength": 48},
     "derivation": {
       "$ref": "#/$defs/helper",
-      "properties": {"helper": {"enum": ["ratio", "normalizeText", "mapLabel"]}}
+      "properties": {"helper": {"enum": ["ratio", "normalizeText", "mapLabel", ...classifiedDerivations]}}
     },
     "predicate": {"$ref": "#/$defs/helper", "properties": {"helper": {"enum": ["plausibleRange", "inTimeWindow"]}}},
     "selection": {
@@ -99,6 +104,7 @@ const definitionSchema = {
             "histogram",
             "groupByPeriod",
             "groupByField",
+            "observedChange",
             "trendDirection"
           ]
         }
@@ -111,6 +117,7 @@ const definitionSchema = {
         "helper": {
           "enum": [
             "resolveRedirects",
+            ...classifiedDerivations,
             "ratio",
             "normalizeText",
             "mapLabel",
@@ -127,6 +134,7 @@ const definitionSchema = {
             "histogram",
             "groupByPeriod",
             "groupByField",
+            "observedChange",
             "trendDirection"
           ]
         },
@@ -134,6 +142,10 @@ const definitionSchema = {
       },
       "required": ["helper", "params"],
       "allOf": [
+        ...[...classifiedDerivations, "observedChange"].map(helper => ({
+          if: { properties: { helper: { const: helper } } },
+          then: { properties: { params: { $ref: "#/$defs/" + helper + "Params" } } },
+        })),
         {
           "if": {"properties": {"helper": {"const": "resolveRedirects"}}},
           "then": {"properties": {"params": {"$ref": "#/$defs/resolveRedirectsParams"}}}
@@ -255,10 +267,12 @@ const definitionSchema = {
       "additionalProperties": false,
       "properties": {
         "numerator": {"$ref": "#/$defs/fieldName"},
+        "decimals": {"type": "integer", "minimum": 0, "maximum": 8},
+        "zero": {"const": "null"},
         "denominator": {"$ref": "#/$defs/fieldName"},
         "rounding": {"enum": ["round", "floor", "ceil"]}
       },
-      "required": ["numerator", "denominator", "rounding"]
+      "required": ["numerator", "denominator"]
     },
     "normalizeTextParams": {
       "type": "object",
@@ -412,6 +426,7 @@ const definitionSchema = {
             "additionalProperties": false,
             "properties": {
               "name": {"$ref": "#/$defs/fieldName"},
+              "population": {"enum": ["latestPerListing", "observations"]},
               "pipeline": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/viewStep"}}
             },
             "required": ["name", "pipeline"]
@@ -425,7 +440,7 @@ const definitionSchema = {
       "additionalProperties": false,
       "properties": {
         "name": {"type": "string", "minLength": 1, "maxLength": 48},
-        "type": {"enum": ["text", "number", "integer", "money", "date", "url", "enum"]},
+        "type": {"enum": ["text", "number", "integer", "money", "date", "url", "enum", "month", "boolean", "urlList", "textList"]},
         "required": {"type": "boolean"},
         "locale": {"enum": ["de-CH", "de-DE", "en-US", "fr-CH"]},
         "currency": {"type": "string", "minLength": 1, "maxLength": 3},
@@ -436,8 +451,9 @@ const definitionSchema = {
           "items": {"type": "string", "minLength": 1, "maxLength": 128}
         },
         "maxLength": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "fromInput": {"enum": ["subject", "receivedAt"]},
         "derive": {"$ref": "#/$defs/derivation"},
-        "format": {"enum": ["slug"]}
+        "format": {"enum": ["slug", "literal"]}
       },
       "required": ["name", "type"]
     },
@@ -447,29 +463,8 @@ const definitionSchema = {
       "properties": {
         "validate": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/predicate"}},
         "select": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/selection"}},
-        "html": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "items": {"type": "string", "minLength": 1, "maxLength": 256},
-            "columns": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 64,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "field": {"type": "string", "minLength": 1, "maxLength": 48},
-                  "selector": {"type": "string", "minLength": 1, "maxLength": 256},
-                  "attribute": {"type": "string", "minLength": 1, "maxLength": 64}
-                },
-                "required": ["field"]
-              }
-            }
-          },
-          "required": ["items", "columns"]
-        },
+        "expectedCount": expectedCountSchema,
+        "html": htmlSchema,
         "json": {
           "type": "object",
           "additionalProperties": false,

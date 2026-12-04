@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "name": "Saved-search weekly compact cards",
+  "kind": "newsletter",
+  "match": {
+    "senderDomain": "alerts.example.com",
+    "bodyContains": "track.example.com",
+    "subjectContains": "Suchergebnisse der Woche"
+  },
+  "network": {
+    "allowedOrigins": [
+      "https://track.example.com",
+      "https://media.example.org"
+    ],
+    "pathPrefixes": [
+      "/"
+    ],
+    "maxRedirects": 0
+  },
+  "fields": [
+    {
+      "name": "title",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "hero",
+      "type": "url",
+      "required": true
+    },
+    {
+      "name": "link",
+      "type": "url"
+    },
+    {
+      "name": "detailLink",
+      "type": "url",
+      "required": true
+    },
+    {
+      "name": "priceLabel",
+      "type": "text"
+    },
+    {
+      "name": "price",
+      "type": "money",
+      "locale": "de-DE",
+      "currency": "EUR"
+    },
+    {
+      "name": "priceAmount",
+      "type": "number",
+      "locale": "de-DE"
+    },
+    {
+      "name": "specLine",
+      "type": "text"
+    },
+    {
+      "name": "registration",
+      "type": "date"
+    },
+    {
+      "name": "km",
+      "type": "integer",
+      "locale": "de-DE"
+    },
+    {
+      "name": "powerPS",
+      "type": "integer",
+      "locale": "de-DE"
+    },
+    {
+      "name": "powerKW",
+      "type": "number",
+      "locale": "de-DE"
+    },
+    {
+      "name": "fuel",
+      "type": "enum",
+      "values": [
+        "Benzin",
+        "Diesel",
+        "Elektro",
+        "Hybrid",
+        "Wasserstoff",
+        "Autogas",
+        "Erdgas"
+      ]
+    }
+  ],
+  "extract": {
+    "html": {
+      "items": "td > table:nth-of-type(2) .bg-neutral-900 > tbody > tr > td > table",
+      "columns": [
+        {
+          "field": "title",
+          "selector": "a.copy"
+        },
+        {
+          "field": "hero",
+          "selector": "tr:nth-of-type(1) > td:nth-of-type(1) > a > img.copy",
+          "attribute": "src"
+        },
+        {
+          "field": "link",
+          "selector": "a.copy",
+          "attribute": "href"
+        },
+        {
+          "field": "detailLink",
+          "selector": "a[title=\"Details anzeigen\"]",
+          "attribute": "href"
+        },
+        {
+          "field": "priceLabel",
+          "selector": "tr:nth-of-type(2) > td.copy > a.copy"
+        },
+        {
+          "field": "price",
+          "selector": "tr:nth-of-type(2) > td.copy > a.copy"
+        },
+        {
+          "field": "priceAmount",
+          "selector": "tr:nth-of-type(2) > td.copy > a.copy"
+        },
+        {
+          "field": "specLine",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        },
+        {
+          "field": "registration",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        },
+        {
+          "field": "km",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        },
+        {
+          "field": "powerPS",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        },
+        {
+          "field": "powerKW",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        },
+        {
+          "field": "fuel",
+          "selector": "tr:nth-of-type(5) > td.copy-neutral-300"
+        }
+      ]
+    }
+  },
+  "identity": {
+    "fields": [
+      "hero"
+    ]
+  },
+  "diff": {
+    "fields": [
+      "priceLabel",
+      "specLine",
+      "title"
+    ]
+  },
+  "publish": {
+    "titleField": "title"
+  },
+  "library": {
+    "fields": [
+      "title",
+      "price",
+      "km",
+      "powerPS",
+      "fuel",
+      "registration",
+      "hero",
+      "detailLink",
+      "priceLabel",
+      "specLine"
+    ]
+  },
+  "view": {
+    "fields": [
+      "title",
+      "price",
+      "km",
+      "powerPS",
+      "fuel",
+      "registration",
+      "hero",
+      "detailLink"
+    ],
+    "statistics": [
+      {
+        "name": "vehicleCount",
+        "pipeline": [
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "countByFuel",
+        "pipeline": [
+          {
+            "helper": "groupByField",
+            "params": {
+              "field": "fuel"
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "medianPrice",
+        "pipeline": [
+          {
+            "helper": "median",
+            "params": {
+              "field": "priceAmount",
+              "variant": "mean"
+            }
+          }
+        ]
+      },
+      {
+        "name": "pricedInRange",
+        "pipeline": [
+          {
+            "helper": "plausibleRange",
+            "params": {
+              "field": "priceAmount",
+              "min": 1,
+              "max": 2000000,
+              "inclusive": true
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "kmInRange",
+        "pipeline": [
+          {
+            "helper": "plausibleRange",
+            "params": {
+              "field": "km",
+              "min": 0,
+              "max": 2000000,
+              "inclusive": true
+            }
+          },
+          {
+            "helper": "count",
+            "params": {}
+          }
+        ]
+      },
+      {
+        "name": "mileageHistogram",
+        "pipeline": [
+          {
+            "helper": "histogram",
+            "params": {
+              "field": "km",
+              "bucketSize": 10000
+            }
+          }
+        ]
+      },
+      {
+        "name": "medianByRegistrationMonth",
+        "pipeline": [
+          {
+            "helper": "groupByPeriod",
+            "params": {
+              "dateField": "registration",
+              "period": "month",
+              "zone": "UTC"
+            }
+          },
+          {
+            "helper": "median",
+            "params": {
+              "field": "priceAmount",
+              "variant": "mean"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -112,7 +112,7 @@ owned binding. Reusing it for another owned target returns 409. Inaccessible tar
 
 A helper reference has the form `{"helper":"median","params":{"field":"price","variant":"upper"}}`.
 Schema version 1 selects version 1 of each built-in. Names, parameters and field references are checked
-before preview, even on empty input. Each field takes either one extraction column or a `derive`
+before preview, even on empty input. Each field takes an extraction column, an envelope input or a `derive`
 reference to earlier fields. The derived value goes through the field's ordinary coercion.
 `extract.validate` rejects rows with a reason. `extract.select` filters or deduplicates the
 remaining rows in step order, before identity deduplication.
@@ -126,7 +126,7 @@ remaining rows in step order, before identity deduplication.
 | `median`, `mean`, `min`, `max`, `count` | Compute a scalar on rows or a series of `{key,value}` points on groups. Numeric helpers use number or integer fields and skip missing values. Empty numeric samples give null. Median accepts lower, upper or mean of the middle pair. Mean optionally rounds, floors or ceils. Count counts rows. |
 | `percentileClip`, `histogram`, `trendDirection` | Keep rows inside inclusive sorted percentile bounds at floor(n × p), capped at the last index. Count occupied floor buckets using a fixed size or the first supplied nice step at least as large as the span divided by ten (largest step if needed). Compare a series' first and last values for up, down or flat. Empty series or missing endpoints give null. |
 
-Each entry in `view.statistics` names a pipeline of up to 16 helper references. Each pipeline starts
+Each entry in `view.statistics` names a pipeline of up to 16 helper references. By default each pipeline starts
 with the preview's identity-deduplicated items. For example, this produces monthly median prices.
 
 ```json
@@ -292,3 +292,45 @@ deletes the new tables and their indexes. Published articles stay in their feeds
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-ingestion.down.sql
 ```
+
+### HTML card layouts and observation statistics
+
+The [saved-search definition](../api/src/adapterEngine/examples/saved-search-alerts/layouts.definition.json)
+replays three layouts in one newsletter. Declare up to eight alternatives in
+`extract.html.layouts`. With both `items` and `start`, each candidate item must contain a
+matching start. A lone `start` selects the candidate directly. `ancestorLevels` can move up
+one to eight elements. `includeFollowingUntil` extends the card by at most `maxFollowing`
+siblings (default one, maximum eight), stopping before a sibling containing the stop marker or another card.
+The innermost candidates are processed in document order. The first qualifying alternative
+for a candidate supplies its columns.
+
+A `requiredAnchor` tests an anchor's exact attribute value. `textEquals` matches exact text
+and can serve as a fallback when the attribute is absent. Use `scope: "anchor"` to read that
+link, or `scope: "document"` for a preheader. An `all` projection takes a selector, an
+optional attribute and a limit of one to eight. Use a `textList` or `urlList` field. Every
+URL in a gallery must pass the same URL policy as a single link.
+
+Newsletter text fields can take `fromInput: "subject"` or `"receivedAt"`. A layout preview
+reports `missingHtml` for an absent or blank body after envelope matching. With
+`extract.expectedCount`, a leading integer in the subject is compared with the number of
+structurally recognized cards before field validation, selection and identity replacement.
+An explicit zero and zero recognized cards give `matchedEmpty`. A missing body marker
+or a template with no cards and no confirmed zero gives `unrecognizedTemplate`.
+
+| Derivation | Output |
+| --- | --- |
+| `parseMoney`, `moneyAmount` | Parse a locale-specific amount with a declared currency, literal symbols and optional qualifiers. A qualifier alone retains its label and has a null amount. `moneyAmount` projects unqualified amounts in the requested currency. A range predicate followed by `count` gives the coverage of numeric prices. |
+| `parseQuantity`, `specLine` | Require the declared unit for a quantity. The German spec-line grammar recognizes mileage, PS, kW, fuel, registration, litres/100 km, CO₂ in g/km and emission class. Decimal commas stay in the number. Unknown or conflicting tokens produce a field diagnostic. |
+| `monthYear`, `datePart` | Accept a month/year with an optional literal prefix. A `month` field holds YYYY-MM. Extract the calendar year for cohort grouping. |
+| `titleTruncated` | Flag a terminal ellipsis. A text field with `format: "literal"` preserves the supplied title, including whitespace. |
+| `bucketFloor`, `ratio` | Floor a numeric field to a multiple of a positive size. A ratio accepts zero to eight decimals and defaults to rounding. With `zero: "null"`, a zero denominator gives null and a zero numerator over a nonzero denominator gives zero. |
+
+Each statistic can select its `population`. Both choices use the rows remaining after
+`extract.select`. `observations` keeps repeated identities. `latestPerListing` chooses the
+most recent valid `observedAt` for each definition identity, with the later input row winning
+ties and undated rows following the same tie rule. Omitting the option keeps the ordinary
+preview items. Group observations on `observedAt` for a dated median or trend.
+`observedChange` takes a numeric `field`, a `listingField` and a `dateField`. It returns
+the difference between the last and first dated amounts for one supplied listing key.
+Mixed keys, fewer than two dated amounts at distinct instants, or conflicting endpoint
+amounts give null. All populations are local to the preview input.
