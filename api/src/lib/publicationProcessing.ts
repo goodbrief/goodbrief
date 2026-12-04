@@ -1,3 +1,4 @@
+import { storageBuckets } from "./storageBuckets.js";
 import type { UserPreferences } from "./userPreferences.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -176,7 +177,7 @@ export async function processPublicationIssue(articleId: string, userId: string,
     const { pageCount, text, chunks } = await withAttachmentWork(MAX_PDF_BYTES, async () => {
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
-    const bucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+    const bucket = storage.bucket(storageBuckets.attachments());
     const pdf = await readPrivateObject(bucket.file(issue.storage_path), MAX_PDF_BYTES);
     await writeFile(pdfPath, pdf);
     processor = await openPdf(pdf);

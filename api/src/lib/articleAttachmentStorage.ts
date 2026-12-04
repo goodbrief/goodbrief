@@ -1,10 +1,11 @@
+import { storageBuckets } from "./storageBuckets.js";
 import { Storage } from "@google-cloud/storage";
 import { getPool } from "./db.js";
 
 let storage: Storage | undefined;
 export function articleAttachmentBucket() {
   storage ??= new Storage();
-  return storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || process.env.GCS_BUCKET || "goodbrief-attachments");
+  return storage.bucket(storageBuckets.articleAttachments());
 }
 
 /** Trigger-backed outbox covers every deletion route, including feed cascades.

@@ -1,3 +1,4 @@
+import { storageBuckets } from "./storageBuckets.js";
 import { randomUUID } from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
 import { isPdfWorkerUrl } from "./cloudResources.js";
@@ -16,7 +17,7 @@ export async function openPdf(bytes: Buffer) {
     throw new Error("Private PDF processor is not configured");
   if (bytes.length < 5 || bytes.length > MAX_PDF || bytes.subarray(0, 5).toString() !== "%PDF-")
     throw new Error("Invalid PDF input");
-  const file = new Storage().bucket("goodbrief-parser-inputs").file(`parser-inputs/${randomUUID()}.pdf`);
+  const file = new Storage().bucket(storageBuckets.parserInputs()).file(`parser-inputs/${randomUUID()}.pdf`);
   await file.save(bytes, { resumable: false, contentType: "application/pdf",
     preconditionOpts: { ifGenerationMatch: 0 }, metadata: { cacheControl: "private, no-store" } });
   let closed = false;

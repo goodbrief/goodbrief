@@ -2,16 +2,16 @@
 // them through Bright Data once on insert and storing the bytes in our existing
 // GCS bucket. Subsequent reads come from GCS direct (no Bright Data cost).
 //
-// Pattern: SHA-1 the source URL → cached-images/<hash><ext> in goodbrief-attachments.
+// Pattern: SHA-1 the source URL → cached-images/<hash><ext> in the attachments bucket.
 // The article's image_url is rewritten to a public Cloud Run route that streams
 // the GCS object. Idempotent — re-uploading the same URL is a no-op (we check
 // existence before fetching).
 
+import { storageBuckets } from "./storageBuckets.js";
 import { createHash } from "crypto";
 import { fetchBinaryViaBrightData, type BrightDataCredential } from "./brightdata.js";
 import { safeFetch } from "./ssrf.js";
 
-const BUCKET = process.env.GCS_BUCKET || "goodbrief-attachments";
 const PUBLIC_BASE = process.env.PUBLIC_API_BASE || "https://api-app.goodbrief.co";
 
 async function getStorage() {
@@ -140,7 +140,7 @@ async function cacheImage(sourceUrl: string, fetcher: BinaryFetcher): Promise<st
   const probableExt = extFromUrl(sourceUrl) || ".jpg";
 
   const storage = await getStorage();
-  const bucket = storage.bucket(BUCKET);
+  const bucket = storage.bucket(storageBuckets.notesAndImages());
 
   // If the object already exists at the probable extension, reuse it (skip the
   // network round-trip entirely on re-sync).
@@ -190,7 +190,7 @@ export function cacheImageViaDirectFetch(sourceUrl: string): Promise<string> {
 /** Streaming read for the public /cached-image route. Throws if not found. */
 export async function readCachedImage(hash: string, ext: string): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
   const storage = await getStorage();
-  const file = storage.bucket(BUCKET).file(objectPath(hash, ext));
+  const file = storage.bucket(storageBuckets.notesAndImages()).file(objectPath(hash, ext));
   const [exists] = await file.exists();
   if (!exists) throw new Error("not found");
   const [metadata] = await file.getMetadata();

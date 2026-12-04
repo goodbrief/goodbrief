@@ -29,6 +29,10 @@ encryption on this key, not decryption; keep recovery access separate. This
 key is not the provider-credential key. Unit tests use synthetic snapshots
 and a fake KMS transport; local development needs no cloud key.
 
+The API, recap job and private parser can use installation-specific Cloud Storage
+buckets. See the [storage bindings, defaults and legacy settings](../docs-site/src/content/docs/self-host/deployment-settings.md#storage-buckets).
+Local unit tests exercise these bindings with synthetic storage.
+
 ## Privacy checks before pushing
 
 Run `scripts/hooks/install.sh` once per clone to set its local `core.hooksPath`.

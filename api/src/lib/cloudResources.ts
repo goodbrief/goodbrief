@@ -2,16 +2,19 @@
 // once per process, even where the caller must return a generic delivery/auth error.
 const reported = new Set<string>();
 
-function setting(name: string, fallback: string, form: RegExp): string {
-  const value = process.env[name] || fallback;
-  if (form.test(value)) return value;
-
-  const message = `Invalid deployment setting ${name}: expected ${form.source}`;
+export function invalidDeploymentSetting(name: string, expected: string): never {
+  const message = `Invalid deployment setting ${name}: expected ${expected}`;
   if (!reported.has(name)) {
     console.error(message);
     reported.add(name);
   }
   throw new Error(message);
+}
+
+function setting(name: string, fallback: string, form: RegExp): string {
+  const value = process.env[name] || fallback;
+  if (form.test(value)) return value;
+  return invalidDeploymentSetting(name, form.source);
 }
 
 const runName = /^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/;

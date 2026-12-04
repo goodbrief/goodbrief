@@ -1,3 +1,4 @@
+import { storageBuckets } from "./storageBuckets.js";
 import { adapterRecaps } from "../adapters/registry.js";
 /**
  * Text-to-Speech for podcast audio from digest content — per-user provider
@@ -21,7 +22,7 @@ export type { TtsProvider } from "./ttsConfig.js";
 import { callLLMWithRetry } from "./llm.js";
 import { getUserAIPreferences, resolveLLMCredential, type CredentialKeyId, type KeySource } from "./llmCredentials.js";
 import { reserveLLMBudget, releaseLLMBudget, recordLLMUsage, normalizeUsage } from "./llmUsage.js";
-import { PODCAST_BUCKET, privateRecapAudioReference } from "./recapAudioStorage.js";
+import { privateRecapAudioReference } from "./recapAudioStorage.js";
 
 const XAI_TTS_URL = "https://api.x.ai/v1/tts";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -199,6 +200,7 @@ export async function generateDigestAudio(
   markdownText: string,
   createdAt: Date,
 ): Promise<{ audioUrl: string; durationSeconds: number; fileSize: number }> {
+  const bucket = storage.bucket(storageBuckets.audio());
   const cfg = await resolveTts(userId);
   const intro = spokenIntro(digestType, createdAt);
   const body = markdownToSpeechText(markdownText, cfg.provider);
@@ -234,7 +236,7 @@ export async function generateDigestAudio(
 
   // A superseded request must never overwrite the bytes of a newer saved episode.
   const gcsPath = `${userId}/${digestId}-${randomUUID()}.${ext}`;
-  const file = storage.bucket(PODCAST_BUCKET).file(gcsPath);
+  const file = bucket.file(gcsPath);
   await file.save(audioBuffer, {
     contentType,
     metadata: { cacheControl: "private, no-store" },

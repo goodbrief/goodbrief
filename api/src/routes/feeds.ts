@@ -1,3 +1,4 @@
+import { storageBuckets } from "../lib/storageBuckets.js";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { agentNewsUrl } from "../lib/agentNews.js";
@@ -1006,7 +1007,7 @@ feedsRoutes.delete("/:id", requireAuth, async (c) => {
     if (publicationFiles.length > 0) {
       const { Storage } = await import("@google-cloud/storage");
       const storage = new Storage();
-      const bucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+      const bucket = storage.bucket(storageBuckets.attachments());
       await Promise.all(publicationFiles.map((row) => bucket.file(row.storage_path).delete().catch(() => undefined)));
     }
     const result = await query(

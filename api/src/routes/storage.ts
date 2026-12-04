@@ -1,6 +1,7 @@
 /**
  * Storage proxy routes for private Cloud Storage objects.
  */
+import { proxyBucket } from "../lib/storageBuckets.js";
 import { Hono } from "hono";
 import { Readable } from "stream";
 import { requireAuth } from "../middleware/auth.js";
@@ -10,14 +11,8 @@ import { readPrivateObject } from "../lib/boundedStorage.js";
 
 export const storageRoutes = new Hono();
 
-const BUCKET_NAME = process.env.GCS_BUCKET || "goodbrief-attachments";
-const ALLOWED_BUCKETS = new Set(["note-attachments", "imports"]);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const PATH_TRAVERSAL_RE = /(^|\/)\.\.(\/|$)|\\|\0|^\//;
-
-function validateBucket(name: string) {
-  if (!ALLOWED_BUCKETS.has(name)) throw new Error(`Invalid bucket: ${name}`);
-}
 
 // Object keys start with the user ID. The API validates the logical bucket separately.
 function gcsPath(_bucket: string, path: string): string {
@@ -50,7 +45,7 @@ storageRoutes.post("/upload", requireAuth, async (c) => {
     return c.json({ error: "Missing file, path, or bucket" }, 400);
   }
 
-  validateBucket(bucket);
+  const bucketName = proxyBucket(bucket);
 
   if (file.size > MAX_UPLOAD_BYTES) {
     return c.json({ error: `File exceeds ${MAX_UPLOAD_BYTES} bytes` }, 413);
@@ -67,7 +62,7 @@ storageRoutes.post("/upload", requireAuth, async (c) => {
   const fullPath = gcsPath(bucket, safePath);
 
   const storage = await getStorage();
-  const gcsFile = storage.bucket(BUCKET_NAME).file(fullPath);
+  const gcsFile = storage.bucket(bucketName).file(fullPath);
 
   // ifGenerationMatch:0 = create-only. Blocks silent overwrite of an existing object
   // (defense-in-depth: a client bug or a malicious actor with valid creds can't clobber
@@ -126,11 +121,11 @@ storageRoutes.get("/download", requireAuth, async (c) => {
     return c.json({ error: "Forbidden" }, 403);
   }
 
-  validateBucket(bucket);
+  const bucketName = proxyBucket(bucket);
 
   const fullPath = gcsPath(bucket, path);
   const storage = await getStorage();
-  const gcsFile = storage.bucket(BUCKET_NAME).file(fullPath);
+  const gcsFile = storage.bucket(bucketName).file(fullPath);
 
   const [exists] = await gcsFile.exists();
   if (!exists) return c.json({ error: "File not found" }, 404);
@@ -167,7 +162,7 @@ storageRoutes.get("/signed-url", requireAuth, async (c) => {
   if (!bucket || !path) {
     return c.json({ error: "Missing bucket or path" }, 400);
   }
-  validateBucket(bucket);
+  const bucketName = proxyBucket(bucket);
 
   if (PATH_TRAVERSAL_RE.test(path)) {
     return c.json({ error: "Invalid path" }, 400);
@@ -182,10 +177,11 @@ storageRoutes.get("/signed-url", requireAuth, async (c) => {
 
   const fullPath = gcsPath(bucket, path);
   const storage = await getStorage();
-  const [exists] = await storage.bucket(BUCKET_NAME).file(fullPath).exists();
+  const file = storage.bucket(bucketName).file(fullPath);
+  const [exists] = await file.exists();
   if (!exists) return c.json({ error: "File not found" }, 404);
 
-  const [url] = await storage.bucket(BUCKET_NAME).file(fullPath).getSignedUrl({
+  const [url] = await file.getSignedUrl({
     version: "v4",
     action: "read",
     expires: Date.now() + ttlSec * 1000,
@@ -230,9 +226,10 @@ storageRoutes.post("/delete", requireAuth, async (c) => {
     return c.json({ error: "Missing bucket or paths" }, 400);
   }
 
-  validateBucket(bucket);
+  const bucketName = proxyBucket(bucket);
 
   const storage = await getStorage();
+  const physicalBucket = storage.bucket(bucketName);
   const deleted: string[] = [];
 
   for (const p of paths) {
@@ -240,7 +237,7 @@ storageRoutes.post("/delete", requireAuth, async (c) => {
     if (!p.startsWith(`${userId}/`)) continue;
     const fullPath = gcsPath(bucket, p);
     try {
-      await storage.bucket(BUCKET_NAME).file(fullPath).delete();
+      await physicalBucket.file(fullPath).delete();
       deleted.push(p);
     } catch {
       // ignore missing files

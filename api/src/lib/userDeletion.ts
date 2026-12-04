@@ -1,3 +1,4 @@
+import { configuredImportUploadBucket, storageBuckets } from "./storageBuckets.js";
 import { c0Controls } from "./controlCharacters.js";
 import crypto from "node:crypto";
 import { Storage } from "@google-cloud/storage";
@@ -105,9 +106,12 @@ async function deleteUserStorage(userId: string): Promise<Record<string, number>
   const storage = new Storage();
   const prefix = `${userId}/`;
   const bucketNames = new Set([
-    process.env.GCS_ATTACHMENTS_BUCKET || process.env.GCS_BUCKET || "goodbrief-attachments",
-    "goodbrief-podcast",
+    storageBuckets.articleAttachments(),
+    storageBuckets.audio(),
   ]);
+  const importUploads = configuredImportUploadBucket();
+  if (importUploads) bucketNames.add(importUploads);
+  const backupName = storageBuckets.backups();
   const results: Record<string, number> = {};
 
   for (const bucketName of bucketNames) {
@@ -131,7 +135,7 @@ async function deleteUserStorage(userId: string): Promise<Record<string, number>
   // Rewrite every live backup that contains this UID so account erasure does
   // not leave the identity in the ordinary 365-day backup set. GCS soft-delete
   // may retain the replaced generation for its bucket-level seven-day window.
-  const backups = storage.bucket("goodbrief-backups");
+  const backups = storage.bucket(backupName);
   const [authBackups] = await backups.getFiles({ prefix: "firebase-auth/" });
   let scrubbedRecords = 0;
   let rewrittenFiles = 0;
@@ -149,8 +153,8 @@ async function deleteUserStorage(userId: string): Promise<Record<string, number>
     scrubbedRecords += scrubbed.removed;
     rewrittenFiles += 1;
   }
-  results["goodbrief-backups/firebase-auth-records"] = scrubbedRecords;
-  results["goodbrief-backups/firebase-auth-files"] = rewrittenFiles;
+  results[`${backupName}/firebase-auth-records`] = scrubbedRecords;
+  results[`${backupName}/firebase-auth-files`] = rewrittenFiles;
 
   return results;
 }

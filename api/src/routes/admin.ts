@@ -1,3 +1,4 @@
+import { storageBuckets } from "../lib/storageBuckets.js";
 import { defaultTickers as DEFAULT_SYMBOLS } from "../adapters/registry.js";
 import { Hono } from "hono";
 import { requireAuth, requireAdmin, requireScheduler } from "../middleware/auth.js";
@@ -407,14 +408,15 @@ adminRoutes.post("/migrate-admin-claims", requireScheduler, async (c) => {
 
 /* ─── Backup Firebase Auth users to GCS (cron only) ──────────────────────── */
 // Exports the full Firebase Auth user list (UID, email, display_name, created_at, last_sign_in)
-// to gs://goodbrief-backups/firebase-auth/<ISO date>.json. Bucket lifecycle deletes after 365d.
+// to firebase-auth/<ISO date>.json in the directory backup bucket. Bucket lifecycle deletes after 365d.
 // Designed to recover from accidental mass-delete: if Firebase Auth gets wiped, we can re-create
 // users with the same UIDs so existing DB rows still resolve.
 
 adminRoutes.post("/backup-users", requireScheduler, async (c) => {
-  const BACKUPS_BUCKET = "goodbrief-backups";
   let stage: "list-identities" | "write-directory" | "export-credentials" | "encrypt-credentials" | "write-encrypted-snapshot" = "list-identities";
   try {
+    const backups = storageBuckets.backups();
+    const vault = storageBuckets.recoveryVault();
     const users = [];
     let nextPageToken: string | undefined;
     do {
@@ -444,14 +446,14 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
       user_count: users.length,
       users,
     }, null, 2);
-    await storage.bucket(BACKUPS_BUCKET).file(path).save(payload, {
+    await storage.bucket(backups).file(path).save(payload, {
       contentType: "application/json",
       metadata: { cacheControl: "no-store" },
     });
     // Separate recovery boundary: the runtime can append but cannot read,
     // overwrite, list or delete snapshots. Existing mutable backups remain
     // available for per-user erasure. Retention/lifecycle: seven days.
-    await storage.bucket("goodbrief-recovery-vault").file(`firebase-auth/${date}/${crypto.randomUUID()}.json`).save(payload, {
+    await storage.bucket(vault).file(`firebase-auth/${date}/${crypto.randomUUID()}.json`).save(payload, {
       contentType: "application/json", preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { cacheControl: "private, no-store" },
     });
@@ -464,7 +466,7 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
     stage = "encrypt-credentials";
     const recovery = await encryptAuthRecovery(snapshot, name);
     stage = "write-encrypted-snapshot";
-    await storage.bucket("goodbrief-recovery-vault").file(name).save(JSON.stringify(recovery), {
+    await storage.bucket(vault).file(name).save(JSON.stringify(recovery), {
       contentType: "application/json", preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { cacheControl: "private, no-store" },
     });
@@ -476,11 +478,11 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
       source: "api",
       functionName: "audit-backup-users",
       level: "warn",
-      message: `backup-users exported ${users.length} Firebase users to gs://${BACKUPS_BUCKET}/${path}`,
+      message: `backup-users exported ${users.length} Firebase users to gs://${backups}/${path}`,
       details: { user_count: users.length, path, request_ip: c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || null },
     });
 
-    return c.json({ user_count: users.length, path: `gs://${BACKUPS_BUCKET}/${path}` });
+    return c.json({ user_count: users.length, path: `gs://${backups}/${path}` });
   } catch {
     // Never propagate SDK/Gaxios exceptions containing credentials or records.
     console.error("backup-users failed", { stage });

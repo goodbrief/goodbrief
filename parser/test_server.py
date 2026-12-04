@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from server import validate_source, InputError, run, child_limits, inspect, process, PARSER_COMMANDS
+from server import parser_input_bucket, validate_source, InputError, run, child_limits, inspect, process, PARSER_COMMANDS
 from managed_probe import fixture, main as prove_managed_engine
 
 VALID = "https://storage.googleapis.com/goodbrief-parser-inputs/parser-inputs/00000000-0000-0000-0000-000000000000.pdf?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Signature=test"
@@ -29,6 +29,30 @@ class ParserTests(unittest.TestCase):
         for bad in ["http://169.254.169.254/", VALID.replace("storage.googleapis.com", "storage.googleapis.com.attacker.test"),
                     VALID.replace("parser-inputs/", "other/"), VALID.replace("https:", "http:"), VALID.split("?")[0]]:
             with self.assertRaises(InputError): validate_source(bad)
+
+    def test_parser_input_bucket_binding(self):
+        for settings, expected in [
+            ({}, "goodbrief-parser-inputs"),
+            ({"STORAGE_BUCKET_PARSER_INPUTS": "", "INPUT_BUCKET": ""}, "goodbrief-parser-inputs"),
+            ({"STORAGE_BUCKET_PARSER_INPUTS": "", "INPUT_BUCKET": "example-existing"}, "example-existing"),
+            ({"STORAGE_BUCKET_PARSER_INPUTS": "example.input_1", "INPUT_BUCKET": "example-existing"}, "example.input_1"),
+        ]:
+            with self.subTest(settings=settings), patch.dict(os.environ, settings, clear=True):
+                self.assertEqual(parser_input_bucket(), expected)
+                with patch("server.INPUT_BUCKET", parser_input_bucket()):
+                    source = VALID.replace("goodbrief-parser-inputs", expected)
+                    self.assertEqual(validate_source(source), source)
+                    for other in {"example-other", expected + "-other", expected.replace(".", "x")} - {expected}:
+                        with self.assertRaises(InputError):
+                            validate_source(VALID.replace("goodbrief-parser-inputs", other))
+
+    def test_parser_rejects_invalid_bucket_before_accepting_inputs(self):
+        for name in ["STORAGE_BUCKET_PARSER_INPUTS", "INPUT_BUCKET"]:
+            for value in ["ab", "a" * 64, "-abc", "abc.", "Mixed", "a/b", "abc\n",
+                          "goog-name", "a-google-name", "a-g00gle-name", "999.2.3.4"]:
+                with patch.dict(os.environ, {name: value}, clear=True):
+                    with self.assertRaisesRegex(ValueError, name + ": expected a 3-63 character bucket name"):
+                        parser_input_bucket()
 
     def test_actual_google_engine_and_existing_sandbox(self):
         prove_managed_engine()

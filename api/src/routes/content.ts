@@ -1,3 +1,4 @@
+import { storageBuckets } from "../lib/storageBuckets.js";
 import type { FeedRow } from "../feeds/types.js";
 import { adapters } from "../adapters/registered.js";
 import { newsletterFor } from "../adapters/registry.js";
@@ -290,7 +291,7 @@ contentRoutes.post("/notes", requireAuth, async (c) => {
     // Download from GCS
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
-    const bucket = storage.bucket(process.env.GCS_IMPORTS_BUCKET || "goodbrief-imports");
+    const bucket = storage.bucket(storageBuckets.imports());
     const [fileBuffer] = await bucket.file(storagePath).download();
 
     const ext = storagePath.split(".").pop()?.toLowerCase();
@@ -305,7 +306,7 @@ contentRoutes.post("/notes", requireAuth, async (c) => {
       const attachmentPrefix = `${userId}/${sessionId}`;
       const pathMap = new Map<string, string>();
 
-      const attachmentBucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+      const attachmentBucket = storage.bucket(storageBuckets.attachments());
 
       for (const [path, entry] of Object.entries(zip.files)) {
         if (entry.dir) continue;
@@ -415,7 +416,7 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
     // Download PDF from GCS
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
-    const bucket = storage.bucket(process.env.GCS_IMPORTS_BUCKET || "goodbrief-imports");
+    const bucket = storage.bucket(storageBuckets.imports());
     const [fileBuffer] = await bucket.file(storagePath).download();
 
     const base64 = fileBuffer.toString("base64");
@@ -457,7 +458,7 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
     }
 
     // Save original PDF to attachments bucket
-    const attachmentBucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+    const attachmentBucket = storage.bucket(storageBuckets.attachments());
     const attachmentPath = `${userId}/${noteId}/${cleanFileName}`;
     const attachments: Record<string, unknown>[] = [];
 

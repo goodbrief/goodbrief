@@ -1,3 +1,4 @@
+import { storageBuckets } from "../../lib/storageBuckets.js";
 import { isSourceStopped } from "../following.js";
 import { randomUUID } from "node:crypto";
 import { query, queryRows } from "../../lib/db.js";
@@ -74,7 +75,7 @@ async function ingest(feed: FeedRow, candidate: PublicationCandidate): Promise<s
   const storagePath = `${feed.user_id}/publications/${articleId}/${fileName}`;
   const { Storage } = await import("@google-cloud/storage");
   const storage = new Storage();
-  const bucket = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments");
+  const bucket = storage.bucket(storageBuckets.attachments());
   await bucket.file(storagePath).save(pdf, {
     contentType: "application/pdf",
     preconditionOpts: { ifGenerationMatch: 0 },

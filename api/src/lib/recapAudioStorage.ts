@@ -1,15 +1,14 @@
+import { storageBuckets } from "./storageBuckets.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { Storage } from "@google-cloud/storage";
 
-export const PODCAST_BUCKET = "goodbrief-podcast";
 const objectKey = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(?:mp3|wav)$/;
-const legacyPrefix = `https://storage.googleapis.com/${PODCAST_BUCKET}/`;
-const privatePrefix = `gs://${PODCAST_BUCKET}/`;
 
 /** Legacy records are interpreted as object references, never fetched as URLs. */
 export function recapAudioObject(value: string, owner: string): string | null {
-  const prefix = [privatePrefix, legacyPrefix].find(candidate => value.startsWith(candidate));
+  const bucket = storageBuckets.audio();
+  const prefix = [`gs://${bucket}/`, `https://storage.googleapis.com/${bucket}/`].find(candidate => value.startsWith(candidate));
   if (!prefix) return null;
   const key = value.slice(prefix.length);
   return objectKey.test(key) && key.startsWith(`${owner}/`) ? key : null;
@@ -17,7 +16,7 @@ export function recapAudioObject(value: string, owner: string): string | null {
 
 export function privateRecapAudioReference(key: string): string {
   if (!objectKey.test(key)) throw new Error("Invalid recap audio object");
-  return privatePrefix + key;
+  return `gs://${storageBuckets.audio()}/${key}`;
 }
 
 export function recapAudioMime(key: string): string {
@@ -54,7 +53,7 @@ export const recapAudioHeaders = {
 const storage = new Storage();
 
 export async function serveRecapAudioObject(key: string, request: Request): Promise<Response> {
-  const file = storage.bucket(PODCAST_BUCKET).file(key);
+  const file = storage.bucket(storageBuckets.audio()).file(key);
   try {
     const [metadata] = await file.getMetadata();
     const size = Number(metadata.size);

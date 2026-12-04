@@ -1,8 +1,8 @@
 import { Readable } from "node:stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const storage = vi.hoisted(() => ({ getMetadata: vi.fn(), createReadStream: vi.fn(), file: vi.fn() }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const storage = vi.hoisted(() => ({ bucket: vi.fn(), getMetadata: vi.fn(), createReadStream: vi.fn(), file: vi.fn() }));
 vi.mock("@google-cloud/storage", () => ({
-  Storage: class { bucket() { return { file: storage.file }; } },
+  Storage: class { bucket = storage.bucket; },
 }));
 import { privateRecapAudioReference, recapAudioObject, recapAudioProof, serveRecapAudioObject, verifyRecapAudioProof } from "../recapAudioStorage.js";
 
@@ -12,10 +12,31 @@ describe("private recap audio storage", () => {
     new Request("https://example.com/podcast", { method, headers: range ? { Range: range } : {} });
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.stubEnv("STORAGE_BUCKET_AUDIO", undefined);
+    storage.bucket.mockReturnValue(storage);
     storage.file.mockReturnValue(storage);
     storage.getMetadata.mockResolvedValue([{ size: "10" }]);
     storage.createReadStream.mockImplementation((range?: { start: number; end: number }) =>
       Readable.from([Buffer.from("0123456789").subarray(range?.start ?? 0, range ? range.end + 1 : 10)]));
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("retains the original gs and HTTPS audio references and reads only the selected bucket", async () => {
+    for (const value of [undefined, "", "example-audio"]) {
+      vi.stubEnv("STORAGE_BUCKET_AUDIO", value);
+      const bucket = value || "goodbrief-podcast";
+      expect(privateRecapAudioReference(key)).toBe(`gs://${bucket}/${key}`);
+      for (const prefix of ["gs://", "https://storage.googleapis.com/"]) {
+        expect(recapAudioObject(`${prefix}${bucket}/${key}`, "test-user")).toBe(key);
+        expect(recapAudioObject(`${prefix}${bucket}/${key}`, "other-user")).toBeNull();
+        const otherBucket = value ? "goodbrief-podcast" : "example-audio";
+        expect(recapAudioObject(`${prefix}${otherBucket}/${key}`, "test-user")).toBeNull();
+      }
+      expect((await serveRecapAudioObject(key, request("HEAD"))).status).toBe(200);
+      expect(storage.bucket).toHaveBeenLastCalledWith(bucket);
+      expect(storage.file).toHaveBeenLastCalledWith(key);
+    }
   });
 
   it("accepts private references and the legacy form only for the same owner", () => {

@@ -1,3 +1,4 @@
+import { storageBuckets } from "../lib/storageBuckets.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
@@ -112,7 +113,7 @@ publicationRoutes.post("/upload-url", requireAuth, async (c) => {
     const path = `${userId}/publication-imports/${randomUUID()}/${fileName}`;
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
-    const file = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments").file(path);
+    const file = storage.bucket(storageBuckets.attachments()).file(path);
     const headers={'Content-Type':'application/pdf','x-goog-content-length-range':`${size},${size}`,'x-goog-if-generation-match':'0'};
     const [url] = await file.getSignedUrl({
       version: "v4", action: "write", expires: Date.now() + 15 * 60 * 1000,
@@ -134,7 +135,7 @@ publicationRoutes.post("/import", requireAuth, async (c) => {
     if (!path.startsWith(`${userId}/publication-imports/`)) return c.json({ error: "Invalid publication upload" }, 403);
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
-    const file = storage.bucket(process.env.GCS_ATTACHMENTS_BUCKET || "goodbrief-attachments").file(path);
+    const file = storage.bucket(storageBuckets.attachments()).file(path);
     const [metadata] = await file.getMetadata();
     const size = Number(metadata.size || 0);
     if (!size || size > MAX_PDF_BYTES || metadata.contentType !== "application/pdf") return c.json({ error: "Uploaded object is not a valid PDF" }, 400);

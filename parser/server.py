@@ -26,7 +26,24 @@ MAX_OUTPUT = 12 * 1024 * 1024
 MAX_TEXT = 8 * 1024 * 1024
 MAX_PAGES = 300
 PARSER_COMMANDS = frozenset({"gs"})
-INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "goodbrief-parser-inputs")
+
+
+def parser_input_bucket():
+    for setting in ("STORAGE_BUCKET_PARSER_INPUTS", "INPUT_BUCKET"):
+        value = os.environ.get(setting)
+        if not value:
+            continue
+        if (re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]", value)
+                and not re.search(r"^goog|g[o0]{2}gle", value)
+                and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", value)):
+            return value
+        raise ValueError(f"Invalid deployment setting {setting}: expected a 3-63 character bucket name "
+                         "using lowercase letters, digits, dots, hyphens or underscores, starting and ending "
+                         "with a letter or digit, without a goog prefix, reserved Google name or dotted IP address")
+    return "goodbrief-parser-inputs"
+
+
+INPUT_BUCKET = parser_input_bucket()
 
 
 class InputError(Exception):
