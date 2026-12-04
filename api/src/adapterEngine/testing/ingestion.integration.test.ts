@@ -605,6 +605,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query(read("db/migrations/adapter-authoring.down.sql"));
       await client.query(read("db/migrations/adapter-records.down.sql"));
       await client.query(read("db/migrations/adapter-ingestion.down.sql"));
       expect((await client.query("SELECT to_regclass('adapter_records') name")).rows[0].name).toBeNull();

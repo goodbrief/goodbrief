@@ -72,6 +72,8 @@ export interface LLMRequest {
   credentialPolicy?: "default" | "user-only" | "paid-research";
   responseSchema?: JsonSchema; // structured JSON output (object schema)
   maxTokens?: number;
+  /** Include provider-reported total tokens for a caller with a separate hard budget. */
+  reportTokenCost?: boolean;
   /** Omit our output cap; reserve against the actual route's model ceiling. */
   useProviderOutputLimit?: boolean;
   feature?: string; // usage-tracking label (e.g. 'recap','article-chat'); see llmUsage.ts
@@ -129,6 +131,7 @@ export interface GeminiCandidate {
 }
 
 export interface LLMResult {
+  tokenCost?: number | null;
   text: string;
   inputBudget?: Record<string, unknown>;
   finishReason?: string;
@@ -630,6 +633,7 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
         const sources = geminiGroundedSources(data?.candidates?.[0]);
         return {
           text: nativeText(data),
+          ...(req.reportTokenCost ? { tokenCost: data?.usageMetadata?.totalTokenCount ?? null } : {}),
           ...(prepared ? { inputBudget: prepared.metadata } : {}),
           ...(data?.candidates?.[0]?.finishReason ? { finishReason: data.candidates[0].finishReason } : {}),
           functionCall: fc ? { name: fc.name, args: fc.args } : null,
@@ -667,6 +671,7 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
         .map((a) => ({ url: a.url_citation.url as string, title: a.url_citation.title as string | undefined }));
       return {
         text: (msg.content || "").trim(),
+        ...(req.reportTokenCost ? { tokenCost: data?.usage?.total_tokens ?? null } : {}),
         ...(prepared ? { inputBudget: prepared.metadata } : {}),
         ...(data?.choices?.[0]?.finish_reason ? { finishReason: data.choices[0].finish_reason } : {}),
         functionCall: call,

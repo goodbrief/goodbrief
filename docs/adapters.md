@@ -94,7 +94,7 @@ for public-address checks and pinned DNS.
 
 The record handlers require an `AdapterRecordStore`. When wiring a store, call
 `mountAdapterRecordRoutes(app, { store, requireAuth, gate })` before mounting the MCP router.
-An omitted gate reads `ADAPTER_ENGINE` at mount time and enables the handlers only for `true`.
+Pass the resolved deployment gate explicitly. Omitting it keeps the handlers disabled.
 The public app currently has no store wired.
 
 Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
@@ -281,7 +281,7 @@ version, starting at zero. Each binding pins a version, publication mode (`item`
 `issue`) and search choice. A new version does not change the executor. Binding and
 resuming require explicit confirmation by the authenticated feed owner. Internal MCP
 delegation and cron identities cannot confirm. The store supports reconfirming the
-same pin to promote a shadow binding. Authoring HTTP routes are reserved for A3.
+same pin to promote a shadow binding. The owner-reviewed authoring workflow is described below.
 
 The verified webhook enqueues the body selected by the pinned extraction format.
 Shadow delivery waits for a successful preview before invoking the ordinary handler.
@@ -455,6 +455,67 @@ remains available to its owner.
 Apply the additive C4 migration after A2 as the baseline owner, before enabling
 the engine. Fresh databases include both migrations.
 
+### Owner-reviewed authoring
+
+With the resolved ingestion gate enabled, the API mounts `/api/adapter-authoring`.
+Use an authenticated owner session and JSON request bodies. For a saved-search
+newsletter, the public layouts definition and its recorded fixtures are in
+`api/src/adapterEngine/examples/saved-search-alerts/`.
+
+1. POST `/proposals` with `candidate`, `baseRevision` and `samples`. Omit
+   `definitionId` for a new draft at revision zero. To edit, submit the owned
+   definition ID and its current revision. A draft parent holds the audit
+   history. Its first executable version requires confirmation.
+2. Supply one to eight `positive` and one to eight `negative` preview inputs
+   inside `samples`. Newsletter samples contain the envelope and body. Crawler
+   samples contain the URL and recorded response body. Optional `samples.now`
+   fixes epoch milliseconds for rolling windows and defaults to zero.
+   Each body is limited to 128 KiB. The canonical candidate and combined
+   fixtures each allow 256 KiB, with up to 256 proposals per owner. Proposal
+   writes and replays share minute limits of 30 per definition and 120 per owner.
+   MCP also applies its existing 256 KiB request limit.
+3. POST `/test` with the returned `proposalId`. GET `/proposals/:id` to
+   review the candidate, SHA-256 digests and result. Results report items,
+   rejected rows, field diagnostics, the ingestion outcome and a pass flag for
+   each sample. An envelope mismatch is reported as `unmatched`.
+   Positives must produce items or a recognized empty result. Negatives must
+   produce zero items without extraction errors. The combined report allows
+   1 MiB. Render its strings as text.
+4. POST `/receipts` with the reviewed `proposalId`, `candidateDigest`,
+   `fixtureDigest`, `baseRevision` and `operation` set to `confirm`. To bind a
+   feed, include `binding` with `feedId`, `mode` (`shadow` or `active`),
+   `publishMode` (`item` or `issue`) and boolean `includeInSearch`. POST
+   `/confirm` with that exact object as `intent` and the returned `receipt`.
+   Receipts expire after 15 minutes. Each edit or new receipt invalidates
+   prior receipts for the definition. Consumption, version CAS, binding and
+   audit commit together.
+5. To restore previously confirmed content, use its original proposal and
+   digests with `operation: "rollback"` and the current base revision. Mint
+   and consume a fresh receipt. Restoration appends a version. Existing feeds
+   retain their A2 version pins. A conflicting bind aborts the transaction.
+
+MCP exposes `propose_adapter`, `test_adapter_proposal` and
+`get_adapter_proposal_result` to connections granted both `articles:read` and
+the `sources` write permission. Receipt operations require a verified owner
+HTTP session.
+
+POST `/model` with `samples`, `baseRevision` and optionally `definitionId` to
+request a candidate using the owner's Gemini credential. This sends the supplied
+samples to the model. Each call uses the repository default model, one attempt,
+an 8,192-token output ceiling and a 30-second deadline. The authoring budget
+uses tokens, with a cap of 262,144 per owner per UTC day and four requests per
+owner per minute. The server reserves input and output capacity before generation,
+then commits metered usage or releases a known unbilled failure. A crash or
+unknown charge leaves the full reservation charged. A meter reading above
+the reserved ceiling blocks further generation for that owner and UTC day.
+Invalid output is discarded. Before a new definition exists, model calls share
+one archived audit parent per owner and source kind. A valid candidate gets
+its own draft. Audit events contain operation names and digests. Ingestion
+uses the confirmed JSON.
+
+Fresh baselines include the authoring tables. For an existing database, apply the
+A2 migration first, keep the gate off and run the following as the baseline owner.
+
 ```sh
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
@@ -499,3 +560,12 @@ For a schema rollback, first run any required binding copy rollbacks, disable
 the engine and preserve required observation history. Run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-records.down.sql`
 before the A2 schema rollback. The C4 down migration retains A2 records and articles.
+
+  --file tools/db/migrations/adapter-authoring.up.sql \
+  --file tools/db/migrations/adapter-authoring-privileges.sql
+```
+
+To remove authoring storage, stop authoring traffic, disable the gate and
+preserve any required proposals, receipts and cost history. Run
+`psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-authoring.down.sql`
+before any A2 rollback. Confirmed versions, bindings and A2 audit history stay in A2 storage.

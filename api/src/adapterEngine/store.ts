@@ -1,3 +1,4 @@
+import { canonicalJson } from "./canonicalJson.js";
 import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { internalRequestOwner } from "../lib/internalUserRequest.js";
@@ -10,7 +11,7 @@ import { validateDefinition } from "./validate.js";
 
 export { upsertRecords } from "./publication.js";
 
-async function appendAudit(client: PoolClient, owner: string, definitionId: string, action: string, digest: string | null) {
+export async function appendAudit(client: PoolClient, owner: string, definitionId: string, action: string, digest: string | null) {
   const result = await client.query(`INSERT INTO adapter_audit_events (user_id,definition_id,actor,action,digest)
     SELECT user_id,id,user_id,$3,$4 FROM adapter_definitions WHERE user_id=$1 AND id=$2`,
     [owner, definitionId, action, digest]);
@@ -29,16 +30,21 @@ export function createDefinition(owner: string, name: string, kind: Definition["
   });
 }
 
-export async function saveVersion(owner: string, definitionId: string, expectedBase: number, value: unknown) {
+// Receipt consumption, version CAS and optional feed binding share one commit.
+function inTransaction<T>(client: PoolClient | undefined, work: (c: PoolClient) => Promise<T>) {
+  requireEngine();
+  return client ? work(client) : transaction(work);
+}
+
+export async function saveVersion(owner: string, definitionId: string, expectedBase: number, value: unknown, client?: PoolClient) {
   requireEngine();
   if (!Number.isSafeInteger(expectedBase) || expectedBase < 0 || expectedBase >= 2_147_483_647)
     throw new Error("Invalid expected base version");
   const definition = validateDefinition(value);
-  const json = JSON.stringify(definition, (_, v) => v && typeof v === "object" && !Array.isArray(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+  const json = canonicalJson(definition);
   if (Buffer.byteLength(json) > 256 * 1024) throw new Error("Definition exceeds storage limit");
   const digest = createHash("sha256").update(json).digest("hex");
-  return transaction(async client => {
+  return inTransaction(client, async client => {
     const { rows: [d] } = await client.query(`SELECT current_version_id FROM adapter_definitions
       WHERE id=$2 AND user_id=$1 AND kind=$3 AND status <> 'archived' FOR UPDATE`, [owner, definitionId, definition.kind]);
     if (!d) throw new Error("Definition unavailable");
@@ -61,11 +67,11 @@ export interface BindingApproval {
   confirmed: true; feedId: string; versionId: string;
   mode: "shadow" | "active"; publishMode: "item" | "items" | "issue"; includeInSearch: boolean;
 }
-export async function bindFeed(owner: string, approval: BindingApproval, session: Context): Promise<string> {
+export async function bindFeed(owner: string, approval: BindingApproval, session: Context, client?: PoolClient): Promise<string> {
   if (approval.confirmed !== true || !owner || session.get("userId") !== owner ||
     session.get("isCron") !== false || internalRequestOwner(session.req.raw))
     throw new Error("Owner confirmation required");
-  return transaction(async client => {
+  return inTransaction(client, async client => {
     const { rows: [b] } = await client.query(`INSERT INTO feed_adapter_bindings
       (user_id,feed_id,definition_version_id,mode,publish_mode,include_in_search)
       SELECT $1,f.id,v.id,$4,$5,$6 FROM feeds f, adapter_definition_versions v

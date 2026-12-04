@@ -62,6 +62,8 @@ declare module "hono" {
   interface ContextVariableMap {
     userId: string;
     userEmail: string;
+    // Set only by requireAuth after Firebase session and MFA verification.
+    verifiedSessionOwner?: string;
     isCron: boolean;
     isAdmin: boolean;
   }
@@ -103,6 +105,7 @@ export async function requireAuth(c: Context, next: Next): Promise<Response | vo
     if (!await securitySessionAllowed(cached.uid, cached.security)) {
       return c.json({ error: "Additional verification required", code: "MFA_REQUIRED" }, 403);
     }
+    c.set("verifiedSessionOwner", cached.uid);
     c.set("userId", cached.uid);
     c.set("userEmail", cached.email);
     c.set("isCron", false);
@@ -156,6 +159,7 @@ export async function requireAuth(c: Context, next: Next): Promise<Response | vo
       security: evidence,
       exp: cacheExp,
     });
+    c.set("verifiedSessionOwner", decoded.uid);
     c.set("userId", decoded.uid);
     c.set("userEmail", decoded.email || "");
     c.set("isCron", false);

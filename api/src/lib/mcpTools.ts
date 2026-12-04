@@ -1,3 +1,4 @@
+import { authoringTools, executeAuthoringTool, type AuthoringService } from "../adapterEngine/authoring/mcp.js";
 import { adapterRecordTools, executeAdapterRecordTool, recordReadScope } from "../adapterEngine/mcpRecords.js";
 import type { AdapterRecordService } from "../adapterEngine/recordService.js";
 import type { McpWritePermission } from "./mcpAuth.js";
@@ -16,7 +17,7 @@ export type ToolDefinition = {
   _meta?: Record<string, unknown>;
 };
 
-export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService): ToolDefinition[] {
+export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService, authoring?: AuthoringService): ToolDefinition[] {
   return [
     ...readToolDefinitions
       .filter(tool => tool.scopes.some(scope => scopes.has(scope))
@@ -28,11 +29,13 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
         && (!tool.annotations.destructiveHint || writePermissions.has("destructive")))
       .map(({ permission: _permission, ...tool }) => tool),
+    ...(authoring && scopes.has("articles:read") && writePermissions.has("sources") ? authoringTools : []),
     ...(records && scopes.has(recordReadScope) ? adapterRecordTools : []),
   ];
 }
 
-export function toolWritePermission(name: string): McpWritePermission | null {
+export function toolWritePermission(name: string, authoring?: AuthoringService): McpWritePermission | null {
+  if (authoring && authoringTools.some(tool => tool.name === name)) return "sources";
   return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools].find(tool => tool.name === name)?.permission || null;
 }
 
@@ -43,7 +46,11 @@ export async function executeMcpTool(
   args: Record<string, unknown> = {},
   writePermissions: Set<string> = new Set(),
   records?: AdapterRecordService,
+  authoring?: AuthoringService,
 ): Promise<unknown> {
+  if (authoring && authoringTools.some(tool => tool.name === name)) {
+    return executeAuthoringTool(authoring, userId, scopes, writePermissions, name, args);
+  }
   if (records && adapterRecordTools.some(tool => tool.name === name)) {
     return executeAdapterRecordTool(records, userId, scopes, name, args);
   }

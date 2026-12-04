@@ -1,3 +1,5 @@
+import { authoringTools } from "../adapterEngine/authoring/mcp.js";
+import { AuthoringError } from "../adapterEngine/authoring/input.js";
 import { clientAddress } from "../lib/apiIngress.js";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -394,17 +396,18 @@ mcpRoutes.post("/mcp", async (c) => {
     }
     if (request?.method === "ping") return c.json({ jsonrpc: "2.0", id, result: {} });
     if (request?.method === "tools/list") {
-      return c.json({ jsonrpc: "2.0", id, result: { tools: listMcpTools(access.scopes, access.writePermissions, c.get("adapterRecordService")) } });
+      return c.json({ jsonrpc: "2.0", id, result: { tools: listMcpTools(access.scopes, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring")) } });
     }
     if (request?.method === "tools/call") {
       const started = Date.now();
       const name = String(request?.params?.name || "");
+      const isAuthoring = c.get("adapterAuthoring") && authoringTools.some(tool => tool.name === name);
       const args = request?.params?.arguments && typeof request.params.arguments === "object" ? request.params.arguments : {};
       try {
-        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"));
-        const writePermission = toolWritePermission(name);
+        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring"));
+        const writePermission = toolWritePermission(name, c.get("adapterAuthoring"));
         const payload = data as Record<string, unknown> & Partial<Record<"feed" | "article" | "story" | "tag" | "note" | "metric", { id?: string }>>;
-        const targetId = ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
+        const targetId = isAuthoring ? payload?.proposalId : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
           .map((key) => args[key]).find((value) => typeof value === "string")
           || [payload?.feed, payload?.article, payload?.story, payload?.tag, payload?.note, payload?.metric]
             .map((item) => item?.id).find((value) => typeof value === "string")
@@ -424,7 +427,7 @@ mcpRoutes.post("/mcp", async (c) => {
         });
       } catch (error: unknown) {
         const rawMessage = String((error as Error)?.message || "");
-        const safeMessage = error instanceof RecordServiceError || error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
+        const safeMessage = error instanceof AuthoringError || error instanceof RecordServiceError || error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
           ? rawMessage
           : "Tool call failed";
         if (safeMessage === "Tool call failed") {
@@ -437,8 +440,8 @@ mcpRoutes.post("/mcp", async (c) => {
              (user_id, token_id, tool_name, status, duration_ms, write_permission, target_id)
            VALUES ($1, $2, $3, 'error', $4, $5, $6)`,
           [access.userId, access.tokenId, name || "unknown", Date.now() - started,
-            toolWritePermission(name),
-            ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
+            toolWritePermission(name, c.get("adapterAuthoring")),
+            isAuthoring ? null : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
               .map((key) => args[key]).find((value) => typeof value === "string") || null],
         ).catch(() => undefined);
         return c.json({
