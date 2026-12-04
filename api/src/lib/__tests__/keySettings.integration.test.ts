@@ -14,8 +14,8 @@ describe.skipIf(!url)("write-only key merge in PostgreSQL", () => {
     try {
       expect(await merge({ gemini: "old", xai: "remove" }, { gemini: SAVED_KEY, xai: "", openrouter: "replacement", gemini_free_tier: true }))
         .toEqual({ gemini: "old", openrouter: "replacement", gemini_free_tier: true });
-      expect(await merge({ gemini: "old" }, {})).toEqual({});
-      expect(JSON.stringify(await merge({}, { gemini: SAVED_KEY }))).not.toContain(SAVED_KEY);
+      expect(await merge({ gemini: "old" }, {})).toEqual({ gemini: "old" });
+      expect(await merge({}, { gemini: SAVED_KEY })).toEqual({});
       expect(await merge({ gemini: "rotated" }, { gemini: SAVED_KEY })).toEqual({ gemini: "rotated" });
     } finally { await pool.end(); }
   });

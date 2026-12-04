@@ -643,20 +643,24 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
   let paramIdx = 2; // $1 is already the main partial
 
   if (Object.hasOwn(partial, "api_keys")) {
-    // A complete key-editor object: omitted/blank keys are cleared, the saved
-    // sentinel preserves the existing value without returning it to the client.
-    deepParts.push(`'api_keys', ${keySettingsMergeSql(paramIdx)}`);
-    deepValues.push(JSON.stringify(await encryptKeySettings(userId, partial.api_keys))); paramIdx++; delete partial.api_keys;
+    if (Object.keys(partial.api_keys).length) {
+      deepParts.push(`'api_keys', ${keySettingsMergeSql(paramIdx)}`);
+      deepValues.push(JSON.stringify(await encryptKeySettings(userId, partial.api_keys)));
+      paramIdx++;
+    }
+    delete partial.api_keys;
   }
   // The legacy newsletter editor also receives no stored secret. Merge its
   // non-secret fields rather than deleting a saved key on unrelated edits.
   if (partial.newsletter_config && typeof partial.newsletter_config === "object") {
     if (partial.newsletter_config.resend_api_key === SAVED_KEY) delete partial.newsletter_config.resend_api_key;
     const replacement = partial.newsletter_config.resend_api_key;
-    if (replacement !== undefined && (typeof replacement !== "string" || replacement.length > 16000 || replacement.startsWith("gbkey:")))
+    const clear = replacement === null || replacement === "";
+    if (replacement != null && (typeof replacement !== "string" || replacement.length > 16000 || replacement.startsWith("gbkey:")))
       return c.json({ error: "Invalid newsletter API key" }, 400);
     if (replacement) partial.newsletter_config.resend_api_key = await encryptProviderKey(userId, "newsletter_config.resend_api_key", replacement);
-    deepParts.push(`'newsletter_config', COALESCE(preferences->'newsletter_config','{}'::jsonb) || $${paramIdx}::jsonb`);
+    const merged = `COALESCE(preferences->'newsletter_config','{}'::jsonb) || $${paramIdx}::jsonb`;
+    deepParts.push(`'newsletter_config', (${merged})${clear ? " - 'resend_api_key'" : ""}`);
     deepValues.push(JSON.stringify(partial.newsletter_config)); paramIdx++; delete partial.newsletter_config;
   }
 

@@ -31,6 +31,25 @@ function open(tab: string) {
   </AppRouteProvider></MemoryRouter>);
 }
 
+describe("API Keys settings", () => {
+  it("sends explicit clears for a removed Bright Data key and zone and omits untouched blanks", async () => {
+    const marker = "Saved key (replace or clear)";
+    vi.mocked(fetchAISettingsPreferences).mockResolvedValue({
+      api_keys: { gemini: marker, brightdata: marker, brightdata_zone: "test-zone" },
+    });
+    open("keys");
+    const input = await screen.findByPlaceholderText("Your Bright Data API key");
+    expect(input).toHaveValue(marker);
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(saveUserPreferences).toHaveBeenCalledOnce());
+    const { api_keys } = vi.mocked(saveUserPreferences).mock.calls[0][0];
+    expect(JSON.parse(JSON.stringify(api_keys))).toEqual({
+      gemini: marker, gemini_free_tier: true, brightdata: "", brightdata_zone: "",
+    });
+  });
+});
+
 describe("Story settings guidance", () => {
   it.each([
     [{gemini:'masked',gemini_free_tier:true,gemini_grounding:'masked-paid'},'Key route: Paid Gemini key'],

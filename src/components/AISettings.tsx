@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import SettingsSectionHeader from "./settings/SettingsSectionHeader";
 import { useSettingsSurface } from "./settings/SettingsSurface";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouteField } from "@/hooks/useAppRoute";
 import { Eye, EyeOff, Key, FileText, Save, Check, ChevronDown, ChevronRight, ExternalLink, Newspaper, Plus, Trash2, RotateCcw, Info, Clock, Play, Loader2, Mail, Youtube, Sparkles, CalendarClock, Globe, Sun, TrendingUp, Headphones, Podcast, Languages } from "lucide-react";
 import { http } from "@/lib/http";
@@ -152,6 +152,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const { user } = useAuth();
+  const savedKeyFields = useRef(new Set<string>());
   const [geminiKey, setGeminiKey] = useState("");
   const [geminiFreeTier, setGeminiFreeTier] = useState(true);
   const [geminiGroundingKey, setGeminiGroundingKey] = useState("");
@@ -330,6 +331,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
         setRecapOutputLanguage(supportedRecapLanguages.some((language) => language.code === savedRecapLanguage)
           ? savedRecapLanguage
           : defaultRecapLanguage);
+        savedKeyFields.current = new Set(Object.keys(p.api_keys || {}));
         setGeminiKey(p.api_keys?.gemini || "");
         setGeminiFreeTier(p.api_keys?.gemini_free_tier ?? !p.api_keys?.gemini_grounding_capable);
         const savedGeminiGroundingKey = p.api_keys?.gemini_grounding || "";
@@ -429,9 +431,22 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
     if (!preferencesReady) return;
     setSaving(true);
     try {
-      // Saved fields contain presence sentinels, never existing raw keys.
-      // The server atomically preserves unchanged sentinels; clearing removes a key.
-      const apiKeys = { gemini: geminiKey || undefined, gemini_free_tier: geminiFreeTier, gemini_grounding: geminiGroundingKey || undefined, youtube: youtubeKey || undefined, x_bearer: xBearerKey || undefined, openrouter: openRouterKey || undefined, xai: xaiKey || undefined, brightdata: brightDataKey || undefined, brightdata_zone: brightDataKey ? (brightDataZone.trim() || "web_unlocker1") : undefined, firecrawl: firecrawlKey || undefined };
+      // An untouched blank may have been filled in another session. Only send
+      // a clear for fields that were present when loaded or last saved here.
+      const keyField = (field: string, value: string) => value || (savedKeyFields.current.has(field) ? "" : undefined);
+      const brightdata = keyField("brightdata", brightDataKey);
+      const apiKeys = {
+        gemini: keyField("gemini", geminiKey),
+        gemini_free_tier: geminiFreeTier,
+        gemini_grounding: keyField("gemini_grounding", geminiGroundingKey),
+        youtube: keyField("youtube", youtubeKey),
+        x_bearer: keyField("x_bearer", xBearerKey),
+        openrouter: keyField("openrouter", openRouterKey),
+        xai: keyField("xai", xaiKey),
+        brightdata,
+        brightdata_zone: brightdata ? (brightDataZone.trim() || "web_unlocker1") : brightdata,
+        firecrawl: keyField("firecrawl", firecrawlKey),
+      };
       const paidGeminiFallbackEnabled = geminiPaidOn429 && !!geminiGroundingKey.trim();
       const openRouterFallbackEnabled = openRouterOn429 && !!openRouterKey.trim();
       const savedSttProvider = effectivePodcastSttProvider(podcastSttProvider, apiKeys);
@@ -467,6 +482,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
           ),
         },
       });
+      savedKeyFields.current = new Set(Object.entries(apiKeys).filter(([, value]) => value).map(([field]) => field));
       window.dispatchEvent(new CustomEvent("goodbrief:top-stories-enabled", {
         detail: { enabled: topStoriesEnabled },
       }));

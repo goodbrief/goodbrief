@@ -70,7 +70,7 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     expect(await stored("bob")).toEqual(bob);
     const response = await authRoutes.request("/api-keys", { headers: { Authorization: "alice" } });
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({ api_keys: { gemini: SAVED_KEY, openrouter: SAVED_KEY } });
+    expect(await response.json()).toEqual({ api_keys: { gemini: SAVED_KEY, openrouter: SAVED_KEY, gemini_free_tier: true } });
     expect((await resolveLLMCredential({ userId: "alice", provider: "gemini" })).key).toBe("rotated-test-key");
     expect((await resolveLLMCredential({ userId: "bob", provider: "gemini" })).key).toBe("legacy-b");
   });
@@ -84,6 +84,61 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
   it("rejects submitted encrypted blobs instead of treating them as provider keys", async () => {
     expect((await patch({ api_keys: { gemini: (await stored("bob")).api_keys.gemini } })).status).toBe(400);
     expect((await patch({ newsletter_config: { resend_api_key: "gbkey:v9:bad" } })).status).toBe(400);
+  });
+  it.each([
+    { path: "Gemini", api_keys: { gemini: "new-gemini" } },
+    { path: "OpenRouter", api_keys: { openrouter: "new-router" } },
+    { path: "OpenRouter with Gemini", api_keys: { openrouter: "new-router", gemini: "new-gemini" } },
+  ])("preserves other ciphertext and public settings during $path onboarding", async ({ api_keys }) => {
+    expect((await patch({ api_keys: {
+      gemini: "old-gemini", openrouter: "old-router", x_bearer: "sample-x", firecrawl: "sample-crawler",
+      brightdata: "sample-proxy", brightdata_zone: "test-zone", gemini_free_tier: false, gemini_grounding_capable: true,
+    } })).status).toBe(200);
+    const before = (await stored()).api_keys;
+    const models = api_keys.openrouter ? { model_preferences: { digest: "example/model" } } : {};
+    expect((await patch({ api_keys, ...models })).status).toBe(200);
+    const after = (await stored()).api_keys;
+    const expected = { ...before };
+    for (const [field, value] of Object.entries(api_keys)) {
+      expect(after[field]).toMatch(/^gbkey:v1:/);
+      expect(await decryptProviderKey("alice", `api_keys.${field}`, after[field])).toBe(value);
+      expected[field] = after[field];
+    }
+    expect(after).toEqual(expected);
+    expect((await patch({ api_keys: {} })).status).toBe(200);
+    expect((await stored()).api_keys).toEqual(after);
+  });
+  it.each(["", null])("clears only named fields with %j and reloads without their saved markers", async clear => {
+    expect((await patch({ api_keys: {
+      brightdata: "sample-proxy", brightdata_zone: "test-zone", firecrawl: "sample-crawler",
+      gemini_free_tier: true, gemini_grounding_capable: false,
+    } })).status).toBe(200);
+    const expected = (await stored()).api_keys;
+    expect((await patch({ api_keys: { brightdata: clear, firecrawl: SAVED_KEY } })).status).toBe(200);
+    delete expected.brightdata;
+    expect((await stored()).api_keys).toEqual(expected);
+    const response = await authRoutes.request("/api-keys", { headers: { Authorization: "alice" } });
+    const { api_keys } = await response.json();
+    expect(api_keys).not.toHaveProperty("brightdata");
+    expect(api_keys).toMatchObject({ firecrawl: SAVED_KEY, brightdata_zone: "test-zone" });
+
+    const cleared = { brightdata_zone: clear, gemini_free_tier: clear, gemini_grounding_capable: clear };
+    expect((await patch({ api_keys: cleared })).status).toBe(200);
+    for (const field of Object.keys(cleared)) delete expected[field];
+    expect((await stored()).api_keys).toEqual(expected);
+  });
+  it("merges concurrent edits to different provider keys against the current row", async () => {
+    expect((await patch({ api_keys: { gemini: "original", openrouter: "remove", x_bearer: "keep" } })).status).toBe(200);
+    const expected = (await stored()).api_keys;
+    const responses = await Promise.all([
+      patch({ api_keys: { gemini: "replacement" } }),
+      patch({ api_keys: { gemini: SAVED_KEY, openrouter: "" } }),
+    ]);
+    expect(responses.map(r => r.status)).toEqual([200, 200]);
+    const after = (await stored()).api_keys;
+    expect(await decryptProviderKey("alice", "api_keys.gemini", after.gemini)).toBe("replacement");
+    delete expected.openrouter;
+    expect(after).toEqual({ ...expected, gemini: after.gemini });
   });
   it("rejects invalid API time zones without changing preferences and clears only the owner zone", async () => {
     const original = await stored(), other = await stored("bob");
@@ -109,12 +164,20 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     expect((await patch({ recaps: { morning: { deduplicate: "true" } } })).status).toBe(400);
     expect((await stored()).recaps).toEqual(recaps);
   });
-  it("encrypts newsletter replacements and supports explicit clears without KMS", async () => {
+  it.each(["", null])("encrypts newsletter replacements and removes only the key on %j without KMS", async clear => {
     expect((await patch({ newsletter_config: { resend_api_key: "new-mail" } })).status).toBe(200);
     const saved = await stored(); expect(saved.newsletter_config.resend_api_key).toMatch(/^gbkey:v1:/);
     expect(await decryptProviderKey("alice", "newsletter_config.resend_api_key", saved.newsletter_config.resend_api_key)).toBe("new-mail");
     state.failure = true;
-    try { expect((await patch({ api_keys: {}, newsletter_config: { resend_api_key: "" } })).status).toBe(200); }
+    try {
+      for (const newsletter_config of [{}, { resend_api_key: SAVED_KEY }]) {
+        expect((await patch({ newsletter_config })).status).toBe(200);
+        expect((await stored()).newsletter_config).toEqual(saved.newsletter_config);
+      }
+      expect((await patch({ newsletter_config: { resend_api_key: clear } })).status).toBe(200);
+      delete saved.newsletter_config.resend_api_key;
+      expect((await stored()).newsletter_config).toEqual(saved.newsletter_config);
+    }
     finally { state.failure = false; }
   });
   it("persists market source choices for the owner without touching other settings or profiles", async () => {

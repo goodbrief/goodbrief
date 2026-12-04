@@ -12,6 +12,8 @@ describe("write-only key settings", () => {
   });
   it("allows saved/replacement/clear values but rejects unknown fields and types", () => {
     expect(() => validateKeySettings({ gemini: SAVED_KEY, xai: null, gemini_free_tier: true })).not.toThrow();
+    expect(() => validateKeySettings({ gemini_free_tier: "", gemini_grounding_capable: null })).not.toThrow();
+    expect(() => validateKeySettings({ gemini_free_tier: "false" })).toThrow();
     expect(() => validateKeySettings({ unexpected: "value" })).toThrow();
     expect(() => validateKeySettings({ gemini: { nested: "bad" } })).toThrow();
   });
