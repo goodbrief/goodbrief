@@ -20,6 +20,6 @@ describe("bounded startup telemetry and security readiness",()=>{
     const scheduled=readFileSync(new URL('../../routes/digests.ts',import.meta.url),'utf8');
     expect(scheduled).toContain('await evaluateAdminAlerts()');
     expect(entry).not.toContain('"RESEND_API_KEY"');expect(entry).not.toContain('"YOUTUBE_API_KEY"');
-    expect(entry).toContain('"CRON_SECRET", "EDGE_TOKEN"');
+    expect(entry).toContain("await preloadSecrets(requiredIngressSecrets())");
   });
 });

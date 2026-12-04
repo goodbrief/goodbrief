@@ -1,9 +1,11 @@
 import { StartupTimings } from "./lib/startup.js";
 import { imageApiOrigin, publicApiOrigin, publicAppOrigin, readerOrigins, webauthnConfig } from "./lib/publicOrigins.js";
+import { apiIngress, loadBalancerApiUrl, requiredIngressSecrets } from "./lib/apiIngress.js";
 
 async function start() {
   const timing = new StartupTimings();
   await timing.step("public_origins", () => {
+    if (apiIngress() === "load-balancer") loadBalancerApiUrl();
     publicApiOrigin();
     publicAppOrigin();
     readerOrigins();
@@ -17,7 +19,7 @@ async function start() {
   const { serve } = await import("@hono/node-server");
   await timing.step("firebase", () => initFirebase());
   await timing.step("required_secrets", async () => {
-    if (process.env.NODE_ENV === "production") await preloadSecrets(["CRON_SECRET", "EDGE_TOKEN"]);
+    if (process.env.NODE_ENV === "production") await preloadSecrets(requiredIngressSecrets());
   });
   // Still fail closed before listening if the required MFA schema is absent.
   await timing.step("security_schema", () => query(`SELECT p.id, p.user_id, p.credential_id, p.public_key, p.counter,

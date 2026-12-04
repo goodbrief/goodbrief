@@ -66,3 +66,25 @@ it("embeds the configured scheduling zone and rejects an invalid VITE_SCHEDULE_T
   expect(bundle).toContain("America/New_York");
   await expect(buildReader(undefined, "Invalid/Zone")).rejects.toThrow("Invalid deployment setting VITE_SCHEDULE_TIME_ZONE: expected an IANA time zone");
 });
+
+it("renders Firebase Hosting from the built Pages headers for the example and custom API origins", async () => {
+  const example = JSON.parse(await readFile("infra/firebase-hosting/firebase.example.json", "utf8"));
+  for (const origin of ["https://api.example.com", "https://api.example.net:8443"]) {
+    const [pages] = await buildReader(origin);
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "infra/firebase-hosting/render-config.mjs", path.join(root, "dist/_headers"),
+    ]);
+    const config = JSON.parse(stdout);
+    if (origin === "https://api.example.com") expect(config).toEqual(example);
+    const { hosting } = config;
+    const sources: Record<string, string> = { "/*": "**", "/assets/*": "/assets/**" };
+    // Compare every key and full value, including CSP report destinations.
+    for (const block of pages.trim().split(/\n\s*\n/)) {
+      const [path, ...lines] = block.split("\n");
+      const rule = hosting.headers.find((r: { source: string }) => r.source === sources[path]);
+      expect(rule.headers.map(({ key, value }: { key: string; value: string }) => key + ": " + value)).toEqual(lines.map(l => l.trim()));
+    }
+    expect(hosting.headers).toContainEqual({ source: "!/assets/**", headers: [{ key: "Cache-Control", value: "no-cache" }] });
+    expect(hosting.rewrites).toEqual([{ source: "!/assets/**", destination: "/index.html" }]);
+  }
+});

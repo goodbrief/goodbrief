@@ -12,6 +12,7 @@ import { isSourceStopped } from "../following.js";
 import { query, queryRows } from "../../lib/db.js";
 import { normalizePreviewText, truncatePreview } from "../../lib/previewText.js";
 import { normalizeYouTubeUrl } from "../../lib/youtubeSource.js";
+import { apiIngress, loadBalancerApiUrl } from "../../lib/apiIngress.js";
 import { getSecret } from "../../lib/secrets.js";
 import { logError } from "../../lib/errorLogger.js";
 import { reportProcessingFailure, resolveProcessingFailure } from "../../lib/processingFailures.js";
@@ -250,7 +251,8 @@ export async function syncYoutube(feed: FeedRow, ctx: SyncContext): Promise<Sync
               await resolveProcessingFailure(userId, `youtube:${article.id}`);
               // Trigger YouTube recap (self-call)
               const cronSecret = await getSecret("CRON_SECRET");
-              const baseUrl = `http://localhost:${process.env.PORT || 8080}`;
+              const baseUrl = apiIngress() === "load-balancer" ? loadBalancerApiUrl().origin
+                : `http://localhost:${process.env.PORT || 8080}`;
               fetch(`${baseUrl}/api/digests/youtube-recap`, {
                 method: "POST",
                 headers: {

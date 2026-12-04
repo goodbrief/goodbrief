@@ -1,3 +1,4 @@
+import { clientAddress } from "../lib/apiIngress.js";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { Hono } from "hono";
@@ -60,7 +61,7 @@ function validateResource(value: unknown): boolean {
 }
 
 function consumePublicRate(c: Context, bucket: string, limit: number, windowMs = 60_000): boolean {
-  const ip = String(c.req.header("cf-connecting-ip") || "unknown").slice(0, 80);
+  const ip = String(clientAddress(c, "rate-limit") || "unknown").slice(0, 80);
   const key = `${bucket}:${ip}`;
   const now = Date.now();
   let entry = publicRateWindows.get(key);

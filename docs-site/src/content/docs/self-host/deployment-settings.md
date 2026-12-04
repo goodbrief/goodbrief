@@ -61,3 +61,5 @@ See the [Google Cloud setup tracker](https://github.com/goodbrief/goodbrief/issu
 See [Identity backups](/self-host/identity-backups/) for backup API route settings.
 
 See [Scheduling time zone](/self-host/scheduling-time-zone/) for scheduling time zone settings.
+
+See [Reader and API ingress](/self-host/reader-and-api-ingress/) for ingress settings.

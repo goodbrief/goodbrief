@@ -1,3 +1,4 @@
+import { clientAddress } from "../lib/apiIngress.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createHmac, randomBytes } from "node:crypto";
@@ -51,8 +52,8 @@ export function createSecurityReportsRoutes() {
     if (c.req.header("Origin") && !readerOrigins().includes(c.req.header("Origin"))) return c.body(null, 403);
     const nowMinute = Math.floor(Date.now() / 60_000);
     if (minute !== nowMinute) { minute = nowMinute; total = 0; callers.clear(); }
-    // Edge gate protects this header in production. No IP is persisted/logged.
-    const id = createHmac("sha256", salt).update(c.req.header("cf-connecting-ip") || "unknown").digest("hex");
+    // Use the address from the configured ingress. No IP is persisted/logged.
+    const id = createHmac("sha256", salt).update(clientAddress(c, "rate-limit") || "unknown").digest("hex");
     const count = callers.get(id) || 0;
     if (total >= 60 || count >= 10) { c.header("Retry-After", "60"); return c.body(null, 429); }
     total++; callers.set(id, count + 1); await next();

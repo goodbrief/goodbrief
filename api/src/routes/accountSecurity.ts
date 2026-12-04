@@ -1,3 +1,4 @@
+import { clientAddress } from "../lib/apiIngress.js";
 import { webauthnConfig } from "../lib/publicOrigins.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
@@ -74,7 +75,7 @@ let globalMinute = 0, globalCount = 0;
 async function challengeLimit(c: Context, next: SecurityNext) {
   const minute = Math.floor(Date.now() / 60_000);
   if (minute !== globalMinute) { globalMinute = minute; globalCount = 0; attempts.clear(); }
-  const key = c.get("userId") || c.req.header("CF-Connecting-IP") || "unknown";
+  const key = c.get("userId") || clientAddress(c, "rate-limit") || "unknown";
   const entry = attempts.get(key) || { minute, count: 0 };
   if (++globalCount > 300 || entry.count >= 20 || (!attempts.has(key) && attempts.size >= 5000)) {
     c.header("Retry-After", "60"); return c.json({ error: "Too many attempts. Try again shortly." }, 429);

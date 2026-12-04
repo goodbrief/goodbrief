@@ -1,4 +1,5 @@
 import { backupApiEnabled } from "../lib/cloudResources.js";
+import { clientAddress } from "../lib/apiIngress.js";
 import { defaultTickers as DEFAULT_SYMBOLS } from "../adapters/registry.js";
 import { Hono } from "hono";
 import { requireAuth, requireAdmin, requireScheduler } from "../middleware/auth.js";
@@ -318,7 +319,7 @@ adminRoutes.post("/delete-user", requireScheduler, async (c) => {
   const body = await c.req.json();
   let userId: string | undefined = body.userId;
   const targetEmailArg = typeof body.email === "string" ? body.email : null;
-  const clientIp = c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || null;
+  const clientIp = clientAddress(c, "audit");
 
   // Allow lookup by email via Firebase Auth
   if (!userId && targetEmailArg) {
@@ -414,7 +415,7 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
   try {
     const result = await backupUsers({
       log: logError,
-      requestIp: c.req.header("x-forwarded-for") || c.req.header("x-real-ip") || null,
+      requestIp: clientAddress(c, "audit"),
     });
     return c.json(result);
   } catch {

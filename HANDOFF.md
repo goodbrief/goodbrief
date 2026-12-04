@@ -7,13 +7,14 @@ defaults equal the previous values. The reader build reads VITE_API_URL as
 a strict origin and renders the CSP in _headers from it. All settings are
 listed in docs-site self-host/deployment-settings.md.
 
-Branch gcp/issue-36 (#36, layer-sensitive): the scheduling civil time zone is an install
-setting: SCHEDULE_TIME_ZONE for the API and recap job and
-VITE_SCHEDULE_TIME_ZONE for the reader build, both defaulting to
-Europe/Zurich. Saved per-story zones still take precedence. Invalid zones
-stop startup or the build with an error naming the setting. Sender
-placeholders in digests and podcast routes are unchanged. Docs:
-self-host/scheduling-time-zone.
+Branch gcp/issue-33 (#33): API_INGRESS selects the API ingress. Unset or
+empty keeps edge-worker, today's EDGE_GATE behavior, secrets, client
+address and podcast redirect. load-balancer checks the exact API_BASE_URL
+authority, returns 404 for public routes on the native host, keeps
+Scheduler and Tasks delivery and takes the client address from the load
+balancer's X-Forwarded-For suffix. infra/firebase-hosting holds an example
+Firebase Hosting config rendered from the same headers template. Docs:
+self-host/reader-and-api-ingress.
 
 Next (#39): the remaining phase-2 issues (first admin, ingress, database
 roles, backup job, time zone), then the install guide (#37) and the

@@ -17,7 +17,8 @@ import { podcastRoutes } from "./routes/podcast.js";
 import { ttsRoutes } from "./routes/tts.js";
 import { publicationRoutes } from "./routes/publications.js";
 import { mcpRoutes, mcpUserRoutes } from "./routes/mcp.js";
-import { edgeGate } from "./middleware/edgeGate.js";
+import { apiIngress } from "./lib/apiIngress.js";
+import { edgeGate, loadBalancerGate } from "./middleware/edgeGate.js";
 import { requestLimits } from "./middleware/requestLimits.js";
 import { securityReportsRoutes } from "./routes/securityReports.js";
 import { sourceHealthRoutes } from "./routes/sourceHealth.js";
@@ -26,6 +27,10 @@ import { adminAlertExecution } from './lib/adminAlertPolicy.js';
 import { logError } from './lib/errorLogger.js';
 
 export const app = new Hono();
+
+// The load balancer host check also covers preflights. Worker preflights
+// retain their historical policy-only response before edge authentication.
+app.use("*", (c, next) => apiIngress() === "load-balancer" ? loadBalancerGate(c, next) : next());
 
 // Global CORS
 app.use(
@@ -45,9 +50,7 @@ app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
 });
 
-// Edge gate — rejects direct *.run.app traffic that didn't transit the
-// Cloudflare edge worker (see middleware/edgeGate.ts).
-app.use("*", edgeGate);
+app.use("*", (c, next) => apiIngress() === "edge-worker" ? edgeGate(c, next) : next());
 app.use("*", requestLimits);
 app.use('*', (_c,next) => adminAlertExecution.run(randomUUID(),next));
 
@@ -59,6 +62,7 @@ app.use('*', (_c,next) => adminAlertExecution.run(randomUUID(),next));
 const compressMw = compress();
 app.use("*", (c, next) => {
   const p = c.req.path;
+  if (p === "/mcp" && apiIngress() === "load-balancer") return next();
   if (p.startsWith("/api/storage/") || p === "/api/articles/chat" || /\/attachments\/[^/]+\/download$/.test(p)) return next();
   return compressMw(c, next);
 });
