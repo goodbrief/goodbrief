@@ -6,6 +6,8 @@ description: "Turn listing lines in a synthetic newsletter into articles, open t
 answer: "Register the classifieds subtype, process one queued issue into articles, and give the reader a view for those articles. The example uses the existing newsletter and article tables and needs no network or model call to parse an issue."
 ---
 
+This tutorial registers a trusted TypeScript extension. For the JSON engine, use the [car bulletin example](/adapters/car-bulletin/).
+
 ## 1. Define one listing line
 
 The sample bulletin sends a title and a stable URL on each plain-text line. The local fixture accepts this two-listing issue.

@@ -2,9 +2,15 @@
 title: "What is an adapter?"
 sidebar:
   label: Overview
-description: "Extend newsletter intake, crawlers, MCP library records, recaps and the reader at build time."
-answer: "An adapter is trusted code that an installation includes in its API or reader build. Register one when a source needs its own parser, page comparison, library record or reading view."
+description: "Choose between the experimental data-driven engine and trusted build-time extensions."
+answer: "GoodBrief has trusted extensions registered at build time and an experimental engine that interprets versioned JSON definitions. The public installation starts with empty extension arrays and the engine off."
 ---
+
+## Data-driven adapters
+
+Trace a saved-search email from extraction to child records, or look up the inputs and outputs of a helper. [Definitions and ingestion](/adapters/definitions/) · [Worked car bulletin](/adapters/car-bulletin/) · [Built-in helpers](/adapters/helpers/)
+
+## Build-time extensions
 
 | To add | Where the adapter plugs in |
 | --- | --- |

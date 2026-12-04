@@ -1,0 +1,67 @@
+---
+title: "How do data-driven adapters process a feed?"
+sidebar:
+  label: Definitions and ingestion
+description: "Follow a pinned definition from a matched email or crawl to an issue, its child records and listing history."
+answer: "The declarative adapter engine is experimental. ADAPTER_ENGINE defaults to off. Its interpreter, ingestion worker and record store are on main. There is no user-facing definition setup or registered listing screen."
+---
+
+## Read a definition
+
+A definition is a JSON object with `schemaVersion: 1`, a `name` and a `kind`. For `newsletter` and `crawler`, it declares four things:
+
+| Member | What the interpreter does |
+| --- | --- |
+| `match` | Matches newsletter envelope fields such as `senderAddress` or `senderDomain` and optional subject/body literals. A crawler matches a specific HTTPS origin and a path prefix or glob. |
+| `extract` | Reads one format: delimited `lines`, a `json` item path with field paths, or `html` with item selectors and columns. Each recognized item starts a record. |
+| `fields` | Declares up to 64 names and types: `text`, `enum`, `integer`, `number`, `money`, `date`, `month`, `boolean`, `url`, `textList`, `urlList`. A column, newsletter envelope input, or derivation from earlier fields supplies the value. Invalid required values reject a row. |
+| `identity` | Names a tuple of fields for deduplication or a single listing ID scoped to the owner and feed. The latter supports pending and resolved observations. |
+
+A definition can add `publish`, `emptyResult`, `diff`, `library`, `view`, `prompts`, a `network` policy and a `resolveLinks` helper. The third kind, `editorialDefaults`, carries prompt data without a matcher or extractor. The validator checks the schema, selectors, field references, helper parameters and types before preview. Preview returns items, identity keys, rejected rows and warnings in memory. [Version 1 schema](https://github.com/goodbrief/goodbrief/blob/main/api/src/adapterEngine/definitionSchema.ts) · [Worked car bulletin](/adapters/car-bulletin/)
+
+## Handle multiple email layouts
+
+For a uniform issue, use `extract.html.items` and `columns`. When a daily digest, featured card and compact card arrange the same fields differently, use `extract.html.layouts` with up to eight named alternatives. Each has columns and an `items` or `start` selector. The engine processes the innermost candidates in document order and chooses the first qualifying layout for each candidate.
+
+A `requiredAnchor` can identify a detail button. A column can read from the item, that anchor or the document. An `all` projection collects a bounded list, for example gallery image URLs. URL fields require allowed origins and paths. With `expectedCount`, a leading integer in the subject is compared to structurally recognized cards **before** field validation. An explicit `emptyResult` marker can recognize a genuine empty issue. Missing HTML and an unrecognized template have distinct outcomes. [Multi-layout definition and replay fixtures](https://github.com/goodbrief/goodbrief/tree/main/api/src/adapterEngine/examples/saved-search-alerts)
+
+## Deployment gate and publication
+
+Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. Changing the deployment flag alone creates no bindings.
+
+| API setting | What happens to an eligible delivery |
+| --- | --- |
+| `off` (also unset or empty) | Ordinary mail and crawler processing. The engine collection and worker routes are absent. |
+| `shadow` | A bound feed records its preview and counts. Ordinary processing continues after a successful shadow run. Unbound feeds use ordinary ingestion. |
+| `on` | An active binding publishes. A shadow binding keeps previewing. Unbound feeds use ordinary ingestion. |
+
+With `publish.mode: "items"`, each identity can have its own article. With `"issue"`, one delivery publishes one issue article with a child record per distinct resolved listing in that issue. Each child has the issue’s `article_id`. A recognized empty issue can publish an article with zero children. A later email can have its own child for the same listing. The publication transaction checks the lease and saves records, article and checkpoint together. [Ingestion and replay details](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#opt-in-ingestion)
+
+## Listing identity and observations
+
+A direct publisher ID can supply `identity.source`. For tracking links, a definition can declare a scalar `listingId` field, use `"source": "resolved.listingId"` with `"scope": ["owner","source"]`, and set `"observationKey": ["source","messageId","cardIndex"]`. The feed, delivery and zero-based card index identify a sighting even while the publisher ID is unknown.
+
+The link helper can verify a canonical path or extract one exact query ID from a permitted redirect. Preview validates the policy offline. An integration must call the resolver and attach a verified value to the pending observation with the owner-scoped store operation. Declaring `resolveLinks` alone does not perform this step in the ingestion worker. [Resolver parameters and example](/adapters/helpers/#resolve-a-listing-link)
+
+Each observation keeps its pinned version and typed snapshot. Redelivery reuses it. `observations` includes unresolved cards and repeated sightings. `latestPerListing` selects a current row per resolved identity, ordered by observed time, card index and observation-key digest to break ties. An older sighting can resolve after a newer one without replacing it. Up to eight fields may declare `filterable: true` for typed filtering and sorting. Money retains amount, currency and optional qualifier. A null amount has no numeric comparison value. [Record storage and population reads](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#typed-records-and-listing-observations)
+
+## Listing view
+
+`view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. The reader component is available for integration. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
+
+## Routes and connector reads
+
+With the engine in `shadow` or `on`, the normal feed-sync cron can service the queue. A cron-authenticated `POST /api/content/adapter-engine/process-next` processes at most one ready run. An authenticated owner can request replay with `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N` using the terminal run’s generation.
+
+An MCP connection with `articles:read` can discover the `adapter_record` collection with `describe_library`. Use `list_library_records` with `collection: "adapter_record"` and an optional `feed_id` or `article_id` (the issue parent). Page with the returned `next_cursor` as `cursor`, then pass a returned `uri` to `fetch` for the full projection. Global search honors the binding’s search choice. Shadow previews are stored on the run. [MCP library reads](/reference/api-and-records/)
+
+The standalone record router requires an explicitly mounted store and `gate: true`. Main does not mount it. Its interfaces below describe the integration contract:
+
+| HTTP under `/api/adapter-records` | MCP tool with `articles:read` | Inputs |
+| --- | --- | --- |
+| `GET /` | `list_adapter_records` | Optional `feed_id`, `limit` (1–100, default 25), `cursor`. |
+| `GET /search` | `search_adapter_records` | Required `q` for literal title/summary search, plus the same page inputs. |
+| `GET /:id` | `fetch_adapter_record` | Record UUID as `id`. |
+| `POST /reprocess` | HTTP only | JSON UUIDs `feed_id`, `binding_id`, `request_id`. An accepted request returns 202. |
+
+These three dedicated read tools appear only if the MCP router receives an adapter record service. The public install uses the library tools above.

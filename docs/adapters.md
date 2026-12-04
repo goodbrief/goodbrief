@@ -67,6 +67,8 @@ Keep API and client registrations aligned where both surfaces expose the same pr
 
 ## Declarative definitions
 
+The engine is experimental and has no user-facing setup in the reader. See the [worked car bulletin](../docs-site/src/content/docs/adapters/car-bulletin.md) and [helper reference](../docs-site/src/content/docs/adapters/helpers.md).
+
 Version 1 definitions support offline preview on recorded input and opt-in ingestion on bound feeds.
 The [JSON Schema](../api/src/adapterEngine/definitionSchema.ts) and
 [classifieds definition](../api/src/adapterEngine/examples/classifieds.definition.json) describe the format.
@@ -94,7 +96,7 @@ for public-address checks and pinned DNS.
 
 The record handlers require an `AdapterRecordStore`. When wiring a store, call
 `mountAdapterRecordRoutes(app, { store, requireAuth, gate })` before mounting the MCP router.
-Pass the resolved deployment gate explicitly. Omitting it keeps the handlers disabled.
+Pass the resolved deployment gate explicitly. The factory mounts the handlers only when `gate === true`.
 The public app currently has no store wired.
 
 Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
@@ -119,7 +121,7 @@ remaining rows in step order, before identity deduplication.
 
 | Helpers | Behaviour |
 | --- | --- |
-| `ratio`, `normalizeText`, `mapLabel` | Divide two numeric fields and round, floor or ceil. Missing or zero operands give null. Normalize text to NFC, collapse whitespace, trim and lowercase. Map an exact label with up to 1,000 unique `{from,to}` entries. |
+| `ratio`, `normalizeText`, `mapLabel` | Divide two numeric fields and round, floor or ceil. Missing operands or a zero denominator give null. See the zero-numerator option below. Normalize text to NFC, collapse whitespace, trim and lowercase. Map an exact label with up to 1,000 unique `{from,to}` entries. |
 | `dedupByFields` | Keep the earliest or latest row for a tuple of fields. Use the fallback date when the primary date is invalid or absent. Valid dates win over missing dates and ties keep the first row. Incomplete keys stay separate. Order by first key appearance or date ascending/descending, with undated rows last. |
 | `plausibleRange`, `inTimeWindow` | Test numeric bounds with inclusive or exclusive endpoints. Accept all dates or the last 3, 6, 12 or 24 calendar months, including both endpoints. Rolling windows use a single injected clock instant and UTC month arithmetic. |
 | `groupByPeriod`, `groupByField`, `minGroupSize` | Group dates by day, Monday-start week or month in an IANA time zone. Sort chronologically and optionally drop the first observed period. Month keys use YYYY-MM or YY-MM. Day and week keys include the day. Field groups sort by label. Both group types support a minimum row count. |
@@ -161,7 +163,7 @@ headers encountered. At the limit, `acceptFinalLocationAtLimit: true` can verify
 from its canonical match and public DNS alone. Its reason is `canonical-location`. A fetched 2xx returns `ok` after any required canonical match.
 
 For a query-based listing ID, use `resolveRedirects` with params such as
-`{"source":{"origin":"https://click.news.example.com","path":"/open"},"maxRedirects":1,"target":{"origin":"https://listings.example.org","path":"/listing"},"key":{"queryParam":"item","format":"digits","cardinality":"one"},"canonicalQuery":["item"]}`.
+`{"source":{"origin":"https://click.news.example.com","path":"/open"},"maxRedirects":1,"target":{"origin":"https://listings.example.com","path":"/listing"},"key":{"queryParam":"item","format":"digits","cardinality":"one"},"canonicalQuery":["item"]}`.
 Both endpoints match exact origins and literal paths within the network policy. One manual HEAD (or explicit GET)
 reads the source redirect. The target receives a rate-limited public DNS check only. Success returns `listingId`
 and `canonicalUrl`. The key must occur once and contain 1–64 ASCII digits or, for `alnum`, letters and digits.
