@@ -4,7 +4,16 @@ export type Row = Record<string, Value>;
 type Rounding = "round" | "ceil" | "floor";
 type Field = { field: string };
 export interface DateFields { dateField: string; fallbackField?: string }
+export interface ResolveRedirectsParams {
+  allowedHosts: string[];
+  forbiddenPathPatterns: string[];
+  method?: "HEAD" | "GET";
+  maxHops?: number;
+  canonical?: { origin: string; path: string };
+  acceptFinalLocationAtLimit?: boolean;
+}
 export interface Params {
+  resolveRedirects: ResolveRedirectsParams;
   ratio: { numerator: string; denominator: string; rounding: Rounding };
   normalizeText: Field;
   mapLabel: Field & { table: { from: string; to: string }[] };
@@ -29,7 +38,7 @@ export type Ref<K extends HelperName = HelperName> = { [N in K]: { helper: N; pa
 export type Derive = "ratio" | "normalizeText" | "mapLabel";
 export type Predicate = "plausibleRange" | "inTimeWindow";
 export type Selection = Predicate | "dedupByFields" | "percentileClip";
-export type ViewStep = Exclude<HelperName, Derive>;
+export type ViewStep = Exclude<HelperName, Derive | "resolveRedirects">;
 
 export interface Group { key: string; items: Row[] }
 export interface Point { key: string; value: number | null }

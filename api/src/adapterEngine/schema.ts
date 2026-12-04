@@ -102,8 +102,7 @@ function apply(rule: Schema, value: unknown, path: string): void {
   }
 }
 
-export function checkShape(value: unknown, part?: "network") {
-  const path = part ? "/" + part : "";
+export function checkShape(value: unknown, part?: "network" | "resolveRedirectsParams", path = part ? "/" + part : "") {
   checkJson(value, path, 12, 8192, 4096);
   apply(part ? schema.$defs[part] : schema, value, path);
 }

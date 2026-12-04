@@ -1,14 +1,16 @@
 // Closed dispatch on schema-checked names. All functions receive only bounded
-// preview rows and literal parameters. The sole dependency is a snapshot clock.
+// data and literal parameters. Only the network operation can resolve links.
 import schema from "../definitionSchema.js";
 import { invalid } from "../limits.js";
-import type { Field } from "../types.js";
+import type { Field, Network } from "../types.js";
 import { inTimeWindow, periodGrouper } from "./dates.js";
 import { dedupByFields, labelMapper, normalizeText, rangePredicate, ratio } from "./records.js";
+import { compileResolver, type ResolveBatch } from "./resolveRedirects.js";
 import { extremum, groupByField, histogram, mean, median, percentileClip, trendDirection } from "./statistics.js";
 import type { Bucket, Group, HelperName, Now, Params, Point, Ref, Row, Trend } from "./types.js";
 
 interface Operations {
+  network: ResolveBatch;
   derive: (row: Row) => string | number | null;
   predicate: (row: Row, now: Now) => boolean;
   select: (rows: Row[]) => Row[];
@@ -20,6 +22,7 @@ interface Operations {
 }
 
 interface Kinds {
+  resolveRedirects: "network";
   ratio: "derive"; normalizeText: "derive"; mapLabel: "derive";
   plausibleRange: "predicate"; inTimeWindow: "predicate";
   dedupByFields: "select"; percentileClip: "select";
@@ -31,7 +34,7 @@ interface Kinds {
 type Operation<K extends keyof Operations> = { [T in K]: { kind: T; run: Operations[T] } }[K];
 interface Entry<N extends HelperName> {
   name: N; version: 1; parameterSchema: (typeof schema.$defs)[`${N}Params`];
-  compile: (p: Params[N], path: string) => Operation<Kinds[N]>;
+  compile: (p: Params[N], path: string, network?: Network) => Operation<Kinds[N]>;
 }
 type Catalogue = { readonly [N in HelperName]: Entry<N> };
 
@@ -40,6 +43,7 @@ function entry<N extends HelperName>(name: N, compile: Entry<N>["compile"]): Ent
 }
 
 export const registry: Catalogue = {
+  resolveRedirects: entry("resolveRedirects", (p, path, network) => ({ kind: "network", run: compileResolver(p, path, network) })),
   ratio: entry("ratio", p => ({ kind: "derive", run: row => ratio(p, row) })),
   normalizeText: entry("normalizeText", p => ({ kind: "derive", run: row => normalizeText(p, row) })),
   mapLabel: entry("mapLabel", (p, path) => ({ kind: "derive", run: labelMapper(p, path) })),
@@ -61,7 +65,7 @@ export const registry: Catalogue = {
 
 const numeric = new Set<HelperName>(["ratio", "plausibleRange", "percentileClip", "histogram", "median", "mean", "max", "min"]);
 
-export function compileHelper<N extends HelperName>(ref: Ref<N>, path: string, fields: Map<string, Field>) {
+export function compileHelper<N extends Exclude<HelperName, "resolveRedirects">>(ref: Ref<N>, path: string, fields: Map<string, Field>) {
   const paramsPath = path + "/params";
   function checkField(name: string, key: string) {
     const field = fields.get(name);

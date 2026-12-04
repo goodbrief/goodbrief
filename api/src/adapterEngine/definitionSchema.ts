@@ -28,7 +28,11 @@ const definitionSchema = {
       "properties": {"instruction": {"type": "string", "minLength": 1, "maxLength": 2048}},
       "required": ["instruction"]
     },
-    "network": {"$ref": "#/$defs/network"}
+    "network": {"$ref": "#/$defs/network"},
+    "resolveLinks": {
+      "$ref": "#/$defs/helper",
+      "properties": {"helper": {"const": "resolveRedirects"}}
+    }
   },
   "required": ["schemaVersion", "kind", "name"],
   "allOf": [
@@ -49,7 +53,8 @@ const definitionSchema = {
           "publish": false,
           "library": false,
           "view": false,
-          "network": false
+          "network": false,
+          "resolveLinks": false
         }
       }
     },
@@ -102,6 +107,7 @@ const definitionSchema = {
       "properties": {
         "helper": {
           "enum": [
+            "resolveRedirects",
             "ratio",
             "normalizeText",
             "mapLabel",
@@ -125,6 +131,10 @@ const definitionSchema = {
       },
       "required": ["helper", "params"],
       "allOf": [
+        {
+          "if": {"properties": {"helper": {"const": "resolveRedirects"}}},
+          "then": {"properties": {"params": {"$ref": "#/$defs/resolveRedirectsParams"}}}
+        },
         {
           "if": {"properties": {"helper": {"const": "ratio"}}},
           "then": {"properties": {"params": {"$ref": "#/$defs/ratioParams"}}}
@@ -194,6 +204,28 @@ const definitionSchema = {
           "then": {"properties": {"params": {"$ref": "#/$defs/trendDirectionParams"}}}
         }
       ]
+    },
+    "resolveRedirectsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowedHosts": {"type": "array", "minItems": 1, "maxItems": 16,
+          "items": {"type": "string", "minLength": 1, "maxLength": 253}},
+        "forbiddenPathPatterns": {"type": "array", "maxItems": 32,
+          "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+        "method": {"enum": ["HEAD", "GET"]},
+        "maxHops": {"type": "integer", "minimum": 0, "maximum": 3},
+        "canonical": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "origin": {"type": "string", "minLength": 1, "maxLength": 256},
+            "path": {"type": "string", "minLength": 1, "maxLength": 256}
+          },
+          "required": ["origin", "path"]
+        },
+        "acceptFinalLocationAtLimit": {"type": "boolean"}
+      },
+      "required": ["allowedHosts", "forbiddenPathPatterns"]
     },
     "ratioParams": {
       "type": "object",

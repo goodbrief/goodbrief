@@ -125,3 +125,19 @@ The optional `statistics` member of the preview result holds each pipeline's out
 A definition can request up to 16 statistics on at most 500 items. Date helpers accept calendar
 dates and ISO timestamps with an explicit offset. A calendar date keeps its day when grouped in
 any zone. A null derivation follows the ordinary missing-field rules.
+
+### Verified links
+
+A definition can opt in with a top-level `resolveLinks` reference. Preview validates it offline.
+For example, `{"helper":"resolveRedirects","params":{"allowedHosts":["example.com"],"forbiddenPathPatterns":["unsubscribe","/account/*/delete"],"canonical":{"origin":"https://example.com","path":"/item/{id}"}}}`
+matches a final path with one 1–64 character ASCII letter, digit or hyphen ID. The canonical URL drops
+the query and fragment. Forbidden literals match anywhere in the path, ignoring case. Globs match
+the whole path, with each `*` matching one nonempty segment.
+
+Pass all links for one run to `resolveLinks(links, params, deps)`. Supply the owned definition’s
+network policy, authenticated owner and definition IDs, and a limiter that atomically checks owner,
+definition and destination quotas. Results follow input order and share a cache and request budget.
+Every hop uses HEAD by default, or explicit GET with an 8 KiB body cap. The lower network limits apply.
+`maxHops` limits redirects followed after the initial request. The result’s `hops` counts Location
+headers encountered. At the limit, `acceptFinalLocationAtLimit: true` can verify the last Location
+from its canonical match and public DNS alone. Its reason is `canonical-location`. A fetched 2xx returns `ok` after any required canonical match.

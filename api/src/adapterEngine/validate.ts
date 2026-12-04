@@ -1,3 +1,4 @@
+import { registry } from "./helpers/registry.js";
 import { prepareHelpers } from "./helpers/prepare.js";
 import { child, invalid, safeName } from "./limits.js";
 import { validateMatch } from "./match.js";
@@ -23,7 +24,8 @@ function checkedDefinition(value: unknown): Definition {
   const def = value as Definition;
   if (def.kind === "editorialDefaults") return def;
   validateMatch(def.match, def.kind);
-  if (def.network) normalizeNetwork(def.network);
+  if (def.resolveLinks) registry.resolveRedirects.compile(def.resolveLinks.params, "/resolveLinks/params", def.network);
+  else if (def.network) normalizeNetwork(def.network);
   const names = new Set<string>();
   def.fields.forEach((f, i) => {
     validateField(f, "/fields/" + i);

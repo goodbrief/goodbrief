@@ -11,14 +11,14 @@ export interface HttpReply {
 
 /** Each request reads one hop. The caller decides whether to request Location. */
 export interface ReplayInputs {
-  http(method: "GET", url: string): Promise<HttpReply>;
+  http(method: "GET" | "HEAD", url: string): Promise<HttpReply>;
   model(request: ModelRequest): Promise<Json>;
   nextId(): string;
   now(): number; // milliseconds since epoch
 }
 
 export interface Recording {
-  http?: readonly { method: "GET"; url: string; reply: HttpReply }[];
+  http?: readonly { method: "GET" | "HEAD"; url: string; reply: HttpReply }[];
   models?: Readonly<Record<string, Json>>;
   ids?: readonly string[];
   timestamps?: readonly number[];
@@ -86,7 +86,7 @@ export async function runRecorded<T>(
   const result = await run({
     async http(method, url) {
       const reply = replies.get(method + " " + url);
-      if (method !== "GET" || !reply) fail("Unrecorded HTTP request: " + method + " " + url);
+      if ((method !== "GET" && method !== "HEAD") || !reply) fail("Unrecorded HTTP request: " + method + " " + url);
       record({ kind: "http", method, url, reply: structuredClone(reply) });
       return structuredClone(reply);
     },

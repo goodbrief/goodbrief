@@ -55,6 +55,7 @@ export interface Definition {
   view?: { fields?: string[]; statistics?: { name: string; pipeline: Ref<ViewStep>[] }[] };
   prompts?: { instruction: string };
   network?: Network;
+  resolveLinks?: Ref<"resolveRedirects">;
 }
 
 export type PreviewInput =
