@@ -16,13 +16,12 @@ docs-site self-host/deployment-settings.md.
 - Backups (#35): api/src/jobs/backup.ts; BACKUP_API_ENABLED keeps the
   existing route on by default.
 - Time zone (#36): SCHEDULE_TIME_ZONE and VITE_SCHEDULE_TIME_ZONE default
-  to Europe/Zurich for installation-wide jobs.
-
-Branch gcp/issue-36-user (#36, layer-sensitive) adds a per-user time zone
-in profiles.preferences (no schema change). It can be set in reader
-settings and through MCP update_user_settings. Per-user recaps, stories,
-metrics and displayed times use it; unset users keep today's behaviour.
-Sender placeholder counts are unchanged in auth, digests and podcast.
+  to Europe/Zurich for installation-wide jobs. Each user can override it
+  with time_zone in profiles.preferences (reader settings or MCP
+  update_user_settings); users without one keep today's behaviour.
+- Install config: config/install.schema.json, config/install.example.env
+  and scripts/install-config.mjs validate one install config file
+  (docs-site self-host/install-config).
 
 Next (#39): #31 image build recipes, then the install guide (#37) and the
 coding-agent install prompt (#38).
