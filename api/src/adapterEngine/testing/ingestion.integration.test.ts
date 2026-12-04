@@ -395,7 +395,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
   it("round-trips the operator migration and keeps the baseline DDL identical", async () => {
     const read = (path: string) => readFileSync(new URL("../../../../tools/" + path, import.meta.url), "utf8");
     const up = read("db/migrations/adapter-ingestion.up.sql");
-    expect(read("dev/schema.sql").endsWith(up)).toBe(true);
+    // Later migrations and installation layers may append after this block.
+    expect(read("dev/schema.sql").includes(up)).toBe(true);
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
