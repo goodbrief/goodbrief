@@ -63,10 +63,14 @@ export async function encryptProviderKey(user: string, field: string, value: str
   } catch { throw new KeyEncryptionError(); } finally { dek.fill(0); }
 }
 export async function decryptProviderKey(user: string, field: string, value: string): Promise<string> {
+  return readStoredProviderKey(user, field, value, process.env.REQUIRE_ENCRYPTED_PROVIDER_KEYS === "true");
+}
+async function readStoredProviderKey(user: string, field: string, value: string, requireEnvelope: boolean): Promise<string> {
   if (!value) return value;
-  // Legacy reads remain during migration/old backup recovery; all API writes
-  // encrypt. Never silently return an unrecognized or corrupt envelope.
-  if (!value.startsWith("gbkey:")) return value;
+  if (!value.startsWith("gbkey:")) {
+    if (requireEnvelope) throw new KeyEncryptionError();
+    return value;
+  }
   let dek: Buffer | undefined;
   try {
     if (!value.startsWith(KEY_ENVELOPE_PREFIX) || value.length > 100_000) throw new Error();
@@ -81,9 +85,17 @@ export async function decryptProviderKey(user: string, field: string, value: str
   } catch { throw new KeyEncryptionError(); } finally { dek?.fill(0); }
 }
 export async function decryptPreferenceKeys(user: string, preferences: UserPreferences) {
+  return readStoredPreferenceKeys(user, preferences, process.env.REQUIRE_ENCRYPTED_PROVIDER_KEYS === "true");
+}
+// Only the operator migration can read legacy rows after strict mode. It
+// validates all existing envelopes and compares recovered values before writing.
+export async function decryptPreferenceKeysForMigration(user: string, preferences: UserPreferences) {
+  return readStoredPreferenceKeys(user, preferences, false);
+}
+async function readStoredPreferenceKeys(user: string, preferences: UserPreferences, requireEnvelope: boolean) {
   const result = structuredClone(preferences || {});
-  for (const k of SECRET_KEY_FIELDS) if (typeof result.api_keys?.[k] === "string") result.api_keys[k] = await decryptProviderKey(user, `api_keys.${k}`, result.api_keys[k]);
-  if (typeof result.newsletter_config?.resend_api_key === "string") result.newsletter_config.resend_api_key = await decryptProviderKey(user, "newsletter_config.resend_api_key", result.newsletter_config.resend_api_key);
+  for (const k of SECRET_KEY_FIELDS) if (typeof result.api_keys?.[k] === "string") result.api_keys[k] = await readStoredProviderKey(user, `api_keys.${k}`, result.api_keys[k], requireEnvelope);
+  if (typeof result.newsletter_config?.resend_api_key === "string") result.newsletter_config.resend_api_key = await readStoredProviderKey(user, "newsletter_config.resend_api_key", result.newsletter_config.resend_api_key, requireEnvelope);
   return result;
 }
 export async function encryptKeySettings(user: string, keys: Record<string, unknown>): Promise<Record<string, unknown>> {

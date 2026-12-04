@@ -60,6 +60,16 @@ describe("KMS-bound provider credentials", () => {
     vi.stubEnv("PROVIDER_KEYS_KMS_KEY", "");
     await expect(encryptProviderKey("alice", "api_keys.gemini", "test-only")).rejects.toThrow();
   });
+  it("requires authenticated envelopes for both individual and grouped reads in strict mode", async () => {
+    vi.stubEnv("REQUIRE_ENCRYPTED_PROVIDER_KEYS", "true");
+    const field = "newsletter_config.resend_api_key";
+    const saved = await encryptProviderKey("alice", field, "test-mail-key");
+    expect(await decryptProviderKey("alice", field, saved)).toBe("test-mail-key");
+    await expect(decryptProviderKey("alice", field, "legacy-mail")).rejects.toThrow("Saved credential encryption is unavailable");
+    await expect(decryptPreferenceKeys("alice", { api_keys: { gemini: "legacy-gemini" } })).rejects.toThrow("Saved credential encryption is unavailable");
+    await expect(decryptPreferenceKeys("alice", { newsletter_config: { resend_api_key: "legacy-mail" } })).rejects.toThrow("Saved credential encryption is unavailable");
+    expect(await decryptPreferenceKeys("alice", { api_keys: { gemini: "", gemini_free_tier: true } })).toEqual({ api_keys: { gemini: "", gemini_free_tier: true } });
+  });
   it("bounds the DEK cache and expires entries", async () => {
     const saved = await encryptProviderKey("alice", "api_keys.gemini", "test");
     await decryptProviderKey("alice", "api_keys.gemini", saved);
