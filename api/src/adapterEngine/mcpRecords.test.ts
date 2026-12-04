@@ -44,11 +44,13 @@ describe("adapter records on the MCP endpoint", () => {
     store.bindings.clear();
     store.records = [];
     const off = client(store, false);
-    vi.stubEnv("ADAPTER_ENGINE", "true");
-    const on = client(store);
+    vi.stubEnv("ADAPTER_ENGINE", "on");
+    const envOnly = client(store);
+    const on = client(store, true);
     const existing = await baseline.list();
     expect(existing.some(tool => names.includes(tool.name))).toBe(false);
     expect(await off.list()).toEqual(existing);
+    expect(await envOnly.list()).toEqual(existing);
     const tools = await on.list();
     expect(tools.filter(tool => !names.includes(tool.name))).toEqual(existing);
     expect(tools.filter(tool => names.includes(tool.name)).map(tool => tool.name)).toEqual(names);
