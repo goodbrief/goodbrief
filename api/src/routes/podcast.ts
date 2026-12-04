@@ -13,7 +13,8 @@ import { fetchPodcastRss, podcastFetchFailure } from "../lib/podcastRssFetch.js"
 import { LLMKeyRequiredError } from "../lib/llmCredentials.js";
 import { LLMBudgetError } from "../lib/llmUsage.js";
 import crypto from "node:crypto";
-import { publicPodcastFeedUrl } from "../lib/publicPodcastUrl.js";
+import { publicPodcastEnclosureUrl, publicPodcastFeedUrl } from "../lib/publicPodcastUrl.js";
+import { recapAudioHeaders, recapAudioMime, recapAudioObject, recapAudioProof, serveRecapAudioObject, verifyRecapAudioProof } from "../lib/recapAudioStorage.js";
 
 export const podcastRoutes = new Hono();
 
@@ -222,7 +223,25 @@ podcastRoutes.post("/process-pending", requireCron, async (c) => {
   return c.json({ processed: results.length, results });
 });
 
-/* ─── RSS Feed (unauthenticated) ──────────────────────────────────────────── */
+/* ─── Private feed enclosure (no app login, episode capability required) ──── */
+
+const digestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+podcastRoutes.on(["GET", "HEAD"], "/audio/:digestId/:proof", async (c) => {
+  const { digestId, proof } = c.req.param();
+  const notFound = () => new Response(null, { status: 404, headers: recapAudioHeaders });
+  if (!digestIdPattern.test(digestId) || !/^[0-9a-f]{64}$/.test(proof)) return notFound();
+  const episode = await queryOne<{ user_id: string; audio_url: string; podcast_feed_token: string }>(
+    `SELECT d.user_id, d.audio_url, p.podcast_feed_token
+       FROM digests d JOIN profiles p ON p.user_id = d.user_id
+      WHERE d.id = $1 AND d.audio_url IS NOT NULL AND p.podcast_feed_token IS NOT NULL`,
+    [digestId],
+  );
+  if (!episode || !verifyRecapAudioProof(episode.podcast_feed_token, digestId, proof)) return notFound();
+  const key = recapAudioObject(episode.audio_url, episode.user_id);
+  return key ? serveRecapAudioObject(key, c.req.raw) : notFound();
+});
+
+/* ─── RSS Feed (feed capability required) ────────────────────────────────── */
 
 podcastRoutes.get("/:token", async (c) => {
   const token = c.req.param("token");
@@ -233,7 +252,8 @@ podcastRoutes.get("/:token", async (c) => {
   );
   if (!profile) return c.text("Feed not found", 404);
 
-  const episodes = await queryRows(
+  const episodes = await queryRows<{ id: string; digest_type: string; created_at: Date; audio_url: string;
+    audio_duration_seconds: number | null; audio_file_size: number | null; content: string | { refs?: { source?: string; title?: string }[] } }>(
     `SELECT id, digest_type, created_at, audio_url, audio_duration_seconds, audio_file_size, content
      FROM digests
      WHERE user_id = $1 AND audio_url IS NOT NULL
@@ -251,6 +271,9 @@ podcastRoutes.get("/:token", async (c) => {
 
   const items = episodes
     .map((ep) => {
+      const object = recapAudioObject(ep.audio_url, profile.user_id);
+      if (!object || !digestIdPattern.test(ep.id)) return "";
+      const enclosure = publicPodcastEnclosureUrl(ep.id, recapAudioProof(token, ep.id));
       const pubDate = rfc2822(new Date(ep.created_at));
       const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "Europe/Zurich" })}`;
       let description: string;
@@ -267,13 +290,14 @@ podcastRoutes.get("/:token", async (c) => {
       return `    <item>
       <title>${escXml(title)}</title>
       <description>${escXml(description)}</description>
-      <enclosure url="${escXml(ep.audio_url)}" length="${ep.audio_file_size || 0}" type="${new URL(ep.audio_url).pathname.endsWith(".wav") ? "audio/wav" : "audio/mpeg"}"/>
+      <enclosure url="${escXml(enclosure)}" length="${ep.audio_file_size || 0}" type="${recapAudioMime(object)}"/>
       <guid isPermaLink="false">${ep.id}</guid>
       <pubDate>${pubDate}</pubDate>
       <itunes:duration>${formatDuration(ep.audio_duration_seconds || 0)}</itunes:duration>
       <itunes:episodeType>full</itunes:episodeType>
     </item>`;
     })
+    .filter(Boolean)
     .join("\n");
 
   // Anonymous publisher info. The user is the de-facto publisher and remains
@@ -314,6 +338,7 @@ ${items}
       // Per-user feed: don't let shared caches serve it; don't let search engines / podcast directories index it.
       "Cache-Control": "private, max-age=900",
       "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet",
+      "Referrer-Policy": "no-referrer",
     },
   });
 });
