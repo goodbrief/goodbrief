@@ -4,6 +4,7 @@ import { requireAuth, requireAdmin, requireScheduler } from "../middleware/auth.
 import { query, queryRows } from "../lib/db.js";
 import { getAuth } from "../lib/firebase.js";
 import { collectAuthRecovery } from "../lib/firebaseBackup.js";
+import { encryptAuthRecovery } from "../lib/authRecoveryEncryption.js";
 import { fetchMarketQuote, validateMarketFuture, type MarketTimeframe } from "../lib/marketQuotes.js";
 import { MARKET_SYMBOL, marketOffHoursError, type MarketOffHoursSettings } from "../lib/marketSettings.js";
 import { logError } from "../lib/errorLogger.js";
@@ -455,8 +456,9 @@ adminRoutes.post("/backup-users", requireScheduler, async (c) => {
 
     // Credentials never enter the mutable 365-day identity export. This separate
     // seven-day recovery record includes the matching native SCRYPT config.
-    const recovery = await collectAuthRecovery();
-    await storage.bucket("goodbrief-recovery-vault").file(`auth-recovery/${date}/${crypto.randomUUID()}.json`).save(JSON.stringify(recovery), {
+    const name = `auth-recovery/${date}/${crypto.randomUUID()}.json`;
+    const recovery = await encryptAuthRecovery(await collectAuthRecovery(), name);
+    await storage.bucket("goodbrief-recovery-vault").file(name).save(JSON.stringify(recovery), {
       contentType: "application/json", preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { cacheControl: "private, no-store" },
     });
