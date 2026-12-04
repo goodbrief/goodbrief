@@ -9,10 +9,10 @@ const numeric = {
   "fr-CH": /^[+-]?(?:\d+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+)(?:[.,]\d+)?$/,
 };
 export function parseNumber(raw: string, locale: Locale) {
-  let s = raw.replaceAll("’", "'").replace(/[\u00a0\u202f]/g, " ");
+  let s = raw.replace(/’/g, "'").replace(/[\u00a0\u202f]/g, " ");
   if (!numeric[locale].test(s)) return;
-  if (locale === "de-DE") s = s.replaceAll(".", "").replace(",", ".");
-  else if (locale === "en-US") s = s.replaceAll(",", "");
+  if (locale === "de-DE") s = s.replace(/\./g, "").replace(",", ".");
+  else if (locale === "en-US") s = s.replace(/,/g, "");
   else s = s.replace(/[ ']/g, "").replace(",", ".");
   const n = Number(s);
   if (Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) return n;
