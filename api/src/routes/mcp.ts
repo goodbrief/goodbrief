@@ -1,5 +1,4 @@
-import { authoringTools } from "../adapterEngine/authoring/mcp.js";
-import { AuthoringError } from "../adapterEngine/authoring/input.js";
+import { AuthoringError, authoringTools } from "../adapterEngine/authoring/mcp.js";
 import { clientAddress } from "../lib/apiIngress.js";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";

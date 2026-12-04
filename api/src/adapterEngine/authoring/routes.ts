@@ -1,9 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { consumeReceipt, mintReceipt, sessionOwner } from "./confirmation.js";
-import { modelProposal } from "./model.js";
-import { AuthoringError } from "./input.js";
-import { authoringService } from "./proposals.js";
+import { authoringService } from "./service.js";
+import { AuthoringError } from "./mcp.js";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -32,9 +30,17 @@ export function mountAuthoringRoutes(app: Hono, options: { gate?: boolean; requi
   routes.post("/proposals", async c => c.json(await authoringService.propose(c.get("userId"), await json(c)), 201));
   routes.post("/test", async c => c.json(await authoringService.testProposal(c.get("userId"), await json(c))));
   routes.get("/proposals/:id", async c => c.json(await authoringService.getResult(c.get("userId"), { proposalId: c.req.param("id") })));
-  routes.post("/receipts", async c => c.json(await mintReceipt(c, await json(c)), 201));
-  routes.post("/confirm", async c => c.json(await consumeReceipt(c, await json(c))));
+  routes.post("/receipts", async c => {
+    const { mintReceipt } = await import("./confirmation.js");
+    return c.json(await mintReceipt(c, await json(c)), 201);
+  });
+  routes.post("/confirm", async c => {
+    const { consumeReceipt } = await import("./confirmation.js");
+    return c.json(await consumeReceipt(c, await json(c)));
+  });
   routes.post("/model", async c => {
+    const { modelProposal } = await import("./model.js");
+    const { sessionOwner } = await import("./confirmation.js");
     return c.json(await modelProposal(sessionOwner(c), await json(c)), 201);
   });
   app.route("/api/adapter-authoring", routes);

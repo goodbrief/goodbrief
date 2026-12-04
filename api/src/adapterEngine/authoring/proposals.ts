@@ -117,4 +117,4 @@ export function getResult(owner: string, input: unknown) {
       fixtureDigest: p.fixture_digest, candidate: p.candidate, result: p.result, superseded: p.superseded, confirmedVersionId: p.confirmed_version_id };
   });
 }
-export const authoringService = { propose, testProposal, getResult };
+export { authoringService } from "./service.js";

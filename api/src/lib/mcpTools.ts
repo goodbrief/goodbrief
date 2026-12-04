@@ -1,4 +1,5 @@
-import { authoringTools, executeAuthoringTool, type AuthoringService } from "../adapterEngine/authoring/mcp.js";
+import type { AuthoringService } from "../adapterEngine/authoring/service.js";
+import { authoringTools } from "../adapterEngine/authoring/mcp.js";
 import { adapterRecordTools, executeAdapterRecordTool, recordReadScope } from "../adapterEngine/mcpRecords.js";
 import type { AdapterRecordService } from "../adapterEngine/recordService.js";
 import type { McpWritePermission } from "./mcpAuth.js";
@@ -49,6 +50,7 @@ export async function executeMcpTool(
   authoring?: AuthoringService,
 ): Promise<unknown> {
   if (authoring && authoringTools.some(tool => tool.name === name)) {
+    const { executeAuthoringTool } = await import("../adapterEngine/authoring/service.js");
     return executeAuthoringTool(authoring, userId, scopes, writePermissions, name, args);
   }
   if (records && adapterRecordTools.some(tool => tool.name === name)) {

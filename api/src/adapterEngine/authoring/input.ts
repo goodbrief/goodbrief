@@ -4,12 +4,9 @@ import { DefinitionError, limits } from "../limits.js";
 import { checkJson } from "../schema.js";
 import { validateDefinition } from "../validate.js";
 import type { PreviewInput } from "../types.js";
+import { AuthoringError } from "./mcp.js";
 
-export class AuthoringError extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 413 | 422 | 429 | 502, message: string) {
-    super(message);
-  }
-}
+export { AuthoringError };
 export const unavailable = () => new AuthoringError(404, "Proposal or definition unavailable");
 export const conflict = () => new AuthoringError(409, "Proposal revision or receipt conflict");
 export function invalid(message: string): never { throw new AuthoringError(400, message); }
