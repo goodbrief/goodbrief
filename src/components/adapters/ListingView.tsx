@@ -73,7 +73,7 @@ export function ListingView({ viewDefinition, records, deps }: ListingViewProps)
         {card.subtitle && <p className="text-sm text-muted-foreground">{card.subtitle}</p>}
         {card.price && <p>{card.price}</p>}
         {card.badges.length > 0 && <div className="flex flex-wrap gap-1">{card.badges.map((b, j) =>
-          <Badge key={j} variant="secondary">{b}</Badge>)}</div>}
+          <Badge key={j} variant="secondary" className="[overflow-wrap:anywhere]">{b}</Badge>)}</div>}
       </CardContent></Card></li>)}</ul>
     {model.pages > 1 && <nav aria-label="Listing pages" className="flex items-center gap-2">
       <Button variant="outline" disabled={model.page === 1} onClick={() => setState(prev => ({ ...prev, page: model.page - 1 }))}>Previous</Button>

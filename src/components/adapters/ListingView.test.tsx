@@ -1,7 +1,12 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ListingDefinition } from "../../../api/src/adapterEngine/listing/types";
 import { ListingView } from "./ListingView";
+
+// A browser cannot load the server-side redirect resolver or its Node transport.
+vi.mock("../../../api/src/adapterEngine/helpers/resolveRedirects", () => {
+  throw new Error("ListingView imported the server redirect resolver");
+});
 
 afterEach(cleanup);
 
@@ -62,4 +67,11 @@ it("updates cards, counts and grouped statistics on filter, dedup and clear", ()
   fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "" } });
   fireEvent.change(screen.getByLabelText("Find a title"), { target: { value: "" } });
   expect(screen.getByRole("status")).toHaveTextContent("2 listings");
+});
+
+it("allows an unbroken badge to wrap inside the listing card", () => {
+  const category = "x".repeat(120);
+  render(<ListingView viewDefinition={view} deps={deps} records={[{ ...desk, category }]} />);
+  // jsdom checks the wrapping rule. The browser verifier measures the card.
+  expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("[overflow-wrap:anywhere]");
 });

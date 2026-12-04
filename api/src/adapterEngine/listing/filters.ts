@@ -1,4 +1,4 @@
-import { registry } from "../helpers/registry.js";
+import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { timeWindows, type FilterValue, type ListingFilter } from "./types.js";
 
@@ -12,7 +12,7 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
   switch (kind) {
     case "enum": {
       const { field } = filter.step.params;
-      options = registry.groupByField.compile({ field }, "").run(all).map(g => g.key);
+      options = localRegistry.groupByField.compile({ field }, "").run(all).map(g => g.key);
       if (text) {
         value = text;
         matches = row => row[field] === text;
@@ -21,7 +21,7 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
     }
     case "contains": {
       const { field } = filter.step.params;
-      const normalize = registry.normalizeText.compile({ field }, "").run;
+      const normalize = localRegistry.normalizeText.compile({ field }, "").run;
       const needle = normalize({ [field]: text });
       if (typeof needle === "string" && needle) {
         value = text;
@@ -39,7 +39,7 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
       if (min !== undefined || max !== undefined) {
         value = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
         const params = { ...filter.step.params, min: min ?? -Infinity, max: max ?? Infinity, inclusive: true };
-        const check = params.min <= params.max && registry.plausibleRange.compile(params, "").run;
+        const check = params.min <= params.max && localRegistry.plausibleRange.compile(params, "").run;
         matches = row => !!check && check(row, clock);
       }
       break;
@@ -49,7 +49,7 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
       const window = timeWindows.find(w => w === text) ?? filter.step.params.window;
       if (window !== "all") {
         value = window;
-        const check = registry.inTimeWindow.compile({ ...filter.step.params, window }, "").run;
+        const check = localRegistry.inTimeWindow.compile({ ...filter.step.params, window }, "").run;
         matches = row => check(row, clock);
       }
       break;

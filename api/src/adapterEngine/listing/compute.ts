@@ -1,4 +1,4 @@
-import { registry } from "../helpers/registry.js";
+import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { limits } from "../limits.js";
 import type { Value } from "../types.js";
@@ -65,7 +65,7 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
     controls.filter(c => c.value !== undefined).map(c => [c.control.name, c.value]));
   for (const { matches } of controls) if (matches) rows = rows.filter(matches);
   const dedup = !!view.dedup && (state.dedup ?? view.dedup.defaultEnabled ?? false);
-  if (dedup) rows = registry.dedupByFields.compile(view.dedup.step.params, "").run(rows);
+  if (dedup) rows = localRegistry.dedupByFields.compile(view.dedup.step.params, "").run(rows);
 
   const pageSize = Number.isSafeInteger(state.pageSize) ? Math.max(1, Math.min(200, state.pageSize)) : 50;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
