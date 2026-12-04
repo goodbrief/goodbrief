@@ -1,19 +1,20 @@
 # Handoff
 
-The audit hardening batch preserves raw inbound email and changes only what
-enters operational logs. Webhook signature checks and source processing are
-unchanged. Scheduler ID tokens are verified with Google's library and public
-signing keys, without sending bearer tokens to a tokeninfo endpoint.
+Branch content/gcp-landing-badge is based on 1c96a38. It adds a compact
+Built for Google Cloud badge under the hero buttons and access note in
+site/index.html. The landing-page self-host sentences already describe
+the Google Cloud target on this base. The badge is plain text with a
+decorative cloud from the existing inline SVG sprite, using the page's
+light and dark theme tokens. It is not a link and does not use an
+official logo or wordmark.
 
-Authentication recovery snapshots now require a separate KMS key. The
-encryption path is fail-closed; old snapshots need the explicit legacy
-recovery path. Saved provider keys can require authenticated envelopes after
-a successful legacy-value check. The strict setting is optional for upgrades;
-see docs/provider-key-encryption.md.
+All five visible FAQ entries match their structured questions and
+answers. Headline markup and CSS are unchanged.
 
-Regression tests cover these paths with synthetic inputs. Review exact-head
-CI and both commit identities before merging. Keep protected main rules
-active. No schema or dependency changes are included.
+A local browser check of the built page confirmed the headline still
+wraps as four even lines at 1440, 1280, 1024, 768 and 390 CSS pixels, with
+no horizontal overflow. The working-tree privacy scan passed. landing.js
+is unchanged.
 
-The marketing assets live under site/; the application has no copy of the
-landing page. GoodBrief targets Google Cloud only. Docker Compose and Render are no longer planned; a guided Google Cloud setup is being documented.
+The changes are committed on this branch. They have not been merged, and
+the marketing site has not been uploaded from this branch.

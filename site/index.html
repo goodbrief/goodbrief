@@ -141,6 +141,9 @@
     .button.primary { color: #201810; background: var(--orange); border-color: var(--orange); }
     .button:hover { box-shadow: inset 0 0 0 1px currentColor; }
     .access { font-size: .78rem; color: var(--muted); margin-top: .85rem; }
+    .cloud-badge { display: flex; align-items: center; gap: .6rem; width: fit-content; max-width: 100%; margin-top: 1rem; padding: .45rem .75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--muted); font-size: .78rem; }
+    .cloud-badge .icon { font-size: 1.3rem; }
+    .cloud-badge strong { display: block; color: var(--ink); font: 600 1rem/1.3 var(--serif); }
     #demo { min-width: 0; scroll-margin-top: 1rem; }
     .window { overflow: hidden; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); box-shadow: 0 12px 28px -17px #231b1950, 0 2px 6px #231b190a; }
     .chrome { height: 2.25rem; padding: 0 .85rem; gap: .8rem; background: var(--side); border-bottom: 1px solid var(--line); font-size: .72rem; color: var(--muted); }
@@ -297,6 +300,7 @@
       <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
       <symbol id="i-mail" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM4 6l8 7 8-7"/></symbol>
       <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.5-10A6.5 6.5 0 0 1 19 9.2 4.5 4.5 0 0 1 17.5 18Z"/></symbol>
     </defs>
   </svg>
   <header class="mast">
@@ -315,6 +319,10 @@
           <a class="button" href="https://github.com/goodbrief/goodbrief">Source on GitHub <span aria-hidden="true">↗</span></a>
         </div>
         <p class="access">Open source, MIT licensed. The hosted app is invite-only.</p>
+        <p class="cloud-badge">
+          <svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg>
+          <span><strong>Built for Google Cloud</strong> Deploy the whole stack to your own GCP project.</span>
+        </p>
       </div>
       <section id="demo" aria-label="Interactive GoodBrief demo with sample data">
         <div class="demo-head">
