@@ -125,6 +125,8 @@ describe.skipIf(!testUrl)("fresh-install database roles", () => {
       for (const sql of [
         "CREATE TABLE public.denied(id int)", "CREATE SCHEMA denied", "CREATE TEMP TABLE denied(id int)",
         "ALTER TABLE tags ADD COLUMN denied int", "DROP TABLE tags", "TRUNCATE tags CASCADE",
+        "UPDATE adapter_definition_versions SET version=version WHERE false",
+        "DELETE FROM adapter_definition_versions WHERE false",
         "SELECT setval('source_health_events_id_seq', 10)", `SET ROLE ${owner}`,
       ]) {
         await expect(db.query(sql), sql).rejects.toMatchObject({ code: "42501" });

@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { adapterLibrary } from '../../adapters/registry.js';
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 
 // Runs only against CI's disposable Postgres service. Never uses production DB env.
@@ -394,6 +394,22 @@ describe.skipIf(!databaseUrl)("MCP reads with real PostgreSQL (isolated fixtures
   });
 
   for (const resource of libraryResources.filter(r => !adapterLibrary.some(a => a.resource.kind === r.kind))) it(`lists and fetches owned ${resource.kind} with explicit scope and tenant isolation`,async()=>{
+    if (resource.kind === "adapter_record") {
+      const { createDefinition, saveVersion } = await import("../../adapterEngine/store.js");
+      const { default: definition } = await import("../../adapterEngine/examples/classifieds.definition.json", {with:{type:"json"}});
+      const feed = uid(4909);
+      const id = await createDefinition(owner, definition.name, "newsletter");
+      onTestFinished(async () => {
+        await state.pool.query("DELETE FROM feeds WHERE id=$1", [feed]);
+        await state.pool.query("DELETE FROM adapter_definitions WHERE id=$1", [id]);
+      });
+      const version = await saveVersion(owner, id, 0, definition);
+      await state.pool.query("INSERT INTO feeds(id,user_id,title,url,feed_type) VALUES ($1,$2,'Bulletin','https://example.org','newsletter')", [feed, owner]);
+      await state.pool.query(`WITH binding AS (INSERT INTO feed_adapter_bindings(user_id,feed_id,definition_version_id,mode)
+        VALUES ($1,$2,$3,'active') RETURNING id)
+        INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields)
+        SELECT $1,$2,id,repeat('a',64),'{"title":"Lamp"}'::jsonb FROM binding`, [owner,feed,version.id]);
+    }
     const page=await read("list_library_records",{collection:resource.kind,limit:100});
     expect(page.total_count).toBeGreaterThan(0);
     expect(page.records.length).toBe(page.total_count);

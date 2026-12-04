@@ -1,10 +1,13 @@
 import { articleFeedPredicate } from "../adapters/registry.js";
+// The publication marker keeps the exclusion effective even after the engine is disabled.
+export const chronologicalArticlePredicate = `${articleFeedPredicate} AND a.content_source IS DISTINCT FROM 'adapter_record'`;
+
 // UI search is chronological before LIMIT. MCP defaults to newest-first with
 // an explicit relevance option. Reuse the same indexed, owner-scoped sources.
 export function buildChronologicalSearchSql(light = false): string { return `
 WITH recent AS MATERIALIZED (
   SELECT a.id,a.published_at,a.search_vec FROM articles a JOIN feeds f ON f.id=a.feed_id
-  WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+  WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
   ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT greatest(256,$3::int*8)
 ), recent_hits AS MATERIALIZED (
   SELECT id,published_at FROM recent WHERE search_vec @@ websearch_to_tsquery('english',$2)
@@ -13,7 +16,7 @@ WITH recent AS MATERIALIZED (
   SELECT * FROM recent_hits UNION ALL (
     WITH full_matches AS MATERIALIZED (
       SELECT a.id,a.published_at FROM articles a JOIN feeds f ON f.id=a.feed_id
-      WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+      WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
         AND a.search_vec @@ websearch_to_tsquery('english',$2)
         AND (SELECT count(*) FROM recent_hits)<$3
         AND (SELECT count(*) FROM recent)=greatest(256,$3::int*8)
@@ -21,19 +24,19 @@ WITH recent AS MATERIALIZED (
   )
 ), transcript_matches AS (
   SELECT a.id,a.published_at FROM articles a JOIN feeds f ON f.id=a.feed_id
-  WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+  WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
     AND a.id IN (SELECT pt.article_id FROM podcast_transcripts pt WHERE pt.user_id=$1
       AND pt.search_vec @@ websearch_to_tsquery('english',$2))
   ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT $3
 ), chat_matches AS (
   SELECT a.id,a.published_at FROM articles a JOIN feeds f ON f.id=a.feed_id
-  WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+  WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
     AND a.id IN (SELECT c.article_id FROM article_comments c WHERE c.user_id=$1
       AND to_tsvector('english',coalesce(article_chat_payload(c.content)->>'text','')) @@ websearch_to_tsquery('english',$2))
   ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT $3
 ), attachment_matches AS (
   SELECT a.id,a.published_at FROM articles a JOIN feeds f ON f.id=a.feed_id
-  WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+  WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
     AND a.id IN (SELECT x.article_id FROM article_attachments x WHERE x.user_id=$1
       AND x.search_vec @@ websearch_to_tsquery('english',$2))
   ORDER BY a.published_at DESC NULLS LAST,a.id DESC LIMIT $3
@@ -48,7 +51,7 @@ SELECT ${light ? `a.id,a.feed_id,a.title,left(coalesce(a.excerpt,''),1000) AS ex
   (a.ai_summary IS NOT NULL) AS has_ai_summary` : 'a.*'},f.title AS feed_title,f.icon AS feed_icon,f.feed_type,
   COALESCE((SELECT json_agg(at.tag_id) FROM article_tags at WHERE at.article_id=a.id),'[]'::json) AS tag_ids
 FROM page p JOIN articles a ON a.id=p.id JOIN feeds f ON f.id=a.feed_id
-WHERE a.user_id=$1 AND f.user_id=$1 AND ${articleFeedPredicate}
+WHERE a.user_id=$1 AND f.user_id=$1 AND ${chronologicalArticlePredicate}
 ORDER BY p.published_at DESC NULLS LAST,p.id DESC`; }
 export const chronologicalSearchSql = buildChronologicalSearchSql();
 export const lightChronologicalSearchSql = buildChronologicalSearchSql(true);

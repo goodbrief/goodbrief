@@ -65,9 +65,9 @@ for matching source articles. The optional `suppliedPhotos` setting selects a re
 whose Agent News articles contribute validated photographs already present in their reports. Per-user preferences and schedules take precedence over defaults.
 Keep API and client registrations aligned where both surfaces expose the same preference.
 
-## Declarative definitions (preview)
+## Declarative definitions
 
-Version 1 definitions run offline on recorded input. Ingestion still uses the build-time registries.
+Version 1 definitions support offline preview on recorded input and opt-in ingestion on bound feeds.
 The [JSON Schema](../api/src/adapterEngine/definitionSchema.ts) and
 [classifieds definition](../api/src/adapterEngine/examples/classifieds.definition.json) describe the format.
 
@@ -87,8 +87,8 @@ A duplicate updates the item at its original position. Escape extracted text whe
 
 URL fields require an allowed origin and path, including for the base of a relative link.
 `safeFetchOptions(network, destination)` admits one GET hop with manual redirects. Preview
-performs no network I/O. A future caller must check each redirect, enforce run, owner and
-destination budgets, and use `safeFetch` for public-address checks and pinned DNS.
+performs no network I/O. The ingestion worker checks each redirect, debits the request budgets and uses `safeFetch`
+for public-address checks and pinned DNS.
 
 ### Built-in helpers
 
@@ -141,3 +141,82 @@ Every hop uses HEAD by default, or explicit GET with an 8 KiB body cap. The lowe
 `maxHops` limits redirects followed after the initial request. The result’s `hops` counts Location
 headers encountered. At the limit, `acceptFinalLocationAtLimit: true` can verify the last Location
 from its canonical match and public DNS alone. Its reason is `canonical-location`. A fetched 2xx returns `ok` after any required canonical match.
+
+## Opt-in ingestion
+
+The API deployment setting `ADAPTER_ENGINE` accepts `off`, `shadow` and `on`.
+An absent or empty value selects `off`. Restart the API and consumers when changing it.
+With the default, existing installations can run against their previous schema.
+An invalid setting raises an error naming the setting.
+
+| Deployment | Binding | Mail and crawler behaviour |
+| --- | --- | --- |
+| `off` | Any | Original ingestion. The API does not read the adapter tables or register the MCP collection. |
+| `shadow` or `on` | Absent | Original ingestion. |
+| `shadow` | Active or shadow | Store the bounded preview and counts in the run. Continue ordinary ingestion. |
+| `on` | Shadow | Same shadow behaviour. |
+| `on` | Active | The binding owns publication for that feed. |
+| `shadow` or `on` | Paused, stopped feed or inactive definition | Skip bound work. A failed bound crawl returns an error before paid provider selection. |
+
+A definition version stores validated A1 JSON (up to 256 KiB) and the SHA-256 digest of
+its UTF-8 serialization with sorted object keys. Saving uses the expected integer base
+version, starting at zero. Each binding pins a version, publication mode (`item` or
+`issue`) and search choice. A new version does not change the executor. Binding and
+resuming require explicit confirmation by the authenticated feed owner. Internal MCP
+delegation and cron identities cannot confirm. The store supports reconfirming the
+same pin to promote a shadow binding. Authoring HTTP routes are reserved for A3.
+
+The verified webhook enqueues the body selected by the pinned extraction format.
+Shadow delivery waits for a successful preview before invoking the ordinary handler.
+The ordinary article uses the shadow run ID for duplicate delivery.
+The queue key uses the message ID, with the receiving ID or signed event ID as fallback.
+A crawl uses its URL and a one-minute fetch bucket. The keys include the binding ID.
+The existing feed-sync cron processes up to four ready runs per pass. A cron-authenticated
+`POST /api/content/adapter-engine/process-next` can also process one ready run.
+Both use the same PostgreSQL queue. A lease lasts 60 seconds. A transient failure
+can retry after one minute, then two minutes, up to three claims total. Pause fences
+pending and leased work. Terminal active runs retain counts and the error class where
+applicable. Shadow runs retain the A1 result in `checkpoint.preview`. Raw transport
+headers and credentials are excluded from checkpoints.
+
+Crawler hops use GET, manual redirects, the definition's exact origin/path policy,
+pinned public DNS and one deadline across the hops of each attempt. The request ceiling
+is debited on the run and survives lease replacement. A body is limited to the smaller of the
+definition's byte cap and the preview limit of 128 KiB. New inputs and outbound GETs
+have separate minute counters, each allowing 30 per definition and 120 per owner.
+Each destination origin also allows 60 GETs per minute across owners. A failed debit
+stops the request.
+
+The publication transaction rechecks the lease and ownership. Item mode updates
+the article for a repeated identity. Issue mode publishes one issue for the new
+identities in that delivery. Records whose article was deleted retain a null link.
+Search and clustering use the binding's publication marker, including when ingestion
+is subsequently disabled. Inclusion requires explicit opt-in. The fixed MCP
+`adapter_record` collection requires `articles:read`, verifies the feed, binding,
+version, definition and optional article, and indexes only the `title` and
+`description` text fields. Shadow previews are available only in run storage.
+
+### Database operator migration
+
+A fresh database restored from `tools/dev/schema.sql` includes the tables. The
+baseline role installer grants the runtime read and insert access to version
+snapshots. For an existing installation, keep the gate off and run the following
+from the repository root as the baseline owner, with the normal psql connection
+settings and the configured runtime group name.
+
+```sh
+psql -X --set ON_ERROR_STOP=1 --single-transaction \
+  --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
+  --file tools/db/migrations/adapter-ingestion.up.sql \
+  --file tools/db/migrations/adapter-ingestion-privileges.sql
+```
+
+To disable ingestion while preserving its history, restart all API and consumer
+instances with `ADAPTER_ENGINE=off`. For a schema rollback, first preserve any
+required definition, record, run and audit history. The following owner operation
+deletes the new tables and their indexes. Published articles stay in their feeds.
+
+```sh
+psql -X --set ON_ERROR_STOP=1 --single-transaction \
+  --file tools/db/migrations/adapter-ingestion.down.sql
+```

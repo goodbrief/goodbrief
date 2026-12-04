@@ -78,6 +78,11 @@ GRANT USAGE ON SCHEMA public TO :"runtime_role";
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"runtime_role";
+-- Older baselines can receive the additive adapter migration later.
+SELECT to_regclass('public.adapter_definition_versions') IS NOT NULL AS adapter_versions_present \gset
+\if :adapter_versions_present
+  REVOKE UPDATE, DELETE ON public.adapter_definition_versions FROM :"runtime_role";
+\endif
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, :"runtime_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_role";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, :"runtime_role";

@@ -1,4 +1,4 @@
-import { articleFeedPredicate } from "../adapters/registry.js";
+import { chronologicalArticlePredicate } from "./articleSearch.js";
 /* Top-stories clustering: one cheap LLM pass over the last-24h All Articles
  * window that (a) groups articles covering the SAME story across feeds and
  * languages (SRF German + English tech press) and (b) scores each story's
@@ -76,7 +76,7 @@ export async function clusterTopStories(userId: string): Promise<ClusterRunResul
          AND a.published_at > NOW() - INTERVAL '${WINDOW_HOURS} hours'
          AND NOT COALESCE(f.exclude_from_all, false)
          AND COALESCE(f.feed_type, 'rss') NOT IN ('notes')
-         AND ${articleFeedPredicate}
+         AND ${chronologicalArticlePredicate}
          AND f.url NOT LIKE 'bookmarks://%'
        ORDER BY a.published_at DESC
        LIMIT ${MAX_ARTICLES}`,

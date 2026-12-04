@@ -1,3 +1,5 @@
+import { recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
+import { adapterEngineMode } from "./cloudResources.js";
 import { adapterLibrary } from "../adapters/registry.js";
 import type { McpScope } from "./mcpAuth.js";
 
@@ -15,6 +17,13 @@ const storyParent = "JOIN stories s ON s.id=r.story_id AND s.user_id=$1";
 const feedParent = "JOIN feeds f ON f.id=r.feed_id AND f.user_id=$1";
 const optionalArticle = "AND (r.article_id IS NULL OR EXISTS (SELECT 1 FROM articles a WHERE a.id=r.article_id AND a.user_id=$1 AND a.feed_id=r.feed_id))";
 const entryParent = "JOIN dataset_entries e ON e.id=r.entry_id AND e.user_id::text=$1 JOIN stories s ON s.id=e.dataset_id AND s.user_id=$1";
+
+const adapterRecord: LibraryResource = {
+  kind: "adapter_record", description: "Structured observations from your bound feeds, searchable by title and description.",
+  scopes: ["articles:read"], from: recordParents, guard: recordArticleGuard, date: "r.observed_at",
+  fields: "r.feed_id,r.article_id,r.fields,r.observed_at", title: "COALESCE(r.fields->>'title',f.title)",
+  parents: {feed_id: "r.feed_id", article_id: "r.article_id"},
+};
 
 export const libraryResources: readonly LibraryResource[] = [
   { kind:"article_attachment",description:"Private article files and extracted searchable text. Binary files and storage paths are excluded; search text through the parent article",scopes:["articles:read"],
@@ -40,6 +49,7 @@ export const libraryResources: readonly LibraryResource[] = [
     from:`publication_issues r ${articleParent}`, id:"r.article_id", guard:"r.feed_id=a.feed_id",
     fields:"r.article_id,r.feed_id,r.source_url,r.file_name,r.mime_type,r.size_bytes,r.page_count,r.issue_number,r.cover_image_url,r.status,r.summary_json,r.processed_at,r.created_at,r.updated_at",
     title:"a.title", parents:{article_id:"r.article_id",feed_id:"r.feed_id"} },
+  ...(adapterEngineMode() === "off" ? [] : [adapterRecord]),
   ...adapterLibrary.map(entry => entry.resource),
   { kind:"newsletter", description:"Retained newsletter/email archive bodies, including emails without an article; excludes transport headers and provider errors", scopes:["articles:read"],
     from:`newsletter_raw_emails r ${feedParent}`,guard:`true ${optionalArticle}`,
@@ -97,6 +107,7 @@ export function libraryResourceSql(resource: LibraryResource): string {
  * Search content, not transport JSON keys/IDs. Newsletter HTML is stripped and
  * only used when no plain body exists. Parent titles remain in parent search. */
 const searchColumns:Record<string,string[]>={
+  adapter_record:["r.fields->>'title'","r.fields->>'description'"],
   article_note:["r.content"],story_chat:["r.content"],story_revision:["r.summary","r.change_description"],
   story_run:["r.result::text"],story_configuration:["r.configuration::text"],
   story_metric:["r.source_label","r.notes","r.dimension","r.value::text"],

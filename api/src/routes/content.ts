@@ -1,3 +1,4 @@
+import { adapterEngineMode } from "../lib/cloudResources.js";
 import { storageBuckets } from "../lib/storageBuckets.js";
 import type { FeedRow } from "../feeds/types.js";
 import { adapters } from "../adapters/registered.js";
@@ -114,6 +115,7 @@ contentRoutes.post("/newsletter", async (c) => {
     const customResendKey = typeof savedResendKey === "string" ? await decryptProviderKey(feed.user_id, "newsletter_config.resend_api_key", savedResendKey) : undefined;
     const resendApiKey = customResendKey || await getSecret("RESEND_API_KEY");
 
+    let contentUnavailable = false;
     let emailHeaders: Record<string, string> | null = null;
     let messageId: string | null = null;
 
@@ -134,9 +136,11 @@ contentRoutes.post("/newsletter", async (c) => {
           // Resend also provides message_id at top level sometimes
           if (!messageId && emailContent.message_id) messageId = emailContent.message_id;
         } else {
+          contentUnavailable = true;
           console.warn("Newsletter content fetch failed", { status: contentRes.status });
         }
       } catch {
+        contentUnavailable = true;
         console.warn("Newsletter content fetch or decoding failed");
       }
     } else {
@@ -153,6 +157,21 @@ contentRoutes.post("/newsletter", async (c) => {
     }
 
     stage = "persist";
+    let shadowRunId: string | undefined;
+    if (adapterEngineMode() !== "off") {
+      const { routeMail } = await import("../adapterEngine/worker.js");
+      const delivery = await routeMail(feed.user_id, feed.id, {
+        contentUnavailable,
+        messageId: messageId || emailData.message_id || emailId || svixHeaders["svix-id"],
+        sender: fromEmail || "", subject: subject || "", html: htmlBody, text: textBody,
+      });
+      if (typeof delivery === "object") {
+        shadowRunId = delivery.shadowRunId;
+        messageId ||= emailData.message_id || emailId || svixHeaders["svix-id"];
+      }
+      if (delivery === "queued") return c.json({ success: true, queued: true });
+      if (delivery === "paused") return c.json({ success: true, skipped: true, reason: "Adapter binding paused" });
+    }
     // Structured newsletter workers claim the queued row after webhook acknowledgement.
     if (newsletterFor(feed.feed_subtype)) {
       await query(
@@ -165,7 +184,7 @@ contentRoutes.post("/newsletter", async (c) => {
       return c.json({ success: true, queued: true });
     }
 
-    const articleUrl = `newsletter://${feed.id}/${Date.now()}`;
+    const articleUrl = `newsletter://${feed.id}/${shadowRunId ?? Date.now()}`;
 
     const content = htmlBody
       ? await sanitizeEmailHtml(htmlBody)
@@ -206,6 +225,14 @@ contentRoutes.post("/newsletter", async (c) => {
     return c.json({ error: "An unexpected error occurred." }, 500);
   }
 });
+
+if (adapterEngineMode() !== "off") {
+  contentRoutes.post("/adapter-engine/process-next", requireCron, async c => {
+    const { processNextRun } = await import("../adapterEngine/worker.js");
+    try { return c.json(await processNextRun()); }
+    catch { return c.json({ error: "Adapter queue processing failed" }, 500); }
+  });
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PROCESS NOTES IMPORT (authenticated)
