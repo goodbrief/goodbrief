@@ -63,3 +63,5 @@ See [Identity backups](/self-host/identity-backups/) for backup API route settin
 See [Scheduling time zone](/self-host/scheduling-time-zone/) for scheduling time zone settings.
 
 See [Reader and API ingress](/self-host/reader-and-api-ingress/) for ingress settings.
+
+See [How do I keep my installation's settings in one config?](/self-host/install-config/) for install configuration settings.

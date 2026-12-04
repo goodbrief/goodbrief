@@ -1,0 +1,676 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GoodBrief hosted installation environment",
+  "description": "A projection of explicitly supplied, nonempty environment strings. A setting without a default is absent until supplied. Features resolve their own requirements. Secret references describe operator bindings.",
+  "type": "object",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "additionalProperties": { "$ref": "#/$defs/envValue" }
+    }
+  ],
+  "$defs": {
+    "envValue": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$"
+    },
+    "bucket": {
+      "type": "string",
+      "pattern": "^(?!goog)(?!.*g[o0]{2}gle)(?!\\d+(?:\\.\\d+){3}$)[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"
+    },
+    "runName": {
+      "type": "string",
+      "pattern": "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$"
+    },
+    "kmsKey": {
+      "type": "string",
+      "pattern": "^projects/[a-z0-9-]+/locations/[a-z0-9-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+$"
+    },
+    "secretRef": {
+      "type": "string",
+      "pattern": "^projects/(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[1-9][0-9]*)/secrets/[A-Za-z0-9_-]{1,255}/versions/(?:[1-9][0-9]*|[A-Za-z][A-Za-z0-9_-]{0,62})$"
+    },
+    "flag": {
+      "type": "string",
+      "enum": ["true", "false"]
+    },
+    "domain": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$"
+    }
+  },
+  "properties": {
+    "GCP_PROJECT": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Firebase project and Cloud resource parent. Required by Firebase and the features that address project resources.",
+      "x-group": "gcp",
+      "x-components": ["api", "recap-job", "backup-job"],
+      "x-secret": false,
+      "x-required-for": ["Firebase initialization", "project-scoped cloud resources"]
+    },
+    "GCP_REGION": {
+      "type": "string",
+      "pattern": "^[a-z]+-[a-z]+\\d+$",
+      "default": "europe-west6",
+      "x-group": "gcp",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "RECAP_JOB_NAME": {
+      "$ref": "#/$defs/runName",
+      "default": "goodbrief-recap-worker",
+      "x-group": "services",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "RECAP_BACKGROUND_ENABLED": {
+      "$ref": "#/$defs/flag",
+      "default": "false",
+      "x-group": "services",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "PDF_WORKER_SERVICE": {
+      "$ref": "#/$defs/runName",
+      "default": "goodbrief-parser",
+      "x-group": "services",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "PDF_WORKER_URL": {
+      "type": "string",
+      "format": "parser-endpoint",
+      "description": "Required for PDF processing. Exact configured service and numbered region or legacy generated endpoint.",
+      "x-group": "services",
+      "x-components": ["api"],
+      "x-secret": false,
+      "x-required-for": ["PDF parsing"]
+    },
+    "STORAGE_BUCKET_ATTACHMENTS": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-attachments",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "STORAGE_BUCKET_IMPORTS": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-imports",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "STORAGE_BUCKET_PARSER_INPUTS": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-parser-inputs",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api", "parser"],
+      "x-secret": false
+    },
+    "STORAGE_BUCKET_AUDIO": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-podcast",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "STORAGE_BUCKET_BACKUPS": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-backups",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api", "backup-job"],
+      "x-secret": false
+    },
+    "STORAGE_BUCKET_RECOVERY_VAULT": {
+      "$ref": "#/$defs/bucket",
+      "default": "goodbrief-recovery-vault",
+      "description": "Physical bucket when no applicable legacy binding is set.",
+      "x-group": "storage",
+      "x-components": ["api", "backup-job"],
+      "x-secret": false
+    },
+    "GCS_BUCKET": {
+      "$ref": "#/$defs/bucket",
+      "description": "Legacy note and image bucket and final article attachment fallback.",
+      "x-group": "storage",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "GCS_ATTACHMENTS_BUCKET": {
+      "$ref": "#/$defs/bucket",
+      "description": "Legacy publication, extracted attachment and article attachment bucket.",
+      "x-group": "storage",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "GCS_IMPORTS_BUCKET": {
+      "$ref": "#/$defs/bucket",
+      "description": "Legacy import processor bucket.",
+      "x-group": "storage",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "INPUT_BUCKET": {
+      "$ref": "#/$defs/bucket",
+      "description": "Legacy parser-side input bucket.",
+      "x-group": "storage",
+      "x-components": ["parser"],
+      "x-secret": false
+    },
+    "APP_ORIGIN": {
+      "type": "string",
+      "format": "https-origin",
+      "default": "https://app.goodbrief.co",
+      "description": "Hosted reader. The local API uses localhost for its app links.",
+      "x-group": "origins",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?/?$"
+    },
+    "ADDITIONAL_READER_ORIGINS": {
+      "type": "string",
+      "format": "https-origin-list",
+      "default": "",
+      "x-group": "origins",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "WEBAUTHN_RP_ID": {
+      "$ref": "#/$defs/domain",
+      "x-default-host-of": "APP_ORIGIN",
+      "description": "Must be a listed reader host equal to or a parent of the primary host.",
+      "x-group": "origins",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "API_BASE_URL": {
+      "type": "string",
+      "format": "https-origin",
+      "x-delivery-default": "https://api-app.goodbrief.co",
+      "description": "Required at hosted API startup. Delivery links alone use the hosted fallback.",
+      "x-group": "origins",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?/?$",
+      "x-required-for": ["hosted API startup"]
+    },
+    "PUBLIC_API_BASE": {
+      "type": "string",
+      "format": "https-origin",
+      "x-default-from": "API_BASE_URL",
+      "description": "Image links use the delivery API origin by default.",
+      "x-group": "origins",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?/?$"
+    },
+    "CLOUD_RUN_API_URL": {
+      "type": "string",
+      "format": "https-origin",
+      "description": "Native service URL. Scheduler checks the exact configured audience.",
+      "x-group": "origins",
+      "x-components": ["api"],
+      "x-secret": false,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?/?$",
+      "x-required-for": ["Scheduler OIDC", "story task dispatch"]
+    },
+    "DEFAULT_NEWSLETTER_DOMAIN": {
+      "$ref": "#/$defs/domain",
+      "default": "mail.goodbrief.co",
+      "x-group": "mail",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "INBOUND_EMAIL_DOMAIN": {
+      "$ref": "#/$defs/domain",
+      "x-default-from": "DEFAULT_NEWSLETTER_DOMAIN",
+      "x-group": "mail",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "ADMIN_ALERT_EMAIL": {
+      "type": "string",
+      "pattern": "^[^\\s@<>]+@[^\\s@<>]+$",
+      "description": "Recipient required when sending this notification.",
+      "x-group": "mail",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "x-required-for": ["sending this notification"]
+    },
+    "SIGNUP_APPROVAL_EMAIL": {
+      "type": "string",
+      "pattern": "^[^\\s@<>]+@[^\\s@<>]+$",
+      "description": "Recipient required when sending this notification.",
+      "x-group": "mail",
+      "x-components": ["api"],
+      "x-secret": false,
+      "x-required-for": ["sending this notification"]
+    },
+    "RESEND_API_KEY_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "RESEND_API_KEY",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the RESEND_API_KEY binding.",
+      "x-group": "mail",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "RESEND_WEBHOOK_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "RESEND_WEBHOOK_SECRET",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the RESEND_WEBHOOK_SECRET binding.",
+      "x-group": "mail",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "STORY_TASKS_QUEUE": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,100}$",
+      "default": "goodbrief-stories",
+      "x-group": "scheduling",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "SCHEDULER_SERVICE_ACCOUNT": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$",
+      "x-default-template": "goodbrief-api@${GCP_PROJECT}.iam.gserviceaccount.com",
+      "x-group": "scheduling",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "SCHEDULE_TIME_ZONE": {
+      "type": "string",
+      "format": "iana-time-zone",
+      "default": "Europe/Zurich",
+      "description": "Named civil time zone for server schedules and recap windows.",
+      "x-group": "scheduling",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "DB_USER": {
+      "type": "string",
+      "default": "goodbrief_app",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "DB_NAME": {
+      "type": "string",
+      "default": "goodbrief",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "CLOUD_SQL_CONNECTION_NAME": {
+      "type": "string",
+      "pattern": "^[^/:\\s]+:[^/:\\s]+:[^/:\\s]+$",
+      "description": "Used for the Cloud SQL socket when DB_HOST and DATABASE_URL are absent.",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "DB_HOST": {
+      "type": "string",
+      "x-default-template": "/cloudsql/${CLOUD_SQL_CONNECTION_NAME}",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "description": "The socket fallback requires CLOUD_SQL_CONNECTION_NAME. A DATABASE_URL connection takes precedence over the separate fields."
+    },
+    "DB_PASSWORD_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "DB_PASSWORD",
+        "via": "environment"
+      },
+      "description": "Secret Manager version resource for the DB_PASSWORD binding.",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "DATABASE_URL_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "DATABASE_URL",
+        "via": "environment"
+      },
+      "description": "Secret Manager version resource for the DATABASE_URL binding.",
+      "x-group": "database",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "BACKUP_API_ENABLED": {
+      "$ref": "#/$defs/flag",
+      "default": "true",
+      "x-group": "backups",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "AUTH_RECOVERY_KMS_KEY": {
+      "$ref": "#/$defs/kmsKey",
+      "description": "Required for recovery backups. Use a different key from PROVIDER_KEYS_KMS_KEY.",
+      "x-group": "backups",
+      "x-components": ["api", "backup-job"],
+      "x-secret": false,
+      "x-required-for": ["identity recovery snapshots"]
+    },
+    "API_INGRESS": {
+      "type": "string",
+      "enum": ["edge-worker", "load-balancer"],
+      "default": "edge-worker",
+      "description": "Ingress mode. The load balancer requires an explicit public API_BASE_URL outside run.app.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "EDGE_GATE": {
+      "type": "string",
+      "enum": ["enforce", "monitor"],
+      "default": "enforce",
+      "description": "Edge-worker mode only. Local enforcement is opt-in.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "PROVIDER_KEYS_KMS_KEY": {
+      "$ref": "#/$defs/kmsKey",
+      "description": "Provider credential key. The backup job reads its name only to detect key reuse.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job", "backup-job"],
+      "x-secret": false,
+      "x-required-for": ["provider credential encryption"]
+    },
+    "REQUIRE_ENCRYPTED_PROVIDER_KEYS": {
+      "$ref": "#/$defs/flag",
+      "default": "false",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "SAFE_FETCH_ALLOWED_PORTS": {
+      "type": "string",
+      "format": "port-list",
+      "default": "",
+      "description": "Additional canonical decimal ports accepted by the external URL guard.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "OWNER_USER_ID": {
+      "type": "string",
+      "default": "",
+      "description": "Exact owner identifier used by the usage and credential checks.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "X_OAUTH_ALLOWED_USER_ID": {
+      "type": "string",
+      "description": "Exact authorized user. Missing or empty denies the protected X OAuth operations.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "LLM_DAILY_TOKEN_CAP": {
+      "type": "string",
+      "format": "nonnegative-number",
+      "default": "0",
+      "description": "Finite token cap. Zero disables the cap.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "LLM_USER_MONTHLY_TOKEN_CAP": {
+      "type": "string",
+      "format": "nonnegative-number",
+      "default": "0",
+      "description": "Finite token cap. Zero disables the cap.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "LLM_CAP_EXEMPT_USERS": {
+      "type": "string",
+      "default": "",
+      "description": "Comma-separated list of user identifiers exempt from global-key caps.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "CRON_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "CRON_SECRET",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the CRON_SECRET binding.",
+      "x-group": "security",
+      "x-components": ["api", "recap-job"],
+      "x-secret": false
+    },
+    "EDGE_TOKEN_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "EDGE_TOKEN",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the EDGE_TOKEN binding.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "YOUTUBE_API_KEY_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "YOUTUBE_API_KEY",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the YOUTUBE_API_KEY binding.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "X_CLIENT_ID_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "X_CLIENT_ID",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the X_CLIENT_ID binding.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "X_CLIENT_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "X_CLIENT_SECRET",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the X_CLIENT_SECRET binding.",
+      "x-group": "security",
+      "x-components": ["api"],
+      "x-secret": false
+    },
+    "VITE_API_URL": {
+      "type": "string",
+      "format": "https-origin",
+      "x-headers-default": "https://api-app.goodbrief.co",
+      "default": "",
+      "description": "Empty uses same-origin browser requests. The security headers still use their hosted API fallback.",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]+)?/?$"
+    },
+    "VITE_SCHEDULE_TIME_ZONE": {
+      "type": "string",
+      "format": "iana-time-zone",
+      "default": "Europe/Zurich",
+      "description": "Named civil time zone embedded in the reader at build time.",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false
+    },
+    "VITE_FIREBASE_API_KEY": {
+      "type": "string",
+      "description": "Public Firebase web client identifier embedded in the reader bundle.",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false,
+      "x-required-for": ["reader authentication"]
+    },
+    "VITE_FIREBASE_PROJECT_ID": {
+      "type": "string",
+      "description": "Firebase project identifier for reader authentication.",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false,
+      "x-required-for": ["reader authentication"]
+    },
+    "VITE_FIREBASE_AUTH_DOMAIN": {
+      "$ref": "#/$defs/domain",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false,
+      "x-required-for": ["reader authentication"]
+    },
+    "VITE_SHARED_DOMAIN": {
+      "$ref": "#/$defs/domain",
+      "default": "goodbrief.co",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false
+    },
+    "VITE_DEFAULT_NEWSLETTER_DOMAIN": {
+      "$ref": "#/$defs/domain",
+      "default": "mail.goodbrief.co",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false
+    },
+    "VITE_SOURCE_GUIDE_URL": {
+      "type": "string",
+      "format": "public-link",
+      "description": "Optional public guide link, absolute or relative to the reader.",
+      "x-group": "reader-build",
+      "x-components": ["reader-build"],
+      "x-secret": false
+    }
+  },
+  "x-excluded": {
+    "RESEND_API_KEY": {
+      "x-components": ["api", "recap-job"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "RESEND_WEBHOOK_SECRET": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "DB_PASSWORD": {
+      "x-components": ["api", "recap-job"],
+      "x-secret": true,
+      "description": "The runtime consumes credential material through environment. Raw values are excluded."
+    },
+    "DATABASE_URL": {
+      "x-components": ["api", "recap-job"],
+      "x-secret": true,
+      "description": "The runtime consumes credential material through environment. Raw values are excluded."
+    },
+    "CRON_SECRET": {
+      "x-components": ["api", "recap-job"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "EDGE_TOKEN": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "YOUTUBE_API_KEY": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "X_CLIENT_ID": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "X_CLIENT_SECRET": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
+    "NODE_ENV": {
+      "x-components": ["api", "recap-job"],
+      "x-secret": false,
+      "description": "Execution mode selected by the image or local runner. The contract models hosted production."
+    },
+    "PORT": {
+      "x-components": ["api", "parser"],
+      "x-secret": false,
+      "description": "Listener port supplied by the platform."
+    },
+    "CLOUD_RUN_JOB": {
+      "x-components": ["recap-job"],
+      "x-secret": false,
+      "description": "Job identity supplied by Cloud Run."
+    },
+    "FIREBASE_AUTH_EMULATOR_HOST": {
+      "x-components": ["api"],
+      "x-secret": false,
+      "description": "Local Firebase emulator only."
+    },
+    "RECAP_JOB_USER": {
+      "x-components": ["recap-job"],
+      "x-secret": false,
+      "description": "Per-execution input supplied by the recap dispatcher."
+    },
+    "RECAP_JOB_TYPE": {
+      "x-components": ["recap-job"],
+      "x-secret": false,
+      "description": "Per-execution input supplied by the recap dispatcher."
+    },
+    "RECAP_JOB_APPROVED_START": {
+      "x-components": ["recap-job"],
+      "x-secret": false,
+      "description": "Per-execution input supplied by the recap dispatcher."
+    },
+    "MCP_TEST_DATABASE_URL": {
+      "x-components": [],
+      "x-secret": true,
+      "description": "Test harness or process environment. Excluded from installation settings."
+    },
+    "GITHUB_ACTIONS": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Test harness or process environment. Excluded from installation settings."
+    },
+    "PATH": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Test harness or process environment. Excluded from installation settings."
+    },
+    "RECAP_JOB_TOKEN": {
+      "x-components": ["recap-job"],
+      "x-secret": true,
+      "description": "Single-use execution lease supplied by the dispatcher."
+    }
+  }
+}
