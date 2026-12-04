@@ -1,5 +1,5 @@
 import { compileHelper } from "../helpers/registry.js";
-import type { Ref } from "../helpers/types.js";
+import type { HelperName, Ref } from "../helpers/types.js";
 import { invalid, safeName } from "../limits.js";
 import type { Field } from "../types.js";
 import type { ListingDefinition } from "./types.js";
@@ -11,7 +11,11 @@ export function validateListing(view: ListingDefinition, declared: Field[]) {
     const type = fields.get(name)?.type;
     if (!type || (allowed && !allowed.includes(type))) invalid(path, "unknown or incompatible field");
   }
-  const step = (ref: Ref, path: string) => compileHelper(ref, path, fields);
+  // Network helpers never run in a view; the schema and compileHelper reject them.
+  const step = (ref: Ref, path: string) => {
+    if (ref.helper === "resolveRedirects") invalid(path + "/helper", "network helpers are not allowed in views");
+    return compileHelper(ref as Ref<Exclude<HelperName, "resolveRedirects">>, path, fields);
+  };
   for (const [key, name] of Object.entries(view.card)) {
     const path = base + "/card/" + key;
     if (Array.isArray(name)) {

@@ -136,6 +136,8 @@ it.each([
   [{ ...view, filters: [{ ...view.filters[0], step: { helper: "groupByField", params: { field: "price" } } }] }, "/filters/0/step/params/field"],
   [{ ...view, filters: [view.filters[1], view.filters[1]] }, "/filters/1/name"],
   [{ ...view, dedup: { ...view.dedup, step: metrics[0] } }, "/dedup/step/helper"],
+  [{ ...view, dedup: { ...view.dedup, step: { helper: "resolveRedirects", params: { allowedHosts: ["example.com"], forbiddenPathPatterns: ["unsubscribe"] } } } }, "/dedup/step/helper"],
+  [{ ...view, filters: [{ ...view.filters[0], step: { helper: "resolveRedirects", params: { allowedHosts: ["example.com"] } } }] }, "/filters/0/step/helper"],
   [{ ...view, statistics: [{ ...view.statistics[2], group: { ...group, params: { ...group.params, zone: "UTC" } } }] }, "/statistics/0/group/params/zone"],
   [{ ...view, statistics: [{ ...view.statistics[2], pipeline: [] }] }, "/statistics/0/pipeline"],
   [{ ...view, statistics: [{ ...view.statistics[1], labelMap: { helper: "mapLabel",
