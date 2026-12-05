@@ -324,10 +324,10 @@ An invalid setting raises an error naming the setting.
 A definition version stores validated A1 JSON (up to 256 KiB) and the SHA-256 digest of
 its UTF-8 serialization with sorted object keys. Saving uses the expected integer base
 version, starting at zero. Each binding pins a version, publication mode (`item` or
-`issue`) and search choice. A new version does not change the executor. Binding and
+`issue`) and search choice. Saving a version alone leaves existing pins in place. Binding and
 resuming require explicit confirmation by the authenticated feed owner. Internal MCP
-delegation and cron identities cannot confirm. The store supports reconfirming the
-same pin to promote a shadow binding. The owner-reviewed authoring workflow is described below.
+delegation and cron identities cannot confirm. See [owner-reviewed authoring](#owner-reviewed-authoring)
+to promote a shadow binding.
 
 The verified webhook enqueues the body selected by the pinned extraction format.
 Shadow mail and crawls continue through their ordinary handlers even if the preview
@@ -404,7 +404,8 @@ A successful empty rule sets `empty` to true.
 
 A signed-in owner can queue a finished or failed run with
 `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N`, using the run's
-terminal generation. Full input replay requires a runnable binding and a recorded body. Mail
+terminal generation. Full input replay requires a runnable binding still pinned to the run's
+version and a recorded body. Mail
 retains the selected input and crawls checkpoint the first successful GET body.
 The consumer uses that snapshot, the original clock and version pin under a fresh
 lease. Replay preserves record and article IDs. Older terminal runs that discarded
@@ -637,10 +638,15 @@ newsletter, the public layouts definition and its recorded fixtures are in
    and commits receipt consumption, version, optional binding and audit together.
    Success returns `version` (its `id`, `version` number and `digest`) and `bindingId`
    (null without a binding).
-5. To restore previously confirmed content, use its original proposal and
+5. To promote a shadow binding, propose the same candidate as an edit with its
+   `definitionId` and current `baseRevision`. Test it, mint a receipt with
+   `binding.mode` set to `active` and the same `feedId`, `publishMode` and
+   `includeInSearch`, then confirm. The binding keeps its ID and moves to the new
+   version. Queued shadow deliveries keep their original version and remain preview-only.
+6. To restore previously confirmed content, use its original proposal and
    digests with `operation: "rollback"` and the current base revision. Mint
-   and consume a fresh receipt. Restoration appends a version. Existing feeds
-   retain their A2 version pins. A conflicting bind aborts the transaction.
+   and consume a fresh receipt. Restoration appends a version. Feeds omitted
+   from the confirmation keep their pins. A conflicting bind aborts the transaction.
 
 Read proposal state from the review response. A null `result` means there is no
 stored test report. When `result.passed` is false, inspect the failing samples

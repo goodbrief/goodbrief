@@ -14,6 +14,10 @@ export interface Claimed extends Lease {
   repairIndices?: number[]; user_id: string; checkpoint: WorkInput; definition: Definition; started_at: Date;
 }
 export const runParents = `${bindingParents} JOIN adapter_runs j ON j.binding_id=b.id AND j.user_id=b.user_id`;
+// Deliveries pin their input format and definition together. Legacy bare inputs acquire a pin on first claim.
+const executionParents = `${runParents} JOIN adapter_definition_versions run_version
+  ON run_version.user_id=b.user_id AND run_version.definition_id=d.id AND run_version.version<=v.version
+  AND run_version.id::text=CASE WHEN j.checkpoint ? 'kind' THEN v.id::text ELSE j.checkpoint->>'versionId' END`;
 const due = `j.status IN ('pending','running') AND j.available_at<=now()
   AND (j.lease_expires_at IS NULL OR j.lease_expires_at<=clock_timestamp())`;
 const ready = `${due} AND ${runnable}`;
@@ -21,8 +25,8 @@ const ready = `${due} AND ${runnable}`;
 // Lock the binding before the job in each mutating transaction (also the pause order).
 export async function takeLease(client: PoolClient, owner?: string, runId?: string): Promise<Claimed | null> {
   // Targeted crawls and the cron queue use the same lock/eligibility predicate.
-  const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,v.id AS version_id,v.definition,
-      coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${runParents}
+  const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,run_version.id AS version_id,run_version.definition,
+      coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${executionParents}
     WHERE ${ready} ${requireEngine() === "shadow" ? "AND NOT (j.checkpoint ? 'repairIndices')" : ""} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF b,j SKIP LOCKED`, runId ? [owner, runId] : []);
   if (!row) return null;
@@ -55,10 +59,10 @@ export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
     j.checkpoint #>> '{input,subject}' AS subject,j.checkpoint ? 'issueArticleId' AS issue_published,
     COALESCE(j.checkpoint #>> '{input,receivedAt}',j.checkpoint #>> '{input,observedAt}',j.started_at::text) AS observed_at,
     COALESCE(j.checkpoint->>'inputId',j.checkpoint #>> '{input,inputId}',j.idempotency_key) AS input_id,
-    v.id AS definition_version_id,
-    b.mode,b.id AS binding_id,b.feed_id,b.publish_mode,b.include_in_search,d.id AS definition_id,v.definition FROM ${runParents}
+    run_version.id AS definition_version_id,
+    b.mode,b.id AS binding_id,b.feed_id,b.publish_mode,b.include_in_search,d.id AS definition_id,run_version.definition FROM ${executionParents}
     WHERE j.user_id=$1 AND j.id=$2 AND j.lease_owner=$3 AND j.generation=$4 AND j.status='running'
-      AND j.checkpoint->>'versionId'=v.id::text AND j.lease_expires_at>clock_timestamp() AND ${runnable} FOR UPDATE OF b,j FOR SHARE OF d,f`,
+      AND j.checkpoint->>'versionId'=run_version.id::text AND j.lease_expires_at>clock_timestamp() AND ${runnable} FOR UPDATE OF b,j FOR SHARE OF d,f`,
     [owner, lease.id, lease.lease_owner, lease.generation]);
   if (!row) throw new Error("Adapter lease expired or fenced");
   return row;

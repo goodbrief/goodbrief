@@ -81,11 +81,17 @@ export async function bindFeed(owner: string, approval: BindingApproval, session
           v.definition #>> '{publish,mode}' = CASE WHEN $5='item' THEN 'items' ELSE $5 END)
         AND d.kind=f.feed_type AND d.kind IN ('newsletter','crawler')
         AND EXISTS (SELECT 1 FROM profiles p WHERE p.user_id=$1 AND p.approved AND p.signup_rejected_at IS NULL)
-      ON CONFLICT (feed_id) DO UPDATE SET mode=excluded.mode,paused_at=NULL
+      ON CONFLICT (feed_id) DO UPDATE SET definition_version_id=excluded.definition_version_id,
+        mode=excluded.mode,paused_at=NULL
       WHERE feed_adapter_bindings.user_id=excluded.user_id
-        AND feed_adapter_bindings.definition_version_id=excluded.definition_version_id
         AND feed_adapter_bindings.publish_mode=excluded.publish_mode
         AND feed_adapter_bindings.include_in_search=excluded.include_in_search
+        AND (feed_adapter_bindings.definition_version_id=excluded.definition_version_id OR EXISTS (
+          SELECT 1 FROM adapter_definition_versions pinned
+          JOIN adapter_definition_versions proposed ON proposed.definition_id=pinned.definition_id
+            AND proposed.user_id=pinned.user_id AND proposed.version>pinned.version
+          WHERE pinned.id=feed_adapter_bindings.definition_version_id AND pinned.user_id=excluded.user_id
+            AND proposed.id=excluded.definition_version_id))
       RETURNING id`,
       [owner, approval.feedId, approval.versionId, approval.mode, approval.publishMode === "items" ? "item" : approval.publishMode, approval.includeInSearch]);
     if (!b) throw new Error("Feed or version unavailable");

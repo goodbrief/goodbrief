@@ -25,6 +25,7 @@ export interface Observation {
 }
 
 // Called with the owned binding locked for the entire transaction. Only a new delivery can add values.
+// A queued delivery can finish on an earlier pin. A copy always uses the current pin.
 export async function saveObservations(c: ClientBase, owner: string, binding: RecordBinding, observations: Observation[], copied = false) {
   if (observations.length > limits.items) throw new Error("Observation batch too large");
   const values = typedFields(binding.definition);
@@ -44,8 +45,10 @@ export async function saveObservations(c: ClientBase, owner: string, binding: Re
   ), saved AS (
     INSERT INTO adapter_record_observations(user_id,binding_id,definition_version_id,observation_key,input_id,card_index,
       identity_key,observed_at,fields,copied)
-    SELECT b.user_id,b.id,v.id,x.observation_key,x.input_id,x.card_index,x.identity_key,x.observed_at,x.fields,$5
-    FROM ${bindingParents} CROSS JOIN input x WHERE b.user_id=$1 AND b.id=$2 AND v.id=$3
+    SELECT b.user_id,b.id,source.id,x.observation_key,x.input_id,x.card_index,x.identity_key,x.observed_at,x.fields,$5
+    FROM ${bindingParents} JOIN adapter_definition_versions source ON source.user_id=b.user_id
+      AND source.definition_id=d.id AND source.version<=v.version AND source.id=$3
+    CROSS JOIN input x WHERE b.user_id=$1 AND b.id=$2 AND (NOT $5 OR source.id=v.id)
     ON CONFLICT (user_id,binding_id,observation_key) DO NOTHING
     RETURNING user_id,binding_id,id,observation_key,identity_key
   ), slots AS (

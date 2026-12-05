@@ -33,6 +33,8 @@ Set `extract.expectedCount.zeroIsFailure` to `whenExpected` to retry a bulletin 
 
 Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. To create a version and optionally bind a feed, test a proposal and confirm the exact reviewed content in an owner session. [Owner-reviewed authoring](/adapters/authoring/)
 
+To promote a shadow binding, propose the same candidate as an edit with its `definitionId` and current `baseRevision`. Test the edit, mint a receipt with `binding.mode` set to `active` and the same `feedId`, `publishMode` and `includeInSearch`, then confirm. The binding keeps its ID and moves to the new version.
+
 | API setting | What happens to an eligible delivery |
 | --- | --- |
 | `off` (also unset or empty) | Ordinary mail and crawler processing. The engine collection and worker routes are absent. |

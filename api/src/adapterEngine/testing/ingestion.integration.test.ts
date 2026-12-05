@@ -671,6 +671,26 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     expect(await listRecords(feed.owner)).toHaveLength(2);
   });
 
+  it("finishes queued active work on its recorded version and rejects a backward re-pin", async () => {
+    const feed = await setup();
+    await routeMail(feed.owner, feed.feed, mail);
+    await processNextRun();
+    const original = await listRecords(feed.owner);
+    await routeMail(feed.owner, feed.feed, { ...mail, messageId: "pre-edit", text: "Sofa | https://example.com/listings/sofa" });
+    const newer = await saveVersion(feed.owner, feed.id, 1, { ...example, match: { senderDomain: "other.example.com" } });
+    expect(await bindFeed(feed.owner, { ...feed.approval, versionId: newer.id }, session(feed.owner))).toBe(feed.binding);
+    await expect(bindFeed(feed.owner, feed.approval, session(feed.owner))).rejects.toThrow("Feed or version unavailable");
+    expect((await getActiveBindingForFeed(feed.owner, feed.feed)).definition.match).toEqual({ senderDomain: "other.example.com" });
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect(await runFor(feed.binding)).toMatchObject({ status: "done", checkpoint: { versionId: feed.version.id },
+      counts: { inserted: 1, articlesInserted: 1 } });
+    expect((await pool.query(`SELECT definition_version_id FROM adapter_record_observations
+      WHERE binding_id=$1 AND input_id='pre-edit'`, [feed.binding])).rows).toEqual([{ definition_version_id: feed.version.id }]);
+    const records = await listRecords(feed.owner);
+    expect(records).toHaveLength(original.length + 1);
+    expect(records).toEqual(expect.arrayContaining(original));
+  });
+
   it("skips locked queue work and allows a second consumer to finish another feed", async () => {
     const first = await setup(), second = await setup();
     await routeMail(first.owner, first.feed, mail);

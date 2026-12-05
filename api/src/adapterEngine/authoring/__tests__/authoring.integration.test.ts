@@ -8,7 +8,9 @@ import { withInternalUserRequest } from "../../../lib/internalUserRequest.js";
 import { hashOpaque } from "../../../lib/mcpAuth.js";
 import { digestParts } from "../../budget.js";
 import { mcpRoutes } from "../../../routes/mcp.js";
-import { saveVersion } from "../../store.js";
+import { queueDelivery } from "../../deliveryQueue.js";
+import { listRecords, pauseBinding, saveVersion } from "../../store.js";
+import { processNextRun, routeMail } from "../../worker.js";
 import { mountAuthoringRoutes } from "../routes.js";
 import { definition, samples } from "./fixtures.js";
 import classifieds from "../../examples/classifieds.definition.json" with { type: "json" };
@@ -89,6 +91,79 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on Pos
     const events = (await db.query("SELECT action,digest FROM adapter_audit_events WHERE user_id=$1", [id])).rows;
     expect(events.map(r => r.action)).toEqual(expect.arrayContaining(["propose", "test", "confirm", "bind_shadow", "rollback"]));
     expect(events.every(e => !e.digest || /^[a-f0-9]{64}$/.test(e.digest))).toBe(true);
+  });
+
+  it("promotes the owned feed in place and finishes its queued preview on the original version", async () => {
+    vi.stubEnv("ADAPTER_ENGINE", "on");
+    const id = await owner(), call = client(id), binding = await feed(id);
+    const input = { kind: "newsletter" as const, sender: "first@example.com", subject: "Bulletin",
+      body: "Desk | https://example.com/listings/desk" };
+    const fixtures = { positive: [input], negative: [{ ...input, sender: "other@example.com" }] };
+    const first = await tested(call, { candidate: classifieds, samples: fixtures });
+    const initial = { ...first.intent, binding };
+    const shadow = await call("confirm", { intent: initial, receipt: await mint(call, initial) });
+    expect(shadow.status).toBe(200);
+    const { bindingId, version } = shadow.data;
+    const delivery = { kind: input.kind, inputId: "queued-preview", input: () => input };
+    const queued = await queueDelivery(id, binding.feedId, delivery);
+    expect(queued).toMatchObject({ job: { status: "pending", shadow: true } });
+
+    const reviewedSender = "reviewed@example.com";
+    const edit = await tested(call, { definitionId: first.definitionId, baseRevision: 1,
+      candidate: { ...classifieds, match: { senderAddress: reviewedSender } },
+      samples: { ...fixtures, positive: [{ ...input, sender: reviewedSender }] } });
+    const intent = { ...edit.intent, binding: { ...binding, mode: "active" } };
+    const receipt = await mint(call, intent);
+    expect((await client(await owner())("confirm", { intent, receipt })).status).toBe(404);
+    const active = await call("confirm", { intent, receipt });
+    expect(active.status).toBe(200);
+    expect(active.data).toMatchObject({ bindingId, version: { version: 2 } });
+    expect((await db.query(`SELECT id,mode,definition_version_id,paused_at,publish_mode,include_in_search
+      FROM feed_adapter_bindings WHERE user_id=$1 AND feed_id=$2`, [id, binding.feedId])).rows)
+      .toEqual([{ id: bindingId, mode: "active", definition_version_id: active.data.version.id, paused_at: null,
+        publish_mode: binding.publishMode, include_in_search: binding.includeInSearch }]);
+    expect((await call("confirm", { intent, receipt })).status).toBe(409);
+    expect((await call("proposals", { definitionId: first.definitionId, baseRevision: 1, candidate: classifieds, samples: fixtures })).status).toBe(409);
+    expect((await db.query("SELECT digest FROM adapter_audit_events WHERE user_id=$1 AND action='bind_active'", [id])).rows)
+      .toEqual([{ digest: edit.intent.candidateDigest }]);
+
+    expect(await processNextRun()).toEqual({ processed: true });
+    const preview = await db.query(`SELECT id,status,shadow,checkpoint FROM adapter_runs WHERE binding_id=$1`, [bindingId]);
+    expect(preview.rows).toMatchObject([{ id: expect.any(String), status: "done", shadow: true,
+      checkpoint: { versionId: version.id, preview: { items: [{ title: "Desk" }] } } }]);
+    expect(queued).toMatchObject({ job: { id: preview.rows[0].id } });
+    expect(await listRecords(id)).toEqual([]);
+    expect(await queueDelivery(id, binding.feedId, delivery)).toMatchObject({ job: { id: preview.rows[0].id, status: "done" } });
+    await routeMail(id, binding.feedId, { ...input, sender: reviewedSender, messageId: "active-delivery", text: input.body, html: "" });
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect(await listRecords(id)).toHaveLength(1);
+  });
+
+  it("rolls back changes to the publication or search choice and resumes only the approved pin", async () => {
+    const id = await owner(), call = client(id), binding = await feed(id);
+    const first = await tested(call);
+    const initial = { ...first.intent, binding };
+    const { data: shadow } = await call("confirm", { intent: initial, receipt: await mint(call, initial) });
+    await pauseBinding(id, shadow.bindingId);
+    const edit = await tested(call, { definitionId: first.definitionId, baseRevision: 1 });
+    const active = { ...binding, mode: "active" };
+    for (const change of [{ publishMode: "issue" }, { includeInSearch: true }]) {
+      const intent = { ...edit.intent, binding: { ...active, ...change } };
+      expect((await call("confirm", { intent, receipt: await mint(call, intent) })).status).toBe(409);
+      expect((await db.query("SELECT id FROM adapter_definition_versions WHERE definition_id=$1", [first.definitionId])).rows)
+        .toEqual([{ id: shadow.version.id }]);
+      expect((await db.query(`SELECT mode,definition_version_id,paused_at,publish_mode,include_in_search
+        FROM feed_adapter_bindings WHERE id=$1`, [shadow.bindingId])).rows)
+        .toEqual([{ mode: "shadow", definition_version_id: shadow.version.id, paused_at: expect.any(Date),
+          publish_mode: binding.publishMode, include_in_search: binding.includeInSearch }]);
+    }
+    const intent = { ...edit.intent, binding: active };
+    const resumed = await call("confirm", { intent, receipt: await mint(call, intent) });
+    expect(resumed.status).toBe(200);
+    expect(resumed.data).toMatchObject({ bindingId: shadow.bindingId, version: { version: 2 } });
+    expect((await db.query("SELECT paused_at FROM feed_adapter_bindings WHERE id=$1", [shadow.bindingId])).rows)
+      .toEqual([{ paused_at: null }]);
   });
 
   it("lets a scoped MCP client propose and replay while reserving activation for the owner HTTP session", async () => {
@@ -207,20 +282,23 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on Pos
     expect((await call("receipts", { ...newIntent, operation: "confirm" })).status).toBe(409);
   });
 
-  it("rolls back receipt consumption, audit and the version when the feed is already pinned", async () => {
+  it("rolls back receipt consumption, audit and the version when the feed belongs to a different definition", async () => {
     const id = await owner(), call = client(id), binding = await feed(id);
     const first = await tested(call);
     const initial = { ...first.intent, binding };
     expect((await call("confirm", { intent: initial, receipt: await mint(call, initial) })).status).toBe(200);
     const second = await tested(call);
-    const intent = { ...second.intent, binding };
+    expect((await call("confirm", { intent: second.intent, receipt: await mint(call, second.intent) })).status).toBe(200);
+    const edit = await tested(call, { definitionId: second.definitionId, baseRevision: 1 });
+    const intent = { ...edit.intent, binding: { ...binding, mode: "active" } };
     const receipt = await mint(call, intent);
     expect((await call("confirm", { intent, receipt })).status).toBe(409);
     const args = [id, second.definitionId];
-    expect((await db.query("SELECT id FROM adapter_definition_versions WHERE user_id=$1 AND definition_id=$2", args)).rowCount).toBe(0);
+    expect((await db.query("SELECT version FROM adapter_definition_versions WHERE user_id=$1 AND definition_id=$2", args)).rows)
+      .toEqual([{ version: 1 }]);
     expect((await db.query("SELECT 1 FROM adapter_confirmation_receipts WHERE user_id=$1 AND definition_id=$2", args)).rowCount).toBe(1);
-    expect((await db.query("SELECT action FROM adapter_audit_events WHERE user_id=$1 AND definition_id=$2", args)).rows)
-      .toEqual(expect.arrayContaining([{ action: "test" }, { action: "propose" }]));
+    expect((await db.query("SELECT action FROM adapter_audit_events WHERE user_id=$1 AND definition_id=$2 AND action='bind_active'", args)).rows)
+      .toEqual([]);
   });
 
   it("rejects stale bases even when the head was advanced outside authoring", async () => {
