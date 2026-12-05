@@ -6,13 +6,14 @@ import { allowedUrl, containsPolicyUrl } from "../urls.js";
 import { listingFilter } from "./filters.js";
 import { statistic } from "./statistics.js";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "./types.js";
+const has = (row: object, key: string) => Object.prototype.hasOwnProperty.call(row, key);
 
 function listingRows(records: readonly Row[]) {
   if (records.length > 5000) throw new RangeError("Listing views support at most 5000 records");
   let chars = 0;
   return records.map(row => {
     const keys = Object.keys(row);
-    if (keys.length > (Object.hasOwn(row, "$canonicalUrl") ? 65 : 64)) throw new RangeError("Too many listing fields");
+    if (keys.length > (has(row, "$canonicalUrl") ? 65 : 64)) throw new RangeError("Too many listing fields");
     // A missing field such as "toString" must stay missing for every helper.
     const own: Row = Object.create(null);
     for (const key of keys) {
@@ -53,7 +54,7 @@ function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
   };
   return {
     title: text(card.title), subtitle: text(card.subtitle), price: text(card.price),
-    image: url(card.image), link: url(Object.hasOwn(row, "$canonicalUrl") ? "$canonicalUrl" : card.link),
+    image: url(card.image), link: url(has(row, "$canonicalUrl") ? "$canonicalUrl" : card.link),
     badges: (card.badges ?? []).map(text).filter(Boolean),
   };
 }
