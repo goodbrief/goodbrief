@@ -134,7 +134,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("API without adapter migrati
   describe.each([{ label: "off", mode: "off" }, { label: "empty", mode: "" }, { label: "absent", mode: undefined }])(
     "ADAPTER_ENGINE $label", ({ mode }) => {
       const previous = useSchemaDatabase("previous");
-      const current = mode === "off" ? useSchemaDatabase("current") : undefined;
+      const current = useSchemaDatabase("current");
       it("serves ordinary ingestion and readers without adapter SQL", async () => {
         const external = vi.fn(() => { throw new Error("Unexpected external request"); });
         vi.stubGlobal("fetch", external);
@@ -165,13 +165,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("API without adapter migrati
           expect(trace.errorCodes()).toEqual([]);
           return mail.bytes;
         });
-        if (current) {
-          await withApp(current(), "off", async (app, pool, trace) => {
-            expect((await ordinaryNewsletter(app, pool)).bytes.equals(bytes)).toBe(true);
-            expect(trace.adapterQueries()).toEqual([]);
-            expect(trace.errorCodes()).toEqual([]);
-          });
-        }
+        await withApp(current(), mode, async (app, pool, trace) => {
+          expect((await ordinaryNewsletter(app, pool)).bytes.equals(bytes)).toBe(true);
+          expect(trace.adapterQueries()).toEqual([]);
+          expect(trace.errorCodes()).toEqual([]);
+        });
         expect(external).not.toHaveBeenCalled();
       }, 30_000);
     });

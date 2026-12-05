@@ -457,6 +457,11 @@ remains available to its owner.
 Apply the additive C4 migration after A2 as the baseline owner, before enabling
 the engine. Fresh databases include both migrations.
 
+PostgreSQL sets `adapter_records.created_at` at insert time. For existing A2 records,
+C4 copies `observed_at` once as a historical approximation. A trigger rejects updates
+that change `created_at`. Owner and owner-plus-binding indexes page current records
+by descending `created_at` and `id`. Listing views and observation history use event time.
+
 ```sh
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \

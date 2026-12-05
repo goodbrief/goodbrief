@@ -3107,7 +3107,28 @@ CREATE TABLE public.adapter_record_observations (
     UNIQUE (user_id, binding_id, id),
     UNIQUE (user_id, binding_id, observation_key)
 );
-CREATE INDEX adapter_current_binding_page ON public.adapter_records (user_id, binding_id, observed_at DESC, id DESC);
+
+ALTER TABLE public.adapter_records ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
+-- A2 did not capture insertion time. Approximate it once for existing local records.
+UPDATE public.adapter_records SET created_at = observed_at WHERE created_at IS DISTINCT FROM observed_at;
+
+CREATE FUNCTION public.adapter_records_guard_created_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'adapter_records.created_at is immutable' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER adapter_records_guard_created_at BEFORE UPDATE ON public.adapter_records
+    FOR EACH ROW EXECUTE FUNCTION public.adapter_records_guard_created_at();
+
+DROP INDEX IF EXISTS public.adapter_records_owner_page;
+CREATE INDEX adapter_records_owner_page ON public.adapter_records (user_id, created_at DESC, id DESC);
+CREATE INDEX adapter_current_binding_page ON public.adapter_records (user_id, binding_id, created_at DESC, id DESC);
+
 CREATE INDEX adapter_observations_page ON public.adapter_record_observations
     (user_id, binding_id, observed_at DESC, id DESC);
 CREATE INDEX adapter_observations_latest ON public.adapter_record_observations
@@ -3141,7 +3162,6 @@ CREATE INDEX adapter_values_date ON public.adapter_record_values
     (user_id, binding_id, field_name, value_date, observation_id) WHERE filterable AND value_date IS NOT NULL;
 CREATE INDEX adapter_values_bool ON public.adapter_record_values
     (user_id, binding_id, field_name, value_bool, observation_id) WHERE filterable AND value_bool IS NOT NULL;
-
 -- Additive A3 migration. Apply after adapter-ingestion.up.sql.
 CREATE TABLE public.adapter_proposals (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -54,7 +54,7 @@ export function useSchemaDatabase(kind: "previous" | "current") {
     url.searchParams.set("options", "-c role=" + runtime);
     runtimeUrl = url.href;
   }, async admin => { await admin.query(`DROP ROLE IF EXISTS ${runtime}, ${owner}`); });
-  return () => ({ runtimeUrl, runtime });
+  return () => ({ runtimeUrl, runtime, owner });
 }
 
 // pg uses Query for pool callbacks and for promise-based transaction clients.

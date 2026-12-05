@@ -191,10 +191,49 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     await upsertRecords(a.owner, lease, preview);
     expect(await listRecords(b.owner)).toEqual([]);
     const [first] = await listRecords(a.owner, 1);
-    const second = await listRecords(a.owner, 1, first as { id: string; observed_at: string });
+    const second = await listRecords(a.owner, 1, { id: first.id, created_at: first.created_at });
     expect(second).toHaveLength(1);
     expect(second[0].id).not.toBe(first.id);
     await expect(listRecords(a.owner, 0)).rejects.toThrow();
+  });
+
+  it("pages by creation time at PostgreSQL microsecond precision", async () => {
+    const { owner, feed, binding } = await setup();
+    const [newer, older] = [randomUUID(), randomUUID()].sort(); // Smaller ID, later insert time.
+    await pool.query(`INSERT INTO adapter_records(id,user_id,feed_id,binding_id,identity_key,fields,created_at)
+      VALUES ($4,$1,$2,$3,repeat('a',64),'{}','2026-01-01T00:00:00.123457Z'),
+             ($5,$1,$2,$3,repeat('b',64),'{}','2026-01-01T00:00:00.123456Z')`, [owner, feed, binding, newer, older]);
+    const [first] = await listRecords(owner, 1);
+    expect(first.id).toBe(newer);
+    expect((await listRecords(owner, 1, { id: first.id, created_at: first.created_at })).map(row => row.id)).toEqual([older]);
+  });
+
+  it("keeps a current-record cursor stable when a later delivery updates the next row", async () => {
+    const { owner, feed } = await setup();
+    await routeMail(owner, feed, mail);
+    await processNextRun();
+    const initial = await listRecords(owner);
+    expect(initial).toHaveLength(2);
+    const [first, next] = initial;
+    // Both inserts use the same transaction timestamp, so the larger UUID comes first.
+    expect(first.created_at).toEqual(expect.any(String));
+    expect(first.created_at).toBe(next.created_at);
+    expect(first.id > next.id).toBe(true);
+    const cursor = { created_at: first.created_at, id: first.id };
+    expect(await listRecords(owner, 1)).toEqual([first]);
+
+    await routeMail(owner, feed, { ...mail, messageId: "price-update",
+      text: "Updated | https://example.com/listings/" + next.fields.key });
+    expect(await processNextRun()).toEqual({ processed: true });
+    const page = await listRecords(owner, 1, cursor);
+    expect(page).toEqual([{ ...next, fields: { ...next.fields, title: "Updated" }, observed_at: expect.any(String) }]);
+    expect(page[0].observed_at).not.toBe(next.observed_at);
+    expect(await listRecords(owner)).toEqual([first, ...page]);
+    expect(await listRecords(owner, 1, { created_at: next.created_at, id: next.id })).toEqual([]);
+    expect(await listRecords(randomUUID(), 1, cursor)).toEqual([]);
+
+    await expect(pool.query("UPDATE adapter_records SET created_at=created_at + interval '1 microsecond' WHERE id=$1",
+      [next.id])).rejects.toMatchObject({ code: "23514", message: "adapter_records.created_at is immutable" });
   });
 
   it("queues signed mail once and commits one escaped article per identity across issues", async () => {

@@ -120,14 +120,14 @@ export async function getActiveBindingForFeed(owner: string, feedId: string) {
     WHERE b.feed_id=$2 AND b.user_id=$1`, [owner, feedId]);
 }
 
-export async function listRecords(owner: string, limit = 50, before?: { observed_at: string; id: string }) {
+export async function listRecords(owner: string, limit = 50, before?: { created_at: string; id: string }) {
   requireEngine();
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid page size");
   // Text preserves PostgreSQL microseconds when using the last row as a cursor.
-  return (await query(`SELECT r.id,r.feed_id,r.article_id,r.fields,r.identity_key,r.observed_at::text
+  return (await query(`SELECT r.id,r.feed_id,r.article_id,r.fields,r.identity_key,r.observed_at::text,r.created_at::text
     FROM ${recordParents} WHERE r.user_id=$1 AND ${recordArticleGuard}
-      AND ($2::timestamptz IS NULL OR (r.observed_at,r.id)<($2,$3::uuid))
-    ORDER BY r.observed_at DESC,r.id DESC LIMIT $4`, [owner, before?.observed_at, before?.id, limit])).rows;
+      AND ($2::timestamptz IS NULL OR (r.created_at,r.id)<($2,$3::uuid))
+    ORDER BY r.created_at DESC,r.id DESC LIMIT $4`, [owner, before?.created_at, before?.id, limit])).rows;
 }
 
 export { readListingPopulation } from "./recordView.js";
