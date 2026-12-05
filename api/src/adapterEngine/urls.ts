@@ -40,6 +40,17 @@ export function httpsUrl(value: string, base?: string): URL | undefined {
   } catch { return; }
 }
 
+// Match literal HTTPS authorities, including URLs copied into captions. The
+// path is irrelevant for display. This predicate never authorizes a request.
+export function containsPolicyUrl(value: unknown, policy?: Pick<Network, "allowedOrigins">) {
+  if (typeof value !== "string") return false;
+  for (const [authority] of value.matchAll(/https:\/\/[^\s/?#<>"'()[\],;]+/gi)) {
+    const url = URL.parse(authority);
+    if (url && (!policy || policy.allowedOrigins.some(raw => URL.parse(raw)?.origin === url.origin))) return true;
+  }
+  return false;
+}
+
 export function allowedUrl(policy: Pick<Network, "allowedOrigins" | "pathPrefixes"> | undefined, value: string, base?: string): URL | undefined {
   function allowed(url?: URL) {
     return url && policy?.allowedOrigins.includes(url.origin) && policy.pathPrefixes.some(p => pathMatches(url.pathname, p));

@@ -24,7 +24,6 @@ export const savedDefinition = validateDefinition({
   ...layouts,
   fields: layouts.fields.map(f => f.name === "price" ? { ...f, filterable: true } : f),
   publish: { titleField: "title" },
-  view: { ...layouts.view, listing: { version: 1, label: "Listings", card: { title: "title", price: "price" } } },
 });
 
 export const classifieds = (["issue", "empty"] as const).map((name, i) => ({

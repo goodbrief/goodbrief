@@ -1,9 +1,20 @@
 import { parseNumber } from "../coerce.js";
+import { limits } from "../limits.js";
 import { malformed } from "./classifieds.js";
 import type { Params, Row } from "./types.js";
 
 type Part = Params["specLine"]["part"];
 const fuels = new Set(["Benzin", "Diesel", "Elektro", "Hybrid", "Wasserstoff", "Autogas", "Erdgas"]);
+
+// A closed, whole-label grammar. Collapsing whitespace before matching keeps
+// the optional prefix and suffix independent of the length of a whitespace run.
+export function euroClass(label: unknown): string | null {
+  if (typeof label !== "string" || label.length > limits.value) return null;
+  const normalized = label.trim().replace(/\s+/gu, " ");
+  const match = /^(?:Schadstoffklasse )?Euro ?([1-7])(?:([a-e])(?: ?[-‐‑–] ?(TEMP))?)?$/i.exec(normalized);
+  if (!match) return null;
+  return "Euro " + match[1] + (match[2]?.toLowerCase() ?? "") + (match[3] ? "-TEMP" : "");
+}
 
 // Parse complete tokens. A comma between digits belongs to a decimal number.
 // Consumption here is litres/100 km and CO2 is grams/km. Never combine unlike units.
@@ -33,7 +44,7 @@ export function specLine(p: Params["specLine"], row: Row) {
       valid = set("registration", s);
     } else if (fuels.has(s)) {
       valid = set("fuel", s);
-    } else if (/^CO[₂2]-Klasse [A-G](?: \(komb\.\))?$/.test(s) || /^Euro ?[1-7](?:[a-e](?:-TEMP)?)?$/i.test(s)) {
+    } else if (/^CO[₂2]-Klasse [A-G](?: \(komb\.\))?$/.test(s) || euroClass(s) !== null) {
       valid = set("emissionClass", s);
     } else return malformed;
     if (!valid) return malformed;

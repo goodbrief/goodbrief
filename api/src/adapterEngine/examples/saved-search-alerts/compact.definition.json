@@ -42,7 +42,8 @@
     },
     {
       "name": "link",
-      "type": "url"
+      "type": "url",
+      "display": false
     },
     {
       "name": "detailLink",
@@ -68,6 +69,8 @@
       "name": "specLine",
       "type": "text"
     },
+    {"name": "emissionClass", "type": "text", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "emissionClass"}}},
+    {"name": "emissionClassShort", "type": "text", "filterable": true, "derive": {"helper": "euroClass", "params": {"field": "emissionClass"}}},
     {
       "name": "registration",
       "type": "date"
@@ -190,6 +193,7 @@
     ]
   },
   "view": {
+    "listing": {"version": 1, "label": "Saved search listings", "card": {"title": "title", "price": "price", "image": "hero", "badges": ["fuel", "emissionClassShort"]}},
     "fields": [
       "title",
       "price",

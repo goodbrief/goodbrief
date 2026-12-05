@@ -14,6 +14,7 @@ Each helper reads the current row. A derived field can refer to an earlier decla
 | `parseMoney` | `field`, `locale`, `currency`, optional literal `symbols` and `qualifiers`. Returns a money object. | With German locale, EUR, symbol € and qualifier VB, `12.400 € VB` → `{"amount":12400,"currency":"EUR","qualifier":"VB"}`. A qualifier alone gives a null amount. |
 | `moneyAmount` | `field`, `currency`. Returns the unqualified amount for that currency or null. | `{"amount":12400,"currency":"EUR"}`, EUR → `12400`. |
 | `parseQuantity` | `field`, `locale`, `unit` (`km`, `PS` or `kW`). Reads a nonnegative number with that unit. | `38.500 km`, German locale, km → `38500`. |
+| `euroClass` | Text or enum `field`. Accepts the whole label with an optional `Schadstoffklasse` prefix, Euro level 1–7, optional letter a–e and optional TEMP suffix after the letter. Ignores case and normalizes whitespace and common hyphens. Missing or unknown labels give null. | `Schadstoffklasse EURO 6D‑TEMP` → `Euro 6d-TEMP`. |
 | `specLine` | `field`, `part`. Reads one of `registration`, `km`, `powerPS`, `powerKW`, `fuel`, `consumption` (l/100 km), `co2` (g/km) or `emissionClass` from recognized German spec tokens. | `85 kW (116 PS), Benzin`, part `powerPS` → `116`. |
 | `monthYear` | `field`, `precision: "month"`, optional `prefix` and `formats` (`M/YYYY`, `MM/YYYY`). Returns a month string. | `EZ 3/2021`, prefix EZ → `2021-03`. |
 | `datePart` | `field` of type date or month and `part: "year"`. Returns a number. | `2021-03` → `2021`. |

@@ -28,6 +28,7 @@ export interface Params {
   parseQuantity: Field & { locale: Locale; unit: "km" | "PS" | "kW" };
   specLine: Field & { part: "registration" | "km" | "powerPS" | "powerKW" | "fuel" | "consumption" | "co2" | "emissionClass" };
   monthYear: Field & { prefix?: string; precision: "month"; formats?: ("MM/YYYY" | "M/YYYY")[] };
+  euroClass: Field;
   titleTruncated: Field;
   moneyAmount: Field & { currency: string };
   datePart: Field & { part: "year" };
@@ -54,7 +55,7 @@ export interface Params {
 export type HelperName = keyof Params;
 export type Ref<K extends HelperName = HelperName> = { [N in K]: { helper: N; params: Params[N] } }[K];
 export type Derive = "ratio" | "normalizeText" | "mapLabel" | "parseMoney" | "parseQuantity" | "specLine" | "monthYear" |
-  "titleTruncated" | "moneyAmount" | "datePart" | "bucketFloor";
+  "euroClass" | "titleTruncated" | "moneyAmount" | "datePart" | "bucketFloor";
 export type Predicate = "plausibleRange" | "inTimeWindow";
 export type Selection = Predicate | "dedupByFields" | "percentileClip";
 export type ViewStep = Exclude<HelperName, Derive | "resolveRedirects">;

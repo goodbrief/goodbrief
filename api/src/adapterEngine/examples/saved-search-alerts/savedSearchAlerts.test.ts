@@ -116,6 +116,8 @@ describe("saved-search newsletters", () => {
     expect(run.items.map(i => i.detailLink)).toEqual(expected[name].items.map(i => i.detailLink));
     for (const [i, row] of run.items.entries()) {
       const record = expected[name].items[i];
+      expect(row.emissionClass).toBe(record.emissionClass);
+      expect(row.emissionClassShort).toBe("emissionClassShort" in record ? record.emissionClassShort : undefined);
       expect(row).toMatchObject({ title: record.title, truncated: record.title.endsWith("..."),
         hero: record.hero, link: record.link, priceLabel: record.priceLabel,
         specLine: record.specLine, subject: mail.subject, observedAt: mail.receivedAt, preheader: "Beispielvorschau" });
@@ -138,6 +140,16 @@ describe("saved-search newsletters", () => {
     expect(qualified.items[1].price).toEqual({ amount: 65000, currency: "EUR", qualifier: "VB" });
     expect(qualified.items.slice(0, 2).map(i => i.pricePerKm)).toEqual([undefined, undefined]);
     expect(qualified.statistics).toMatchObject({ priced: 1, inventory: 0 });
+  });
+
+  it("omits both optional emissions fields when the spec has no label", () => {
+    const mail = input("daily-1");
+    const body = mail.body.replace(", " + expected["daily-1"].items[0].emissionClass, "");
+    const run = runDefinitionPreview(layouts, { ...mail, body });
+    expect(run.warnings).toEqual([]);
+    expect(run.items[0].registration).toBe("2037-09");
+    expect(run.items[0]).not.toHaveProperty("emissionClass");
+    expect(run.items[0]).not.toHaveProperty("emissionClassShort");
   });
 
   it("keeps month precision and computes registration-year and mileage-band medians", () => {

@@ -95,6 +95,7 @@ export function checkClassifiedHelper(field: Field, fields: Map<string, Field>, 
     case "specLine":
       if (["fuel", "registration", "emissionClass"].includes(ref.params.part)) outputs = ["text", "enum"];
       break;
+    case "euroClass": outputs = ["text", "enum"]; break;
     case "monthYear": outputs = ["month"]; break;
     case "titleTruncated": outputs = ["boolean"]; break;
     case "moneyAmount":

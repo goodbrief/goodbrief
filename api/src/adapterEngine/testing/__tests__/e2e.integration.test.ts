@@ -239,6 +239,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       expect(view.cards.map(c => c.title).sort()).toEqual(items.map(i => i.title).sort());
       expect(new Set(rows.map(r => r.identityKey)).size).toBe(current.size);
     }
+    const euro5 = await readListingPopulation(s.owner, binding, { population: "observations",
+      filters: [{ field: "emissionClassShort", op: "eq", value: "Euro 5" }] });
+    expect(euro5.map(o => o.inputId).sort()).toEqual(["daily-2", "weekly"]);
+    const cards = computeListingView(savedDefinition.view.listing, euro5.map(o => o.fields), {}, { now: 0, timeZone: "UTC" }).cards;
+    expect(cards.map(c => c.badges)).toEqual([["Diesel", "Euro 5"], ["Diesel", "Euro 5"]]);
     const history = await readListingPopulation(s.owner, binding, { population: "observations" });
     for (const listingId of current.keys()) {
       const keys = history.filter(r => r.fields.listingId === listingId).map(o => o.identityKey);
@@ -257,6 +262,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       slots: (await pool.query("SELECT * FROM adapter_record_values WHERE user_id=$1 ORDER BY observation_id,field_name", [s.owner])).rows,
     });
     const before = await snapshot();
+    for (const article of before.articles) {
+      expect(article.content).not.toMatch(/https:\/\/(?:track|media)\.example\.com/);
+    }
+    expect(before.records.every(r => r.fields.detailLink && r.fields.link && r.fields.hero)).toBe(true);
     if (mode === "item") {
       expect(before.articles.map(a => a.title).sort()).toEqual([...current.values()].map(i => i.title).sort());
       expect(before.articles.every(a => a.content_source === "adapter_article")).toBe(true);
@@ -313,6 +322,16 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(hop).not.toHaveBeenCalled();
     expect(await snapshot()).toEqual(before);
   }, 30_000);
+
+  it("uses the definition name when an issue subject contains a transport URL", async () => {
+    const s = await source();
+    await bind(s, savedDefinition, "active", "issue");
+    hop.mockImplementation(recordedRedirect);
+    const mail = { ...savedAlerts[0], subject: "1 listing " + savedAlerts[0].items[0].detailLink };
+    expect(await deliver(s, mail)).toMatchObject({ queued: true });
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect((await articles(s)).map(a => a.title)).toEqual([savedDefinition.name]);
+  });
 
   it("delivers through a terminal shadow rate limit and reuses verified links on owner replay", async () => {
     const s = await source();

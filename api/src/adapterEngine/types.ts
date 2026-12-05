@@ -6,6 +6,7 @@ export interface Field {
   name: string;
   type: "text" | "number" | "integer" | "date" | "money" | "url" | "enum" | "month" | "boolean" | "urlList" | "textList";
   filterable?: boolean;
+  display?: boolean;
   required?: boolean;
   maxLength?: number;
   locale?: Locale;

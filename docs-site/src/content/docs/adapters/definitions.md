@@ -37,6 +37,8 @@ Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinne
 
 With `publish.mode: "items"`, each identity can have its own article. With `"issue"`, one delivery publishes one issue article with a child record per distinct resolved listing in that issue. Each child has the issue’s `article_id`. A recognized empty issue can publish an article with zero children. A later email can have its own child for the same listing. The publication transaction checks the lease and saves records, article and checkpoint together. [Ingestion and replay details](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#opt-in-ingestion)
 
+A field with `"display": false` stays in the stored record and observation. Articles omit it and listing cards cannot reference it. Articles also omit URL fields and URL lists, including `resolveLinks` inputs. Policy URLs in card text or other article fields suppress that text. When the selected title is hidden, the item article uses the definition name. The published article has no outbound link.
+
 ## Listing identity and observations
 
 A direct publisher ID can supply `identity.source`. For tracking links, a definition can declare a scalar `listingId` field, use `"source": "resolved.listingId"` with `"scope": ["owner","source"]`, and set `"observationKey": ["source","messageId","cardIndex"]`. The feed, delivery and zero-based card index identify a sighting even while the publisher ID is unknown.

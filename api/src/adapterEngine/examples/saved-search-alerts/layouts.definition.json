@@ -26,7 +26,7 @@
     {"name": "listingId", "type": "text"},
     {"name": "title", "type": "text", "format": "literal", "required": true},
     {"name": "hero", "type": "url", "required": true},
-    {"name": "link", "type": "url"},
+    {"name": "link", "type": "url", "display": false},
     {"name": "detailLink", "type": "url", "required": true},
     {"name": "gallery", "type": "urlList"},
     {"name": "priceLabel", "type": "text"},
@@ -50,6 +50,7 @@
     {"name": "consumption", "type": "number", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "consumption"}}},
     {"name": "co2", "type": "number", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "co2"}}},
     {"name": "emissionClass", "type": "text", "derive": {"helper": "specLine", "params": {"field": "specLine", "part": "emissionClass"}}},
+    {"name": "emissionClassShort", "type": "text", "filterable": true, "derive": {"helper": "euroClass", "params": {"field": "emissionClass"}}},
     {"name": "mileageBand", "type": "number", "derive": {"helper": "bucketFloor", "params": {"field": "km", "size": 10000}}},
     {"name": "pricePerKm", "type": "number", "derive": {"helper": "ratio", "params": {"numerator": "priceAmount", "denominator": "km", "decimals": 2, "zero": "null"}}}
   ],
@@ -122,6 +123,7 @@
   "identity": {"source": "resolved.listingId", "scope": ["owner", "source"]},
   "observationKey": ["source", "messageId", "cardIndex"],
   "view": {
+    "listing": {"version": 1, "label": "Saved search listings", "card": {"title": "title", "price": "price", "image": "hero", "badges": ["fuel", "emissionClassShort"]}},
     "statistics": [
       {
         "name": "inventory",

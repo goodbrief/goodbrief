@@ -63,6 +63,8 @@ Each `article` supplies one row. The definition retains the displayed labels, pa
 ]
 ```
 
+The issue article omits the detail URLs. Both child records keep them for identity. In the multi-layout saved-search example, `emissionClass` keeps the publisher’s label and `euroClass` derives the filterable `emissionClassShort` card badge. For example, `Schadstoffklasse Euro 6d` displays as `Euro 6d`. [Saved-search definitions and fixtures](https://github.com/goodbrief/goodbrief/tree/main/api/src/adapterEngine/examples/saved-search-alerts)
+
 If another issue lists the Aster at €11,900 under the same detail URL, that issue gets its own child. The latest listing shows the new price and the observation history retains both prices. Replaying the original delivery reuses its original observations.
 
 For an offline replay, save the definition as `cars.json` and the mail body as `cars.html` in a temporary directory. From the public checkout, with the locked API dependencies installed, pass both paths:

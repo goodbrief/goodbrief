@@ -13,7 +13,7 @@ const median = { helper: "median", params: { field: "priceAmount", variant: "mea
 const measures = [{ label: "Listings", step: { helper: "count", params: {} } }, { label: "Median EUR", step: median }];
 const listing = {
   version: 1, label: "Saved search listings", icon: "grid",
-  card: { title: "title", subtitle: "specLine", price: "price", badges: ["fuel", "registration", "priceLabel"], link: "detailLink", image: "hero" },
+  card: { title: "title", subtitle: "specLine", price: "price", badges: ["fuel", "registration", "priceLabel", "emissionClassShort"], link: "detailLink", image: "hero" },
   filters: [
     { name: "fuel", label: "Fuel", kind: "enum", step: { helper: "groupByField", params: { field: "fuel" } } },
     { name: "price", label: "Price (EUR)", kind: "range", step: { helper: "plausibleRange", params: { field: "priceAmount" } } },
@@ -56,9 +56,10 @@ export function fixtures(check) {
       check([row.title, row.priceLabel, row.price, row.priceAmount, row.registration, row.fuel, row.specLine, row.hero, row.detailLink, row.observedAt],
         [golden.title, golden.priceLabel, { amount, currency: "EUR" }, amount, year + "-" + month, fuel, golden.specLine, bind(golden.hero), bind(golden.detailLink), receivedAt], name + " card " + i);
       goldenCards.push({ title: golden.title, subtitle: golden.specLine, price: amount + " EUR",
-        badges: [fuel, year + "-" + month, golden.priceLabel], image: bind(golden.hero), link: bind(golden.detailLink) });
-      const { title, priceLabel, price, registration, specLine, hero, detailLink, observedAt, priceAmount } = row;
-      records.push({ title, priceLabel, price, registration, fuel: row.fuel, specLine, hero, detailLink, observedAt, priceAmount });
+        badges: [fuel, year + "-" + month, golden.priceLabel, golden.emissionClassShort].filter(Boolean), image: bind(golden.hero), link: bind(golden.detailLink) });
+      const { title, priceLabel, price, registration, specLine, hero, detailLink, observedAt, priceAmount, emissionClassShort } = row;
+      records.push({ title, priceLabel, price, registration, fuel: row.fuel, specLine, hero, detailLink, observedAt, priceAmount,
+        ...(emissionClassShort && { emissionClassShort }) });
     });
   }
 
@@ -77,10 +78,11 @@ export function fixtures(check) {
   const lots = extract(filler.join("\n"));
   check(lots.length, 50, "one full page");
   const hostile = [
-    { ...records[0], title: "<em>Workshop listing</em>", detailLink: "javascript:void(0)", hero: "http://example.org/image" },
+    { ...records[0], title: "<em>Workshop listing</em>", specLine: records[0].detailLink, detailLink: "javascript:void(0)", hero: "http://example.org/image" },
     { ...records[1], title: "Long listing " + "abcdefghij".repeat(21), priceLabel: "x".repeat(120),
       detailLink: "http://example.com/listing", hero: "javascript:void(0)" },
   ];
+  check(computeListingView(listing, hostile, {}, deps).cards[0].subtitle, "", "transport URL in a card caption");
   return {
     alerts: { viewDefinition: listing, records, deps },
     hostile: { viewDefinition: listing, records: hostile, deps },

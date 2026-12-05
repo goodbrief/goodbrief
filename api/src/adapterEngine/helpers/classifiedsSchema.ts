@@ -15,6 +15,7 @@ export const classifiedParams = {
   specLineParams: params({ field, part: { enum: ["registration", "km", "powerPS", "powerKW", "fuel", "consumption", "co2", "emissionClass"] } }),
   monthYearParams: params({ field, prefix: literal, formats: { type: "array", minItems: 1, maxItems: 2,
     items: { enum: ["MM/YYYY", "M/YYYY"] } }, precision: { const: "month" } }, ["field", "precision"]),
+  euroClassParams: params({ field }),
   titleTruncatedParams: params({ field }),
   moneyAmountParams: params({ field, currency }),
   datePartParams: params({ field, part: { const: "year" } }),

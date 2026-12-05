@@ -463,6 +463,7 @@ const definitionSchema = {
         "name": {"type": "string", "minLength": 1, "maxLength": 48},
         "type": {"enum": ["text", "number", "integer", "money", "date", "url", "enum", "month", "boolean", "urlList", "textList"]},
         "required": {"type": "boolean"},
+        "display": {"type": "boolean"},
         "filterable": {"type": "boolean"},
         "locale": {"enum": ["de-CH", "de-DE", "en-US", "fr-CH"]},
         "currency": {"type": "string", "minLength": 1, "maxLength": 3},

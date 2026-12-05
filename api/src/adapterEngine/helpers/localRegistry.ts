@@ -4,7 +4,7 @@ import { invalid } from "../limits.js";
 import type { Field, Network, Value } from "../types.js";
 import { bucketFloor, datePart, malformed, moneyAmount, monthYear, parseMoney, parseQuantity, titleTruncated } from "./classifieds.js";
 import { observedChange } from "./observations.js";
-import { specLine } from "./specLine.js";
+import { euroClass, specLine } from "./specLine.js";
 import { inTimeWindow, periodGrouper } from "./dates.js";
 import { dedupByFields, labelMapper, normalizeText, rangePredicate, ratio } from "./records.js";
 import type { ResolveBatch } from "./resolveRedirects.js";
@@ -26,7 +26,7 @@ interface Operations {
 interface Kinds {
   resolveRedirects: "network";
   parseMoney: "derive"; parseQuantity: "derive"; specLine: "derive"; monthYear: "derive";
-  datePart: "derive"; moneyAmount: "derive"; bucketFloor: "derive"; titleTruncated: "derive";
+  euroClass: "derive"; datePart: "derive"; moneyAmount: "derive"; bucketFloor: "derive"; titleTruncated: "derive";
   ratio: "derive"; normalizeText: "derive"; mapLabel: "derive";
   plausibleRange: "predicate"; inTimeWindow: "predicate";
   dedupByFields: "select"; percentileClip: "select";
@@ -67,6 +67,7 @@ export const localRegistry: Omit<Catalogue, "resolveRedirects"> = {
   trendDirection: entry("trendDirection", () => ({ kind: "trend", run: trendDirection })),
   parseMoney: entry("parseMoney", p => ({ kind: "derive", run: row => parseMoney(p, row) })),
   parseQuantity: entry("parseQuantity", p => ({ kind: "derive", run: row => parseQuantity(p, row) })),
+  euroClass: entry("euroClass", p => ({ kind: "derive", run: row => euroClass(row[p.field]) })),
   specLine: entry("specLine", p => ({ kind: "derive", run: row => specLine(p, row) })),
   monthYear: entry("monthYear", p => ({ kind: "derive", run: row => monthYear(p, row) })),
   datePart: entry("datePart", p => ({ kind: "derive", run: row => datePart(p, row) })),

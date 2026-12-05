@@ -247,6 +247,7 @@ Otherwise the zero-card outcome is `unrecognizedTemplate`.
 | --- | --- |
 | `parseMoney`, `moneyAmount` | Parse a locale-specific amount with a declared currency, literal symbols and optional qualifiers. A qualifier alone retains its label and has a null amount. `moneyAmount` projects unqualified amounts in the requested currency. A range predicate followed by `count` gives the coverage of numeric prices. |
 | `parseQuantity`, `specLine` | Require the declared unit for a quantity. The German spec-line grammar recognizes mileage, PS, kW, fuel, registration, litres/100 km, CO₂ in g/km and emission class. Decimal commas stay in the number. Unknown or conflicting tokens produce a field diagnostic. |
+| `euroClass` | Read a complete Euro emissions label from an earlier text or enum field. The saved-search definitions keep the full `emissionClass` and derive the indexed card badge `emissionClassShort`, for example `Euro 6d-TEMP`. Missing and unrecognized labels give null. |
 | `monthYear`, `datePart` | Accept a month/year with an optional literal prefix. A `month` field holds YYYY-MM. Extract the calendar year for cohort grouping. |
 | `titleTruncated` | Flag a terminal ellipsis. A text field with `format: "literal"` preserves the supplied title, including whitespace. |
 | `bucketFloor`, `ratio` | Floor a numeric field to a multiple of a positive size. A ratio accepts zero to eight decimals and defaults to rounding. With `zero: "null"`, a zero denominator gives null and a zero numerator over a nonzero denominator gives zero. |
@@ -310,6 +311,16 @@ definition's byte cap and the preview limit of 128 KiB. New inputs and outbound 
 have separate minute counters, each allowing 30 per definition and 120 per owner.
 Each destination origin also allows 60 GETs per minute across owners. A failed debit
 stops the request.
+
+Set `"display": false` on a field to omit it from item and issue articles.
+Listing cards cannot reference a field marked hidden. Records, observations and
+owner-scoped reads retain its value. Articles always omit URL and URL-list fields,
+including resolver inputs. A policy URL copied into another field also omits that
+field from the article and from card text. The origin check applies across paths.
+An omitted item title or an issue subject containing a policy URL falls back to
+the definition name. Card text with an HTTPS URL is suppressed when the caller
+omits the URL policy. Articles contain no outbound link. Publication and replay
+apply these rules when writing an article.
 
 The publication transaction rechecks the lease and ownership. Item mode updates
 the article for a repeated identity. Issue mode groups the records of one delivery.

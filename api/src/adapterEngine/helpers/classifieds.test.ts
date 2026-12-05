@@ -5,7 +5,7 @@ import { bucketFloor, datePart, malformed, moneyAmount, monthYear, parseMoney, p
 import { observedChange } from "./observations.js";
 import { expectedCards } from "./reconcile.js";
 import { ratio } from "./records.js";
-import { specLine } from "./specLine.js";
+import { euroClass, specLine } from "./specLine.js";
 import type { Params } from "./types.js";
 
 const money: Params["parseMoney"] = { field: "s", locale: "de-DE", currency: "EUR", symbols: ["€"],
@@ -131,8 +131,24 @@ it("bounds malformed-value warnings and checks helper types before reading a row
     change("moneyAmount", { field: "amount", currency: "EUR" }),
     change("titleTruncated", { field: "listing" }, "integer"),
     change("specLine", { field: "listing", part: "function" }),
+    change("euroClass", { field: "listing" }, "integer"),
+    change("euroClass", { field: "amount" }, "text"),
+    change("euroClass", { field: "listing", pattern: ".*" }, "text"),
     change("ratio", { numerator: "amount", denominator: "amount", decimals: 9 }),
     change("ratio", { numerator: "amount", denominator: "amount", zero: "infinity" }),
     { ...base, view: { statistics: [{ name: "x", population: "all", pipeline: [{ helper: "count", params: {} }] }] } },
   ]) expect(() => validateDefinition(value)).toThrow();
+});
+
+it("normalizes complete Euro labels and preserves the full spec token", () => {
+  for (const [label, short] of [
+    ["Schadstoffklasse Euro 6d", "Euro 6d"], ["EURO\u202f6D\u2011temp", "Euro 6d-TEMP"],
+    ["Euro   5", "Euro 5"], [" Euro6 ", "Euro 6"], ["Euro 6d - TEMP", "Euro 6d-TEMP"],
+  ]) {
+    expect(euroClass(label)).toBe(short);
+    expect(specLine({ field: "s", part: "emissionClass" }, { s: "Diesel, " + label })).toBe(label.trim());
+  }
+  for (const value of [undefined, "", "CO₂-Klasse F (komb.)", "Euro 60", "Euro 6d-other", "<b>Euro 6d</b>", "x".repeat(4097)]) {
+    expect(euroClass(value)).toBeNull();
+  }
 });

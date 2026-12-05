@@ -18,6 +18,9 @@ export function validateListing(view: ListingDefinition, declared: Field[]) {
   };
   for (const [key, name] of Object.entries(view.card)) {
     const path = base + "/card/" + key;
+    for (const ref of Array.isArray(name) ? name : [name]) {
+      if (fields.get(ref)?.display === false) invalid(path, "hidden field in listing card");
+    }
     if (Array.isArray(name)) {
       if (new Set(name).size !== name.length) invalid(path, "repeated badge field");
       name.forEach((badge, i) => field(badge, path + "/" + i));

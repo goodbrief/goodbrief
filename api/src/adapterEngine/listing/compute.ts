@@ -2,7 +2,7 @@ import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { limits } from "../limits.js";
 import type { Value } from "../types.js";
-import { allowedUrl } from "../urls.js";
+import { allowedUrl, containsPolicyUrl } from "../urls.js";
 import { listingFilter } from "./filters.js";
 import { statistic } from "./statistics.js";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "./types.js";
@@ -43,13 +43,17 @@ function display(value?: Value) {
 
 function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
   const get = (key?: string) => key ? row[key] : undefined;
+  const text = (key?: string) => {
+    const value = get(key);
+    return containsPolicyUrl(value, deps.network) ? "" : display(value);
+  };
   const url = (key?: string) => {
     const value = get(key);
     return typeof value === "string" ? allowedUrl(deps.network, value)?.href ?? null : null;
   };
   return {
-    title: display(get(card.title)), subtitle: display(get(card.subtitle)), price: display(get(card.price)),
-    image: url(card.image), link: url(card.link), badges: (card.badges ?? []).map(key => display(get(key))).filter(Boolean),
+    title: text(card.title), subtitle: text(card.subtitle), price: text(card.price),
+    image: url(card.image), link: url(card.link), badges: (card.badges ?? []).map(text).filter(Boolean),
   };
 }
 

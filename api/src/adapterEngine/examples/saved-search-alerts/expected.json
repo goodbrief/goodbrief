@@ -8,11 +8,13 @@
         "link": "https://track.example.com/open?qs=SYNTHETICA0Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICA0Details",
         "priceLabel": "73.217 €",
-        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
+        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.), Schadstoffklasse Euro 6d",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
         "fuel": "Diesel",
-        "listingId": "101"
+        "listingId": "101",
+        "emissionClass": "Schadstoffklasse Euro 6d",
+        "emissionClassShort": "Euro 6d"
       }
     ]
   },
@@ -25,11 +27,13 @@
         "link": "https://track.example.com/open?qs=SYNTHETICB0Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICB0Details",
         "priceLabel": "66.319 €",
-        "specLine": "EZ 07/2038, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
+        "specLine": "EZ 07/2038, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.), Euro 5",
         "kmLabel": "28.213 km",
         "powerLabel": "287 PS",
         "fuel": "Diesel",
-        "listingId": "102"
+        "listingId": "102",
+        "emissionClass": "Euro 5",
+        "emissionClassShort": "Euro 5"
       },
       {
         "title": "Series Coupe Example Alpha...",
@@ -37,11 +41,13 @@
         "link": "https://track.example.com/open?qs=SYNTHETICB1Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICB1Details",
         "priceLabel": "72.413 €",
-        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
+        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.), Euro 6D",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
         "fuel": "Diesel",
-        "listingId": "101"
+        "listingId": "101",
+        "emissionClass": "Euro 6D",
+        "emissionClassShort": "Euro 6d"
       }
     ]
   },
@@ -54,11 +60,13 @@
         "link": "https://track.example.com/open?qs=SYNTHETICC0Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICC0Details",
         "priceLabel": "73.217 €",
-        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
+        "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.), Euro 6",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
         "fuel": "Diesel",
-        "listingId": "101"
+        "listingId": "101",
+        "emissionClass": "Euro 6",
+        "emissionClassShort": "Euro 6"
       },
       {
         "title": "Series Roadster Example Birch",
@@ -66,8 +74,10 @@
         "link": "https://track.example.com/open?qs=SYNTHETICC1Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICC1Details",
         "priceLabel": "66.319 €",
-        "specLine": "07/2038, 28.213 km, 211 kW (287 PS), Diesel",
-        "listingId": "102"
+        "specLine": "07/2038, 28.213 km, 211 kW (287 PS), Euro 5, Diesel",
+        "listingId": "102",
+        "emissionClass": "Euro 5",
+        "emissionClassShort": "Euro 5"
       },
       {
         "title": "Series Coupe Example Cedar",
@@ -75,8 +85,10 @@
         "link": "https://track.example.com/open?qs=SYNTHETICC2Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICC2Details",
         "priceLabel": "91.137 €",
-        "specLine": "04/2039, 11.327 km, 233 kW (317 PS), Elektro",
-        "listingId": "103"
+        "specLine": "04/2039, 11.327 km, 233 kW (317 PS), Euro 6D‑TEMP, Elektro",
+        "listingId": "103",
+        "emissionClass": "Euro 6D‑TEMP",
+        "emissionClassShort": "Euro 6d-TEMP"
       }
     ]
   },
@@ -89,11 +101,12 @@
         "link": "https://track.example.com/open?qs=SYNTHETICD0Title",
         "detailLink": "https://track.example.com/open?qs=SYNTHETICD0Details",
         "priceLabel": "91.137 €",
-        "specLine": "EZ 04/2039, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
+        "specLine": "EZ 04/2039, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.), CO₂-Klasse F (komb.)",
         "kmLabel": "11.327 km",
         "powerLabel": "317 PS",
         "fuel": "Elektro",
-        "listingId": "103"
+        "listingId": "103",
+        "emissionClass": "CO₂-Klasse F (komb.)"
       }
     ]
   },

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ClientBase } from "pg";
-import { escapeHtml } from "../lib/html.js";
+import { containsPolicyUrl } from "./urls.js";
+import { renderArticleItem } from "./articleFields.js";
 import { recordArticleGuard } from "./persistence.js";
 import type { RecordBinding } from "./observations.js";
 import { digestParts, observationKey } from "./identity.js";
@@ -85,22 +86,17 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     rows.push({ key, fields, article_id: articleId, observed_at: winner.observed_at, observation_id: winner.id,
       identity_key: winner.identity_key, record_only: !publishArticles && !articleId });
     if (!publishArticles || !articleId) continue;
-    // JSONB may reorder object keys. Render the pinned definition's field order.
-    const content = definition.fields.filter(f => Object.hasOwn(fields, f.name)).map(({ name }) => {
-      const value = fields[name];
-      return `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(typeof value === "object" ? JSON.stringify(value) : value)}</dd>`;
-    }).join("");
-    if (issue) issueContent.push(`<dl>${content}</dl>`);
+    const article = renderArticleItem(definition, fields);
+    if (issue) issueContent.push(article.content);
     else {
       if (create) articlesInserted++;
-      const titleField = definition.publish?.titleField;
-      const title = String(titleField && Object.hasOwn(fields, titleField) ? fields[titleField] : definition.name).slice(0, 512);
-      articles.push({ id: articleId, title, content: `<dl>${content}</dl>`, observed_at: winner.observed_at });
+      articles.push({ id: articleId, ...article, observed_at: winner.observed_at });
     }
   }
   if (issueId) {
     if (!issue.published) articlesInserted++;
-    articles.push({ id: issueId, title: issue.subject?.slice(0, 512) || definition.name,
+    const subject = definition.network && containsPolicyUrl(issue.subject, definition.network) ? undefined : issue.subject;
+    articles.push({ id: issueId, title: subject?.slice(0, 512) || definition.name,
       content: issueContent.join("") || (allPending ? "<p>Listing identities are pending.</p>" : "<p>No items in this issue.</p>"),
       observed_at: issue.startedAt });
   }

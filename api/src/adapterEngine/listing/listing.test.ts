@@ -160,3 +160,26 @@ it("selects a full-length Unicode enum label and formats a money card", () => {
   expect(model.total).toBe(1);
   expect(model.cards[0]).toMatchObject({ price: "15 USD", badges: [category] });
 });
+
+it("keeps transport URLs out of card text even when the caller omits the URL policy", () => {
+  const tracking = "https://example.com/list?entry=sample";
+  const card = { title: "title", subtitle: "link", badges: ["image", "category"] };
+  for (const network of [deps.network, undefined]) {
+    const model = computeListingView({ ...view, card }, [{ ...rows[0], title: tracking, link: tracking, image: tracking }], {}, { ...deps, network });
+    expect(model.cards[0]).toMatchObject({ title: "", subtitle: "", badges: ["desk"] });
+  }
+});
+
+it("rejects a hidden field in a listing card and requires a boolean display flag", () => {
+  const definition = { ...def, view: { listing: view } };
+  for (const name of ["title", "listed", "category", "image", "price", "link"]) {
+    const fields = def.fields.map(f => f.name === name ? { ...f, display: false } : f);
+    expect(() => validateDefinition({ ...definition, fields })).toThrow(/\/view\/listing\/card\//);
+  }
+  expect(() => validateDefinition({ ...def, fields: def.fields.map(f => ({ ...f, display: "false" })) })).toThrow(/\/display/);
+});
+
+it("omits a policy URL embedded in a card caption", () => {
+  const model = compute({}, [{ ...rows[0], title: "View https://EXAMPLE.com:443/outside-prefix?entry=sample" }]);
+  expect(model.cards[0].title).toBe("");
+});
