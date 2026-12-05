@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,13 +14,17 @@ import { reprocessRun } from "../reprocess.js";
 import { runDefinitionPreview } from "../preview.js";
 import { readReaderListing, type ViewQuery } from "../recordView.js";
 import { computeListingView } from "../listing/compute.js";
-import { identity } from "../identity.js";
+import { lockRecordBinding, saveObservations } from "../observations.js";
+import { searchRecords } from "../recordSearch.js";
+import { projectCurrent } from "../recordProjection.js";
+import { identity, observationKey } from "../identity.js";
 import { copyAdapterRecords, copyCanonicalMatcher } from "../copyRecords.js";
 import listingAlert from "../examples/listing-alert.definition.json" with { type: "json" };
 import { bindFeed, createDefinition, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../store.js";
 import { processNextRun, routeMail } from "../worker.js";
 import { validateDefinition } from "../validate.js";
 import type { Definition, Value } from "../types.js";
+import { rehearseHistoryCopy, type CopyScenario } from "./copyRehearsal.js";
 import { card, typedDefinition as definition, typedFields as fields } from "./__tests__/newsletterFixtures.js";
 
 let pool: Pool;
@@ -55,6 +59,15 @@ async function deliver(s: Awaited<ReturnType<typeof setup>>, inputId: string, ob
     text: JSON.stringify({ cards }) };
   expect(await routeMail(s.owner, s.feed, mail)).toBe("queued");
   return processNextRun();
+}
+async function copyCli(mode: "apply" | "dry-run" | "rollback", source: { owner: string; binding: string }, mappingFile: string, flags: string[] = []) {
+  const local = new URL(pool.options.connectionString);
+  const runner = fileURLToPath(new URL("../../../node_modules/.bin/tsx", import.meta.url));
+  const path = fileURLToPath(new URL("../../../../tools/db/copy-adapter-records.mts", import.meta.url));
+  const { stdout } = await promisify(execFile)(runner, [path,mode,source.owner,source.binding,...(mode === "rollback" ? [] : [mappingFile]), ...flags],
+    { env: { ...process.env, PGHOST:local.hostname, PGPORT:local.port, PGUSER:decodeURIComponent(local.username),
+      PGPASSWORD:decodeURIComponent(local.password), PGDATABASE:local.pathname.slice(1) } });
+  return JSON.parse(stdout);
 }
 const early = "2026-03-01T00:00:00Z", late = "2026-03-02T00:00:00Z";
 
@@ -461,43 +474,209 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
     expect(await clusterTopStories(s.owner)).toMatchObject({reason:"only 2 articles in window"});
   });
 
-  it("aborts the entire operator transaction if a later source batch conflicts with live history", async () => {
+  const extended = process.env.COPY_PERF === "1";
+  const sizes = extended ? [9327, 10_000, 20_000] : [9327];
+  const scenarios: CopyScenario[] = sizes.map(size => ({ mode: "item", size, overlappingLive: 150, repeatedRows: 362 }));
+  const collisionSample = { size: 9327, overlappingLive: 300, repeatedRows: 363 };
+  if (extended) scenarios.push({ mode: "item", ...collisionSample });
+  scenarios.push({ mode: "issue", ...collisionSample });
+  for (const scenario of scenarios) {
+    const { mode, size, overlappingLive } = scenario;
+    it(`rehearses a history copy of ${size} rows into a live ${mode} binding with ${overlappingLive} overlapping identities`, async () => {
+      const s = await setup(false, undefined, { ...definition, publish: { mode: mode === "item" ? "items" : "issue" } });
+      for (let offset = 0; offset < 300; offset += 50) {
+        const cards = Array.from({ length: 50 }, (_, j) => {
+          const i = offset + j + 1;
+          return { resolved: { listingId: (i <= overlappingLive ? "item-" : "live-") + i }, title: "Live " + i };
+        });
+        await deliver(s, "delivery-" + offset, late, cards);
+      }
+      const client = await pool.connect();
+      try {
+        const stats = await rehearseHistoryCopy(client, s, scenario);
+        if (extended) console.log(JSON.stringify(stats));
+      } finally { client.release(); }
+    }, 180_000);
+  }
+
+  it("aborts atomically on a duplicate source ID across batches or a safety ceiling", async () => {
     const s = await setup();
     await deliver(s,"live",early,[card("existing",3)]);
     const client = await pool.connect();
     try {
       await client.query(`CREATE TABLE copy_collision(owner_key text,feed_id uuid,id int,label text,seen date,title text)`);
       await client.query(`INSERT INTO copy_collision SELECT $1,$2,i,
-        CASE WHEN i=26 THEN 'existing' ELSE 'key-'||i END, '2026-03-02'::date,'Sample'
-        FROM generate_series(1,26) i`, [s.owner,s.feed]);
+        CASE WHEN i=1 THEN 'existing' ELSE 'key-'||i END, '2026-03-02'::date,'Sample'
+        FROM generate_series(1,501) i`, [s.owner,s.feed]);
       const mapping = {table:"copy_collision",ownerColumn:"owner_key",feedColumn:"feed_id",idColumn:"id",dateColumn:"seen",
         columns:{label:"key",title:"title"}};
-      await expect(copyAdapterRecords(client,s.owner,s.binding,"apply",mapping)).rejects.toThrow("conflicts");
+      const copy = (max?: number) => copyAdapterRecords(client,s.owner,s.binding,"apply",mapping,max);
+      await expect(copy(500)).rejects.toThrow("ceiling");
+      await client.query("UPDATE copy_collision SET id=1 WHERE id=501");
+      await expect(copy()).rejects.toThrow("Duplicate");
       expect(await readListingPopulation(s.owner,s.binding,history)).toMatchObject([{inputId:"live",fields:{key:"existing"}}]);
       expect(await readListingPopulation(s.owner,s.binding,latest)).toHaveLength(1);
     } finally { client.release(); }
   });
 
-  it("checks copy collisions by listing identity and rolls back only imported issue-mode rows", async () => {
-    const s = await setup(false, undefined, { ...definition, publish: { mode: "issue" } });
+  it("promotes a live delivery tied with an existing copied head even when the copy has the larger digest", async () => {
+    const s = await setup(), client = await pool.connect();
+    const table = "tied_copy";
+    const mapping = { table, ownerColumn: "owner_key", feedColumn: "feed", idColumn: "id",
+      dateColumn: "seen", columns: { label: "key", caption: "title" } };
+    try {
+      // Pick opposing digest order deterministically for this synthetic feed.
+      let i = 1;
+      while (observationKey(s.feed, table + "/" + i, 0, true) < observationKey(s.feed, "live-" + i, 0)) i++;
+      await client.query("CREATE TABLE tied_copy(owner_key text,feed uuid,id int,seen timestamptz,label text,caption text)");
+      await client.query("INSERT INTO tied_copy VALUES($1,$2,$3,$4,'a','Copy')", [s.owner,s.feed,i,late]);
+      expect(await copyAdapterRecords(client, s.owner, s.binding, "apply", mapping)).toEqual({ matched: 1, inserted: 1 });
+      await deliver(s, "live-" + i, late, [card("a", 3, "Live")]);
+      expect(await readListingPopulation(s.owner, s.binding, latest)).toMatchObject([{ inputId: "live-" + i, fields: { title: "Live" } }]);
+      expect(await copyAdapterRecords(client, s.owner, s.binding, "rollback")).toEqual({ removed: 1 });
+      expect(await readListingPopulation(s.owner, s.binding, latest)).toMatchObject([{ inputId: "live-" + i }]);
+      expect((await client.query("SELECT title FROM articles WHERE feed_id=$1", [s.feed])).rows).toEqual([{ title: "Live" }]);
+    } finally { client.release(); }
+  });
+
+  it("sees an older live delivery committed while rollback waits for the binding lock", async () => {
+    const s = await setup(), writer = await pool.connect(), operator = await pool.connect();
+    const mapping = { table: "lock_copy", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "id",
+      dateColumn: "seen", columns: { label: "key", caption: "title" } };
+    try {
+      await operator.query("CREATE TABLE lock_copy(owner_key text,feed uuid,id int,seen date,label text,caption text)");
+      await operator.query("INSERT INTO lock_copy VALUES($1,$2,1,$3,'a','Newest')", [s.owner, s.feed, late]);
+      expect(await copyAdapterRecords(operator, s.owner, s.binding, "apply", mapping)).toEqual({ matched: 1, inserted: 1 });
+      const { rows: [session] } = await operator.query("SELECT pg_backend_pid() AS pid");
+      await writer.query("BEGIN");
+      const pin = await lockRecordBinding(writer, s.owner, s.binding);
+      const rollback = copyAdapterRecords(operator, s.owner, s.binding, "rollback");
+      try {
+        await vi.waitFor(async () => {
+          const { rows: [state] } = await writer.query("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting", [session.pid]);
+          expect(state.waiting).toBe(true);
+        });
+        const key = identity(["key"], { key: "a" });
+        const saved = await saveObservations(writer, s.owner, pin, [{ fields: { key: "a", title: "Live" }, identityKey: key,
+          observedAt: early, inputId: "delivery", cardIndex: 0 }]);
+        await projectCurrent(writer, s.owner, pin, saved.keys, { publishArticles: true, inputId: "delivery" });
+        await writer.query("COMMIT");
+      } catch (error) {
+        await writer.query("ROLLBACK");
+        throw error;
+      } finally { await rollback; }
+      expect(await readListingPopulation(s.owner, s.binding, latest)).toMatchObject([{ inputId: "delivery", fields: { title: "Live" } }]);
+    } finally { writer.release(); operator.release(); }
+  });
+
+  it("restores a pre-observation record and a live projection with an inherited link after two copied heads", async () => {
+    const s = await setup(), client = await pool.connect();
+    const mapping = { table: "displaced_copy", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "id",
+      dateColumn: "seen", columns: { label: "key", caption: "title" } };
+    const copy = (mode: "apply" | "rollback", limit?: number) => copyAdapterRecords(client, s.owner, s.binding, mode, mapping, limit);
+    const snapshot = async () => (await client.query("SELECT * FROM adapter_records WHERE user_id=$1 ORDER BY id", [s.owner])).rows;
+    try {
+      await deliver(s, "live", early, [card("a", 1)]);
+      await client.query("DELETE FROM articles WHERE user_id=$1", [s.owner]);
+      await client.query(`UPDATE adapter_records SET fields=fields || '{"$canonicalUrl":"https://example.org/listings/a"}'
+        WHERE user_id=$1`, [s.owner]);
+      await client.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields,observed_at)
+        VALUES ($1,$2,$3,$4,'{"title":"Original"}',$5)`, [s.owner,s.feed,s.binding,identity(["key"],{key:"b"}),early]);
+      const before = await snapshot();
+      await client.query("CREATE TABLE displaced_copy(owner_key text,feed uuid,id int,seen date,label text,caption text)");
+      await client.query("INSERT INTO displaced_copy VALUES ($1,$2,1,$3,'a','One'),($1,$2,2,$3,'b','Two')", [s.owner,s.feed,late]);
+      expect(await copy("apply")).toEqual({ matched: 2, inserted: 2 });
+      expect((await snapshot()).map(row => row.fields.title).sort()).toEqual(["One","Two"]);
+      const down = await readFile(new URL("../../../../tools/db/migrations/adapter-copy-head.down.sql", import.meta.url), "utf8");
+      await client.query("BEGIN");
+      try { await expect(client.query(down)).rejects.toThrow("saved live heads"); }
+      finally { await client.query("ROLLBACK"); }
+      await client.query("UPDATE displaced_copy SET id=id+2,seen=seen+1");
+      await expect(copy("apply", 3)).rejects.toThrow("Binding exceeds");
+      expect(await copy("apply", 4)).toEqual({ matched: 2, inserted: 2 });
+      expect(await copy("rollback")).toEqual({ removed: 4 });
+      expect(await snapshot()).toEqual(before);
+      await deliver(s, "later", late, [card("a", 4)]);
+      expect((await client.query("SELECT id FROM articles WHERE user_id=$1", [s.owner])).rowCount).toBe(0);
+    } finally { client.release(); }
+  });
+
+  it("merges older, newer and tied copies through issue children in every listing consumer", async () => {
+    const s = await setup(true, undefined, { ...definition, publish: { mode: "issue" },
+      view: { listing: { version: 1, label: "Listings", card: { title: "title" }, statistics: [{ kind: "summary",
+        label: "Inventory", measures: [{ label: "Listings", step: { helper: "count", params: {} } }] }] } } });
     const client = await pool.connect();
     const mapping = { table: "issue_copy", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "id",
       dateColumn: "seen", columns: { label: "key", caption: "title" } };
     const copy = (mode: "apply" | "rollback") => copyAdapterRecords(client, s.owner, s.binding, mode, mapping);
+    const records = () => client.query("SELECT * FROM adapter_records WHERE user_id=$1 ORDER BY id", [s.owner]).then(r => r.rows);
+    const articles = () => client.query("SELECT * FROM articles WHERE feed_id=$1 ORDER BY id", [s.feed]).then(r => r.rows);
     try {
-      await deliver(s, "live", early, [card("a", 7)]);
-      await client.query("CREATE TABLE issue_copy(owner_key text,feed uuid,id int,seen date,label text,caption text)");
-      await client.query("INSERT INTO issue_copy VALUES($1,$2,1,$3,'a','Sample')", [s.owner, s.feed, late]);
-      await expect(copy("apply")).rejects.toThrow("conflicts");
-      await client.query("UPDATE issue_copy SET label='b' WHERE owner_key=$1 AND feed=$2", [s.owner, s.feed]);
-      expect(await copy("apply")).toEqual({ matched: 1, inserted: 1 });
-      await deliver(s, "next", early, [card("b", 9)]);
-      const options: ViewQuery = { ...latest, filters: [{ field: "key", op: "eq", value: "b" }] };
-      expect(await readListingPopulation(s.owner, s.binding, options)).toMatchObject([{ inputId: "issue_copy/1" }]);
-      expect(await copy("rollback")).toEqual({ removed: 1 });
-      expect(await readListingPopulation(s.owner, s.binding, options)).toMatchObject([{ inputId: "next", fields: { price: { amount: 9 } } }]);
-      expect(await readListingPopulation(s.owner, s.binding, history)).toHaveLength(2);
-      expect((await client.query("SELECT id FROM articles WHERE user_id=$1 AND feed_id=$2", [s.owner, s.feed])).rowCount).toBe(2);
+      await deliver(s, "prior", early, [card("a", 1, "Lamp previous")]);
+      await deliver(s, "live", late, [card("a", 7, "Lamp live"), card("b", 2, "Lamp tie"), card("c", 8, "Lamp older")]);
+      const before = await records(), published = await articles();
+      const live = await readListingPopulation(s.owner, s.binding, latest);
+      await client.query("CREATE TABLE issue_copy(owner_key text,feed uuid,id int,seen timestamptz,label text,caption text)");
+      await client.query(`INSERT INTO issue_copy VALUES($1,$2,1,$3,'a','Lamp old copy'),($1,$2,2,$4,'b','Lamp tied copy'),
+        ($1,$2,3,$4::timestamptz+interval '1 microsecond','c','Lamp newest')`, [s.owner, s.feed, early, late]);
+      for (const inserted of [3, 0]) {
+        expect(await copy("apply")).toEqual({ matched: 3, inserted });
+        expect(await records()).toEqual(before);
+        expect(await articles()).toEqual(published);
+        const latestRows = await readListingPopulation(s.owner, s.binding, latest);
+        expect(latestRows.map(row => row.id).sort()).toEqual(live.map(row => row.id).sort());
+        expect(latestRows.map(row => row.fields.title).sort()).toEqual(["Lamp live", "Lamp newest", "Lamp tie"]);
+        expect(await readListingPopulation(s.owner, s.binding, history)).toHaveLength(7);
+        const reader = await readReaderListing(s.owner, s.binding);
+        const view = computeListingView(reader.listing, reader.records, {}, { now: Date.parse(late), timeZone: "UTC" });
+        expect(view.total).toBe(3);
+        expect(view.statistics[0]).toMatchObject({ values: [{ value: 3 }] });
+        expect(await searchRecords(s.owner, { bindingId: s.binding, take: 10,
+          filters: [{ field: "title", op: "eq", value: "Lamp newest" }] }, "newest")).toMatchObject([{ id: latestRows[0].id }]);
+        vi.resetModules();
+        const { executeReadTool } = await import("../../lib/mcpReadTools.js");
+        for (const sort of ["newest", "relevance"]) {
+          const search = await executeReadTool(s.owner, new Set(["articles:read"]), "search",
+            { types: ["adapter_record"], query: "Lamp", sort, include_total: true });
+          expect(search.total_count).toBe(3);
+          expect(search.results.map(row => row.title).sort()).toEqual(["Lamp live", "Lamp newest", "Lamp tie"]);
+        }
+      }
+      expect(await copy("rollback")).toEqual({ removed: 3 });
+      expect(await records()).toEqual(before);
+      expect(await articles()).toEqual(published);
+      expect(await readListingPopulation(s.owner, s.binding, latest)).toEqual(live);
+      expect(await copy("rollback")).toEqual({ removed: 0 });
+    } finally { client.release(); }
+  });
+
+  it("attaches history to pre-observation issue children and retires a copy-only head on live delivery", async () => {
+    const s = await setup(false, undefined, { ...definition, publish: { mode: "issue" } });
+    await deliver(s, "original", early, [card("a", 1, "Original child")]);
+    const client = await pool.connect();
+    const records = () => client.query("SELECT * FROM adapter_records WHERE binding_id=$1 ORDER BY id", [s.binding]).then(r => r.rows);
+    const titles = async () => (await readListingPopulation(s.owner, s.binding, latest)).map(row => row.fields.title).sort();
+    const mapping = { table: "issue_arrival", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "id",
+      dateColumn: "seen", columns: { label: "key", caption: "title" } };
+    const copy = (mode: "apply" | "rollback") => copyAdapterRecords(client, s.owner, s.binding, mode, mapping);
+    try {
+      await client.query("DELETE FROM adapter_record_observations WHERE binding_id=$1", [s.binding]);
+      const [original] = await records();
+      await client.query("CREATE TABLE issue_arrival(owner_key text,feed uuid,id int,seen timestamptz,label text,caption text)");
+      await client.query("INSERT INTO issue_arrival VALUES($1,$2,1,$3,'a','Newer history'),($1,$2,2,$3,'b','Tied history')", [s.owner, s.feed, late]);
+      expect(await copy("apply")).toEqual({ matched: 2, inserted: 2 });
+      expect(await titles()).toEqual(["Newer history", "Tied history"]);
+      expect(await searchRecords(s.owner, { bindingId: s.binding, take: 10 }, "Newer history")).toMatchObject([{ id: original.id }]);
+      await deliver(s, "arrival", late, [card("b", 2, "Live on tie")]);
+      const published = await records();
+      expect(published).toContainEqual(original);
+      expect(published).toHaveLength(2);
+      expect(published.every(row => row.article_id)).toBe(true);
+      expect(await titles()).toEqual(["Live on tie", "Newer history"]);
+      expect(await copy("apply")).toEqual({ matched: 2, inserted: 0 });
+      expect(await copy("rollback")).toEqual({ removed: 2 });
+      expect(await records()).toEqual(published);
+      expect(await titles()).toEqual(["Live on tie", "Original child"]);
     } finally { client.release(); }
   });
 
@@ -551,9 +730,46 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       expect(await copy("rollback")).toEqual({ removed: 5 });
       expect((await observations()).rows).toEqual([]);
       expect(await links()).toEqual({ Live: null });
-      await expect(copy("apply")).rejects.toThrow("conflicts");
-      expect((await observations()).rows).toEqual([]);
+      expect(await copy("apply")).toEqual({ matched: 5, inserted: 5 });
+      expect(await links()).toEqual({ Buy: buy, Tracker: "https://example.com/buy/002", Mismatch: null, "Later mismatch": null });
+      expect(await copy("rollback")).toEqual({ removed: 5 });
       expect(await links()).toEqual({ Live: null });
+
+      await client.query("INSERT INTO legacy_cards VALUES($1,$2,6,$3,NULL,'Fallback',$4)", [s.owner, s.feed, late, buy]);
+      await expect(copy("apply")).rejects.toThrow("Missing identity fields");
+      await expect(copyAdapterRecords(client, s.owner, s.binding, "apply", { ...mapping, fallbackIdentityColumn: "listing" }))
+        .rejects.toThrow("Invalid fallback identity");
+      expect(await copyAdapterRecords(client, s.owner, s.binding, "apply", { ...mapping, fallbackIdentityColumn: "entry" }))
+        .toEqual({ matched: 6, inserted: 6 });
+      expect((await links()).Fallback).toBeNull();
+      expect(await copy("rollback")).toEqual({ removed: 6 });
+    } finally { client.release(); }
+  });
+
+  it("uses distinct legacy keys for missing field identities and keeps other required fields enforced", async () => {
+    const def: Definition = { ...definition, identity: { fields: ["key"] } };
+    delete def.observationKey;
+    const s = await setup(false, undefined, def), client = await pool.connect();
+    const mapping = { table: "fallback_copy", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "entry",
+      dateColumn: "seen", fallbackIdentityColumn: "legacy", columns: { label: "key", caption: "title" } };
+    const copy = () => copyAdapterRecords(client, s.owner, s.binding, "apply", mapping);
+    try {
+      await client.query("CREATE TABLE fallback_copy(owner_key text,feed uuid,entry int,seen date,legacy text,label text,caption text)");
+      await client.query(`INSERT INTO fallback_copy VALUES($1,$2,1,$3,'one',NULL,'First'),($1,$2,2,$3,'one',NULL,'Second'),
+        ($1,$2,3,$3,NULL,'one','Normal')`, [s.owner, s.feed, early]);
+      await expect(copy()).rejects.toThrow("Duplicate");
+      await client.query("UPDATE fallback_copy SET legacy='two',caption=NULL WHERE entry=2");
+      await expect(copy()).rejects.toThrow("Missing required field");
+      await client.query("UPDATE fallback_copy SET caption='Second' WHERE entry=2");
+      expect(await copy()).toEqual({ matched: 3, inserted: 3 });
+      const projections = () => client.query("SELECT identity_key,fields FROM adapter_records WHERE binding_id=$1 ORDER BY identity_key", [s.binding]);
+      const { rows } = await projections();
+      expect(new Set(rows.map(row => row.identity_key)).size).toBe(3);
+      expect(rows.find(row => row.fields.title === "Normal").identity_key).toBe(identity(["key"], { key: "one" }));
+      expect(rows.filter(row => row.fields.$canonicalUrl === "")).toHaveLength(2);
+      expect(await copyAdapterRecords(client, s.owner, s.binding, "rollback")).toEqual({ removed: 3 });
+      await copy();
+      expect((await projections()).rows).toEqual(rows);
     } finally { client.release(); }
   });
 
@@ -581,6 +797,33 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
     } finally { client.release(); }
   });
 
+  it("requires an explicit CLI override above 5,000 visible listings and keeps rollback available", async () => {
+    const s = await setup(false, undefined, { ...definition, publish: { mode: "issue" }, view: {
+      listing: { version: 1, label: "Listings", card: { title: "title" } },
+    } });
+    const scratch = await mkdtemp(join(tmpdir(), "reader-limit-"));
+    const mapping = join(scratch, "mapping.json");
+    try {
+      // Both live children remain in the issue archive but take one reader row.
+      await deliver(s, "first", early, [card("repeat", 1)]);
+      await deliver(s, "second", late, [card("repeat", 2)]);
+      await pool.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields)
+        SELECT $1,$2,$3,encode(sha256(i::text::bytea),'hex'),'{"title":"Sample"}' FROM generate_series(1,4998) i`,
+        [s.owner,s.feed,s.binding]);
+      await pool.query("CREATE TABLE reader_import(owner_key text, feed uuid, id int, seen date, title text)");
+      await writeFile(mapping, JSON.stringify({ table: "reader_import", ownerColumn: "owner_key", feedColumn: "feed",
+        idColumn: "id", dateColumn: "seen", columns: { id: "key", title: "title" } }));
+      await pool.query("INSERT INTO reader_import VALUES ($1,$2,1,$3,'First')", [s.owner,s.feed,early]);
+      expect(await copyCli("apply", s, mapping)).toEqual({ matched: 1, inserted: 1 });
+      await pool.query("INSERT INTO reader_import VALUES ($1,$2,2,$3,'Second')", [s.owner,s.feed,early]);
+      for (const mode of ["dry-run", "apply"] as const)
+        await expect(copyCli(mode, s, mapping)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("--allow-reader-overflow") });
+      expect(await copyCli("apply", s, mapping, ["--allow-reader-overflow"])).toEqual({ matched: 2, inserted: 1 });
+      await expect(readReaderListing(s.owner, s.binding)).rejects.toMatchObject({ status: 413 });
+      expect(await copyCli("rollback", s, mapping)).toEqual({ removed: 2 });
+    } finally { await rm(scratch, { recursive: true, force: true }); }
+  }, 60_000);
+
   it("copies only mapped, owned source rows and rolls back imports while preserving live observations", async () => {
     const a = await setup(), b = await setup();
     const mapping = {table:"sample_listings",ownerColumn:"owner_key",feedColumn:"source_key",idColumn:"entry",dateColumn:"seen",
@@ -590,15 +833,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       copyAdapterRecords(client,owner,a.binding,mode,m);
     const scratch = await mkdtemp(join(tmpdir(), "record-mapping-"));
     const mappingFile = join(scratch, "mapping.json");
-    async function cli(mode: "apply" | "dry-run" | "rollback") {
-      const local = new URL(pool.options.connectionString);
-      const runner = fileURLToPath(new URL("../../../node_modules/.bin/tsx", import.meta.url));
-      const path = fileURLToPath(new URL("../../../../tools/db/copy-adapter-records.mts", import.meta.url));
-      const { stdout } = await promisify(execFile)(runner, [path,mode,a.owner,a.binding,...(mode === "rollback" ? [] : [mappingFile])],
-        { env: { ...process.env, PGHOST:local.hostname, PGPORT:local.port, PGUSER:decodeURIComponent(local.username),
-          PGPASSWORD:decodeURIComponent(local.password), PGDATABASE:local.pathname.slice(1) } });
-      return JSON.parse(stdout);
-    }
+    const cli = (mode: "apply" | "dry-run" | "rollback") =>
+      copyCli(mode, a, mappingFile, ["--max-rows", "2"]);
     try {
       await writeFile(mappingFile, JSON.stringify(mapping));
       await client.query(`CREATE TABLE sample_listings(owner_key text,source_key uuid,entry int,seen timestamptz,

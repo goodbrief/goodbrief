@@ -492,7 +492,7 @@ input key for crawlers), pinned version and typed snapshot. A signed mail
 delivery supplies the observed date. Other inputs use the run's enqueue time.
 Already queued A2 deliveries use their stored input digest for provenance.
 Redelivery leaves the first snapshot intact. The current row uses the greatest
-observed time, then card index, then observation-key digest. Unresolved cards
+observed time, with live observations winning ties against copied ones, then the greatest card index and observation-key digest. Unresolved cards
 remain individual observations. The owner-scoped `resolveObservation` store
 function attaches a pending observation by ID. Both populations include the resolved
 field in reads and filters. Storage preserves the original snapshot.
@@ -555,8 +555,8 @@ The page limit defaults to 100 and accepts 1–500. Global search and story
 clustering honor the binding's search choice. The feed's own record collection
 remains available to its owner.
 
-Apply the additive C4 migration after A2 as the baseline owner, before enabling
-the engine. Fresh databases include both migrations.
+Apply the additive C4 migration after A2 as the baseline owner, before starting
+an API version that reads typed records. Fresh databases include both migrations.
 
 PostgreSQL sets `adapter_records.created_at` at insert time. For existing A2 records,
 C4 copies `observed_at` once as a historical approximation. A trigger rejects updates
@@ -570,7 +570,21 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-records-privileges.sql
 ```
 
-For an optional operator copy, create a local JSON mapping like this one.
+Before upgrading the API or running the copy tool on an existing C4 database,
+apply the copy migrations as the baseline owner. The first saves displaced live
+projections. The second links copied history to live issue children. Fresh databases
+include both. Skip the first command if the copy-head migration is already installed.
+
+```sh
+psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-copy-head.up.sql
+psql -X --set ON_ERROR_STOP=1 --single-transaction \
+  --set runtime_role="$GOODBRIEF_RUNTIME_ROLE" \
+  --file tools/db/migrations/adapter-issue-copy.up.sql \
+  --file tools/db/migrations/adapter-issue-copy-privileges.sql
+```
+
+The copy CLI reads `--max-rows` and the mapping option `fallbackIdentityColumn` per invocation.
+Both are excluded from installation settings. For an optional operator copy, create a local JSON mapping like this one.
 The source is an ordinary table in `public`. The owner and feed columns scope
 every read. Supply a unique, immutable source row ID, an observed date or
 timestamp, and column names mapped to declared fields. Map a numeric amount or a JSON money object
@@ -584,14 +598,44 @@ or a JSON array and applies its usual length and URL checks. Times without a zon
   "feedColumn": "source_key",
   "idColumn": "entry",
   "dateColumn": "seen",
+  "fallbackIdentityColumn": "entry",
   "columns": {"listing": "key", "caption": "title", "amount": "price"}
 }
 ```
 
+Keep the staging table frozen across dry-run, apply and replay. The optional
+`fallbackIdentityColumn` supplies a unique, immutable scalar for each row
+missing any mapped identity field. Its nonblank textual value may use up to
+1,024 characters. The stored key hashes the legacy namespace, table, column
+and value. A fallback record has its own identity and an unlinked reader card.
+Without this setting, a missing identity aborts the command. Other required
+fields and all mapped values still undergo normal validation.
+
 From the repository root, use the installed API toolchain and ordinary PostgreSQL
-connection settings. Each command uses one transaction. Dry-run validates the
-same writes as apply, reports matched and newly inserted counts, and rolls back.
-An import supports 5,000 source rows and 5,000 copied observations per binding.
+connection settings. The operator role needs temporary-table privileges for the
+source ID uniqueness check. Each command holds the binding lock in one atomic
+`READ COMMITTED` transaction. History reads after acquiring the lock see any
+delivery that finished while the command waited. A cursor fixes the stage
+snapshot for all fetches. The tool bounds each batch by row width, batches
+inserts and projections, and enforces a 30-second timeout per SQL statement.
+The lock lasts through commit or rollback. A live worker waiting on the same
+binding has a 10-second statement timeout. Use the dry-run timing to choose
+a quiet delivery window and check queued runs afterward.
+
+`--max-rows N` defaults to 100,000. It bounds both the matched source rows
+and the total copied observations in this binding, including earlier imports.
+Rollback requires a ceiling at least as large as the existing copy. Dry-run
+performs the same writes as apply, reports matched and newly inserted counts,
+then rolls back. A duplicate source ID, invalid row, exceeded ceiling or
+statement failure aborts the whole command.
+
+If the binding has a Listings view, dry-run and apply also check its resulting
+latest-per-listing row count. Above 5,000, the transaction aborts. Pass
+`--allow-reader-overflow` to the command only if the Listings cards, filters
+and statistics can be taken offline until the paged reader is installed. This
+check covers the record cap. The reader also enforces field and text limits.
+Rollback needs no reader override.
+
 For a `resolved.listingId` definition with canonical path templates, map both the
 listing ID and the resolver's URL field (`detailLink` when declared as a URL,
 otherwise `link`). Copy makes the reader link clickable only when the full
@@ -601,19 +645,43 @@ Verification runs offline and is stored with the copied observation.
 
 Reapplying the same row IDs is idempotent and preserves their original
 verification. To refresh an earlier import, use rollback and apply again.
-A collision with a live current record aborts the transaction. Copy and rollback
-leave the source table intact.
-Rollback removes the binding's imported observations, restores any surviving
-live current values and preserves published articles.
+For item publication, all sightings of one identity share a current record.
+The latest observed timestamp wins at PostgreSQL precision. A live sighting
+wins an exact tie, followed within each provenance by card index and observation
+key. A newer copy can change the record fields while preserving its ID and
+published article. In issue mode, live children remain delivery-scoped. Copied
+sightings share the newest live child for that identity. Listing views and search
+show the winning sighting under that child’s ID. The published child and issue
+article keep their original fields. A copy-only identity has one unpublished
+record until a live issue supplies a child. Replay an earlier issue import
+with the same mapping to attach existing copies to their live children.
+
+Rollback removes the binding's copied observations and their typed values,
+restores the displaced fields and live observation pointer, and accounts for
+live deliveries received since apply. It also preserves pre-observation
+records, inherited live links, article deletions and issue children. Both
+commands leave the staging table intact.
 
 ```sh
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts dry-run "$OWNER" "$BINDING" mapping.json
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts apply "$OWNER" "$BINDING" mapping.json
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts rollback "$OWNER" "$BINDING"
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts dry-run "$OWNER" "$BINDING" mapping.json --max-rows 20000
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts apply "$OWNER" "$BINDING" mapping.json --max-rows 20000
+api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts rollback "$OWNER" "$BINDING" --max-rows 20000
 ```
 
-For a schema rollback, first run any required binding copy rollbacks, disable
-the engine and preserve required observation history. Run
+With the disposable local PostgreSQL database from `docs/local-development.md`,
+run `tools/perf/rehearse-adapter-copy.sh` for the 9,327-, 10,000- and 20,000-row
+rehearsals. The 9,327-row collision sample runs in both publication modes with
+the same 300 overlapping identities. The other item samples retain 150 live-only
+identities. Each rehearsal checks every head against ranked history and prints
+table fingerprints, replay inserts and apply and rollback times in milliseconds.
+
+To withdraw this change, roll back the binding copies with this tool, stop
+writers, and restore the previous application version. As the baseline owner run
+`psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-issue-copy.down.sql --file tools/db/migrations/adapter-copy-head.down.sql`.
+The migrations refuse to discard active lineage or a saved live head.
+
+For a C4 schema rollback, first complete the copy withdrawal above. Preserve
+required observation history and stop API versions and workers that use C4. Run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-records.down.sql`
 before the A2 schema rollback. The C4 down migration retains A2 records and articles.
 

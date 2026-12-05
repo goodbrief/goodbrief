@@ -1,5 +1,5 @@
 import { feedTitleSql } from "./mcpFeedProjection.js";
-import { recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
+import { latestIssueChild, recordArticleGuard, listingParents } from "../adapterEngine/persistence.js";
 import { adapterLibrary } from "../adapters/registry.js";
 import type { McpScope } from "./mcpAuth.js";
 
@@ -20,7 +20,7 @@ const entryParent = "JOIN dataset_entries e ON e.id=r.entry_id AND e.user_id::te
 
 const adapterRecord: LibraryResource = {
   kind: "adapter_record", description: "Structured observations from your bound feeds, searchable by title and description.",
-  scopes: ["articles:read"], from: recordParents, guard: recordArticleGuard, date: "r.observed_at",
+  scopes: ["articles:read"], from: listingParents, guard: recordArticleGuard, date: "r.observed_at",
   fields: "r.feed_id,r.article_id,r.fields,r.observed_at", title: `COALESCE(r.fields->>'title',${feedTitleSql})`,
   parents: {feed_id: "r.feed_id", article_id: "r.article_id"},
 };
@@ -122,18 +122,26 @@ export function librarySearchExpression(resource:LibraryResource) {
   return searchColumns[resource.kind].map(c=>`COALESCE(${c},'')`).join(" || ' ' || ");
 }
 function librarySearchWhere(resource:LibraryResource, scope: "global" | "collection") {
-  const inclusion = scope === "global" && resource.kind === "adapter_record" ? "AND b.include_in_search" : "";
+  const inclusion = resource.kind === "adapter_record"
+    ? `AND ${latestIssueChild} ${scope === "global" ? "AND b.include_in_search" : ""}` : "";
   return `r.user_id::text=$1 ${inclusion} ${resource.guard?`AND (${resource.guard})`:""}`;
 }
 export function librarySearchSql(resource: LibraryResource, nativeDates = false, scope: "global" | "collection" = "global"): string {
   const parents=["article_id","story_id","feed_id","entry_id"].map(k=>`'${k}',${resource.parents?.[k]||"NULL::uuid"}`).join(",");
   const date=resource.date||"r.created_at";
-  return `SELECT '${resource.kind}'::text AS type,(${resource.id||"r.id"})::text AS id,COALESCE(${resource.title},'${resource.kind}') AS title,
+  const select = `SELECT '${resource.kind}'::text AS type,(${resource.id||"r.id"})::text AS id,COALESCE(${resource.title},'${resource.kind}') AS title,
     jsonb_build_object(${parents},'match_kind','${resource.kind}','occurred_at',${date}) AS data,
     0::float8 AS rank,COALESCE(EXTRACT(EPOCH FROM ${date}),0) AS date
     ${nativeDates ? `,${date} AS sort_date,${resource.id||"r.id"} AS native_id` : ""}
-    FROM ${resource.from} WHERE ${librarySearchWhere(resource,scope)}
-      AND to_tsvector('simple'::regconfig,${librarySearchExpression(resource)}) @@ websearch_to_tsquery('simple',$2)`;
+    FROM ${resource.from} WHERE ${librarySearchWhere(resource,scope)}`;
+  const expression = librarySearchExpression(resource);
+  const matches = (fields: string) => `to_tsvector('simple'::regconfig,${fields}) @@ websearch_to_tsquery('simple',$2)`;
+  if (resource.kind !== "adapter_record") return `${select} AND ${matches(expression)}`;
+  // Keep the physical-record GIN expression usable for unchanged heads. The other
+  // branch starts with the sparse links whose copied observation wins.
+  return `${select} AND (copy.observed_at IS NULL OR copy.observed_at<=physical.observed_at)
+      AND ${matches(expression.replaceAll("r.fields", "physical.fields"))}
+    UNION ALL ${select} AND copy.observed_at>physical.observed_at AND ${matches(expression)}`;
 }
 export function libraryEvidenceSql(resource:LibraryResource) {
   return `SELECT (${resource.id||"r.id"})::text AS id,ts_headline('simple',${librarySearchExpression(resource)},

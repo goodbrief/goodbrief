@@ -846,11 +846,16 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     try {
       await client.query("BEGIN");
       await client.query(read("db/migrations/adapter-authoring.down.sql"));
+      await client.query(read("db/migrations/adapter-issue-copy.down.sql"));
+      await client.query(read("db/migrations/adapter-copy-head.down.sql"));
       await client.query(read("db/migrations/adapter-records.down.sql"));
       await client.query(read("db/migrations/adapter-ingestion.down.sql"));
       expect((await client.query("SELECT to_regclass('adapter_records') name")).rows[0].name).toBeNull();
       await client.query(up);
       await client.query(records);
+      await client.query(read("db/migrations/adapter-copy-head.up.sql"));
+      await client.query(read("db/migrations/adapter-issue-copy.up.sql"));
+      await client.query("SELECT copy_live_head FROM adapter_records LIMIT 0");
       expect((await client.query("SELECT to_regclass('adapter_records') name")).rows[0].name).toBe("adapter_records");
     } finally { await client.query("ROLLBACK"); client.release(); }
   });

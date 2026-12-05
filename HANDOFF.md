@@ -1,7 +1,12 @@
 # Handoff
 
-Local branch release-a/115 carries the canonical history-copy change from
-d5ee349 on public base 235ff1b. Each copied observation verifies its mapped
-link against its own listing identity. Replay, projection and rollback retain
-that verification. The API typecheck and build passed on the pinned toolchain.
-Copy-history merging and listing pagination follow in the next two commits.
+Local branch release-a/122 integrates copy history from 0cf425e after
+release-a/115. The schema keeps the recap block intact, followed by
+copy-head and issue-copy. Both the recap tables and the issue-copy child
+table are included in account erasure. Copied history preserves live winners
+and published issue children. Large copies require explicit acceptance of
+reader overflow until the paged reader lands.
+
+The API typecheck and build passed on the pinned toolchain. The listing
+reader, combined migration rehearsal and full local checks follow on
+release-a/123.

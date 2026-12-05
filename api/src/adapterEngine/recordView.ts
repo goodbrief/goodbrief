@@ -6,7 +6,7 @@ import { trackerField } from "./embeddedDestination.js";
 import { usesListingResolver } from "./identity.js";
 import { listingLimits, limits } from "./limits.js";
 import { normalizeNetwork } from "./network.js";
-import { bindingParents, observationRecordJoin, recordArticleGuard, transaction } from "./persistence.js";
+import { bindingParents, latestIssueChild, listingParents, observationRecordJoin, recordArticleGuard, transaction } from "./persistence.js";
 import { checkedValue, slotValue, valueColumns, type RecordFields } from "./recordValues.js";
 import type { Definition, Value } from "./types.js";
 import { comparisons, containsSql, literalText, type FilterOperator } from "./recordFilters.js";
@@ -133,18 +133,16 @@ async function readPopulationPage(c: PoolClient, owner: string, bindingId: strin
   const observationLink = "o.user_id=b.user_id AND o.binding_id=b.id AND o.definition_version_id=v.id";
   const issue = pin.publish_mode === "issue";
   const population = latest
-    ? `JOIN adapter_records r ON ${recordLink} LEFT JOIN adapter_record_observations o ON ${observationLink}
-        AND o.current_record_id=r.id ${issue ? "" : "AND o.identity_key=r.identity_key"}`
-    : `JOIN adapter_record_observations o ON ${observationLink} ${observationRecordJoin(issue)}`;
+    ? `${issue ? listingParents : bindingParents + " JOIN adapter_records r ON " + recordLink}
+       LEFT JOIN adapter_record_observations o ON ${observationLink}
+       AND ${issue ? "o.id=r.observation_id" : "o.current_record_id=r.id AND o.identity_key=r.identity_key"}`
+    : `${bindingParents} JOIN adapter_record_observations o ON ${observationLink} ${observationRecordJoin(issue)}`;
   if (!latest) predicates.push("(o.identity_key IS NULL OR r.id IS NOT NULL)", "(o.current_record_id IS NULL OR o.current_record_id=r.id)");
-  if (latest && issue) predicates.push(`(o.id IS NULL OR NOT EXISTS (
-    SELECT 1 FROM adapter_record_observations newer WHERE newer.user_id=o.user_id AND newer.binding_id=o.binding_id
-      AND newer.definition_version_id=o.definition_version_id AND newer.identity_key=o.identity_key
-      AND (newer.observed_at,newer.card_index,newer.observation_key) > (o.observed_at,o.card_index,o.observation_key)))`);
+  if (latest && issue) predicates.push(latestIssueChild);
   const fields = latest ? "r.fields" : "o.fields || coalesce(o.resolution,'{}')";
   const select = `SELECT ${id},${latest && issue ? "coalesce(o.identity_key,r.identity_key)" : row + ".identity_key"} AS "identityKey",${fields} AS fields,
     to_char(${date} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "observedAt",${date}::text AS "exactDate",
-    o.input_id AS "inputId",o.card_index AS "cardIndex",v.id AS "definitionVersionId" FROM ${bindingParents} ${population} ${joins.join(" ")}
+    o.input_id AS "inputId",o.card_index AS "cardIndex",v.id AS "definitionVersionId" FROM ${population} ${joins.join(" ")}
     WHERE ${predicates.join(" AND ")}`;
   function page(rows: DatabaseRow[], missing = false): ViewRow[] {
     const resolver = usesListingResolver(pin.definition);

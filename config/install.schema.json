@@ -670,6 +670,11 @@
       "x-secret": false,
       "description": "Per-execution input supplied by the recap dispatcher."
     },
+    "COPY_PERF": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Selects the extended synthetic history-copy rehearsal in the test harness."
+    },
     "MCP_TEST_DATABASE_URL": {
       "x-components": [],
       "x-secret": true,

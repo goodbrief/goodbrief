@@ -37,8 +37,8 @@ export function typedFields(definition: Definition) {
   const policy = definition.network && normalizeNetwork(definition.network);
   const tracker = trackerField(definition);
   const pendingField = definition.identity.source && sourceField(definition);
-  return (fields: RecordFields) => {
-    if (definition.fields.some(f => f.required && f.name !== pendingField && !Object.hasOwn(fields, f.name))) throw new Error("Missing required field");
+  return (fields: RecordFields, optionalIdentity: string[] = []) => {
+    if (definition.fields.some(f => f.required && f.name !== pendingField && !optionalIdentity.includes(f.name) && !Object.hasOwn(fields, f.name))) throw new Error("Missing required field");
     return Object.entries(fields).map(([name, raw]) => {
       const field = declared.get(name);
       if (!field) throw new Error("Unknown record field");

@@ -54,6 +54,12 @@ async function seedAccount(db: Pool, user: string) {
     VALUES ($1,$2,$3,$4,$5,'issue',0,$5,now(),'{}',$6)`, [observation, user, binding, current, digest, record]);
   await db.query(`INSERT INTO adapter_record_values(user_id, binding_id, observation_id, field_name, filterable, value_num)
     VALUES ($1,$2,$3,'price',true,12)`, [user, binding, observation]);
+  await db.query(`WITH copy AS (
+    INSERT INTO adapter_record_observations(user_id,binding_id,definition_version_id,observation_key,
+      input_id,card_index,identity_key,observed_at,fields,copied)
+    VALUES ($1,$2,$3,$4,'history',0,$5,now(),'{}',true) RETURNING id
+  ) INSERT INTO adapter_issue_copy_children(user_id,binding_id,identity_key,record_id,copy_head_id,representative)
+    SELECT $1,$2,$5,$6,id,true FROM copy`, [user, binding, current, createHash("sha256").update("copy" + user).digest("hex"), digest, record]);
   await db.query("INSERT INTO adapter_runs(user_id, binding_id, idempotency_key, shadow) VALUES ($1,$2,$3,false)", [user, binding, digest]);
   await db.query("INSERT INTO adapter_audit_events(user_id, definition_id, actor, action) VALUES ($1,$2,$1,'confirmed')", [user, definition]);
 }
@@ -118,7 +124,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
     expect(await listListingBindings(user)).toHaveLength(1);
     const before = await counts(owner, user);
     const adapters = Object.keys(before).filter(table => table.startsWith("adapter_") || table === "feed_adapter_bindings");
-    expect(adapters).toHaveLength(12);
+    expect(adapters).toHaveLength(13);
     const kept = await counts(owner, bystander);
     for (const table of adapters) {
       expect(before[table], table).toBeGreaterThan(0);

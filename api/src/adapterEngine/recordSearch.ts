@@ -1,4 +1,4 @@
-import { bindingParents, recordArticleGuard, recordParents, transaction } from "./persistence.js";
+import { bindingParents, latestIssueChild, recordArticleGuard, listingParents, transaction } from "./persistence.js";
 import { RecordServiceError, type RecordPageQuery, type SearchFilter, type StoredAdapterRecord } from "./recordService.js";
 import type { Definition } from "./types.js";
 import { comparisons, containsSql } from "./recordFilters.js";
@@ -16,7 +16,7 @@ export function searchRecords(owner: string, page: RecordPageQuery, q?: string) 
     await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const args: unknown[] = [owner];
     const bind = (value: unknown) => "$" + args.push(value);
-    const where = ["r.user_id=$1", recordArticleGuard];
+    const where = ["r.user_id=$1", recordArticleGuard, latestIssueChild];
     let definition: Definition | undefined;
     if (page.feedId || page.bindingId) {
       const { rows: [pin] } = await c.query<{ id: string; definition: Definition }>(`SELECT b.id,v.definition FROM ${bindingParents}
@@ -41,7 +41,7 @@ export function searchRecords(owner: string, page: RecordPageQuery, q?: string) 
         `s.${column} ${comparisons[op]} ${operand}`;
       where.push(`EXISTS (SELECT 1 FROM adapter_record_observations o JOIN adapter_record_values s
         ON s.observation_id=o.id AND s.user_id=o.user_id AND s.binding_id=o.binding_id
-        WHERE o.current_record_id=r.id AND o.user_id=b.user_id AND o.binding_id=b.id AND o.definition_version_id=v.id
+        WHERE o.id=r.observation_id AND o.user_id=b.user_id AND o.binding_id=b.id AND o.definition_version_id=v.id
         AND s.filterable AND s.field_name=${bind(field)} AND ${predicate})`);
     }
     if (page.after) where.push(`(r.created_at,r.id)<(${bind(page.after.created_at)}::timestamptz,${bind(page.after.id)}::uuid)`);
@@ -53,6 +53,6 @@ export function searchRecords(owner: string, page: RecordPageQuery, q?: string) 
         WHERE fact->'filterable'='true'::jsonb AND fact->>'type' IN ('number','integer','money','text','enum','boolean','month','date')
           AND r.fields ? (fact->>'name')), '{}'::jsonb) AS fields,
       left(coalesce(r.fields->>'title',''),500) AS title,left(coalesce(r.fields->>'description',''),2048) AS summary
-      FROM ${recordParents} WHERE ${where.join(" AND ")} ORDER BY r.created_at DESC,r.id DESC LIMIT ${bind(page.take)}`, args)).rows;
+      FROM ${listingParents} WHERE ${where.join(" AND ")} ORDER BY r.created_at DESC,r.id DESC LIMIT ${bind(page.take)}`, args)).rows;
   });
 }

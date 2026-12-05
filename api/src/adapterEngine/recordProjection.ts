@@ -6,6 +6,7 @@ import { recordArticleGuard } from "./persistence.js";
 import type { RecordBinding } from "./observations.js";
 import { trackerField } from "./embeddedDestination.js";
 import { digestParts, observationKey } from "./identity.js";
+import { attachIssueCopies } from "./issueCopy.js";
 import { limits } from "./limits.js";
 import type { RecordFields } from "./recordValues.js";
 
@@ -32,7 +33,9 @@ export async function projectIssue(c: ClientBase, owner: string, binding: Record
     WHERE o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3 AND NOT o.copied
     ORDER BY ${group},o.observed_at DESC,o.card_index DESC,o.observation_key DESC
   ) winners ORDER BY position`, [owner, binding.binding_id, binding.definition_version_id, keys]);
-  return projectWinners(c, owner, binding, rows, { publishArticles: true, issue });
+  const result = await projectWinners(c, owner, binding, rows, { publishArticles: true, issue });
+  await attachIssueCopies(c, owner, binding, rows.flatMap(row => row.identity_key ? [row.identity_key] : []));
+  return result;
 }
 
 interface ProjectionOptions {
@@ -44,12 +47,20 @@ interface ProjectionOptions {
 export async function projectCurrent(c: ClientBase, owner: string, binding: RecordBinding, keys: string[], options: ProjectionOptions) {
   if (!keys.length) return { inserted: 0, articlesInserted: 0 };
   // In issue mode only imported records use the unscoped listing key.
-  const { rows } = await c.query<Winner>(`SELECT ${snapshot} FROM unnest($3::text[]) k(key) CROSS JOIN LATERAL (
-    SELECT * FROM adapter_record_observations WHERE user_id=$1 AND binding_id=$2 AND identity_key=k.key
-      AND definition_version_id=$4 AND (NOT $5 OR NOT copied) AND (NOT $6 OR copied)
-    ORDER BY observed_at DESC,card_index DESC,observation_key DESC LIMIT 1
-  ) o`, [owner, binding.binding_id, keys, binding.definition_version_id, options.restoreLive ?? false, binding.publish_mode === "issue"]);
-  return projectWinners(c, owner, binding, rows, options);
+  const eligible = `o.user_id=$1 AND o.binding_id=$2 AND ($5 OR o.definition_version_id=$4)
+    AND (NOT $5 OR NOT o.copied) AND (NOT $6 OR o.copied)`;
+  const order = "o.observed_at DESC,o.copied ASC,o.card_index DESC,o.observation_key DESC";
+  // Live deliveries seek one winner per identity in the history index. For bulk
+  // copies, read the whole batch together even when statistics predate the import.
+  const select = options.publishArticles
+    ? `SELECT winner.* FROM unnest($3::text[]) k(key) CROSS JOIN LATERAL (
+        SELECT ${snapshot} FROM adapter_record_observations o WHERE ${eligible} AND o.identity_key=k.key
+        ORDER BY ${order} LIMIT 1) winner`
+    : `SELECT DISTINCT ON (o.identity_key) ${snapshot} FROM adapter_record_observations o
+        WHERE ${eligible} AND o.identity_key=ANY($3::text[]) ORDER BY o.identity_key,${order}`;
+  const { rows } = await c.query<Winner>(select,
+    [owner, binding.binding_id, keys, binding.definition_version_id, options.restoreLive ?? false, binding.publish_mode === "issue"]);
+  return rows.length ? projectWinners(c, owner, binding, rows, options) : { inserted: 0, articlesInserted: 0 };
 }
 
 async function projectWinners(c: ClientBase, owner: string, binding: RecordBinding, winners: Winner[],
@@ -57,11 +68,15 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
   const { publishArticles, restoreLive, inputId, issue } = options;
   const { feed_id, definition } = binding;
   const keys = winners.map(o => issue && o.identity_key !== null ? digestParts(issue.id, o.identity_key) : o.identity_key);
-  const { rows: existing } = await c.query(`SELECT r.id,r.identity_key,r.article_id,r.observed_at>k.date AS newer,
-    r.fields->>'$canonicalUrl' AS canonical_url,prev.copied,prev.record_only,${recordArticleGuard} AS owned_article
-    FROM unnest($4::text[],$5::timestamptz[]) k(key,date) JOIN adapter_records r ON r.identity_key=k.key
-    LEFT JOIN adapter_record_observations prev ON prev.user_id=r.user_id AND prev.binding_id=r.binding_id AND prev.current_record_id=r.id
-    WHERE r.user_id=$1 AND r.feed_id=$2 AND r.binding_id=$3 FOR UPDATE OF r`,
+  const { rows: existing } = await c.query(`WITH targets AS MATERIALIZED (
+    SELECT * FROM adapter_records WHERE user_id=$1 AND feed_id=$2 AND binding_id=$3 AND identity_key=ANY($4::text[]) FOR UPDATE
+  ) SELECT r.id,r.identity_key,r.article_id,r.observed_at>k.date AS newer,
+    r.observed_at=k.date AS tied,prev.id AS observation_id,prev.copied,prev.record_only,
+    CASE WHEN prev.copied THEN r.copy_live_head #>> '{fields,$canonicalUrl}' ELSE r.fields->>'$canonicalUrl' END AS live_url,${recordArticleGuard} AS owned_article
+    FROM targets r JOIN unnest($4::text[],$5::timestamptz[]) k(key,date) ON k.key=r.identity_key
+    LEFT JOIN LATERAL (
+      SELECT id,user_id,binding_id,copied,record_only FROM adapter_record_observations WHERE current_record_id=r.id LIMIT 1
+    ) prev ON prev.user_id=r.user_id AND prev.binding_id=r.binding_id`,
     [owner, feed_id, binding.binding_id, keys, winners.map(o => o.observed_at)]);
   const previous = new Map(existing.map(row => [row.identity_key, row]));
   let issueId = issue?.id;
@@ -85,18 +100,21 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
         (issue && old?.article_id && old.article_id !== issueId))
       throw new Error("Record unavailable");
     if (old?.newer && !(restoreLive && old.copied)) continue;
+    if (old?.tied && winner.copied && !old.copied) continue;
     // A replay can repair its own projection. An older delivery leaves the current winner alone.
     if (!issue && winner.current_record_id && (winner.copied || winner.input_id !== inputId)) continue;
-    const create = publishArticles && (!old || old.record_only);
+    const publish = publishArticles && !winner.copied;
+    const create = publish && (!old || old.record_only);
     const articleId = old?.article_id ?? (create ? (issue ? issueId : randomUUID()) : null);
     if (!old) inserted++;
     const fields = winner.fields;
     // Owner-attached identities and pre-canonical snapshots can win a later projection.
     // Live links can survive later live cards. A copy's verification belongs to its own observation.
-    if (old?.canonical_url && !old.copied && !winner.copied && !fields.$canonicalUrl) fields.$canonicalUrl = old.canonical_url;
+    if (old?.live_url && !winner.copied && !fields.$canonicalUrl) fields.$canonicalUrl = old.live_url;
     rows.push({ key, fields, article_id: articleId, observed_at: winner.observed_at, observation_id: winner.id,
-      identity_key: winner.identity_key, record_only: !publishArticles && !articleId });
-    if (!publishArticles || !articleId) continue;
+      identity_key: winner.identity_key, record_only: !publish && !articleId && (!old || old.record_only === true),
+      record_id: old?.id, copied: winner.copied, displace_live: winner.copied && !!old && !old.copied, previous_id: old?.observation_id });
+    if (!publish || !articleId) continue;
     const article = renderArticleItem(definition, fields, cardDisplay ? "card" : "all");
     if (issue) issueContent.push(article.content);
     else {
@@ -122,17 +140,24 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
   }
   if (rows.length) {
     const params = [owner, feed_id, binding.binding_id, JSON.stringify(rows)];
-    await c.query(`UPDATE adapter_record_observations o SET current_record_id=NULL
-      FROM adapter_records r WHERE r.user_id=$1 AND r.feed_id=$2 AND r.binding_id=$3
-      AND r.identity_key IN (SELECT x.key FROM jsonb_to_recordset($4) x(key text))
-      AND o.user_id=r.user_id AND o.binding_id=r.binding_id AND o.current_record_id=r.id`, params);
+    const displaced = rows.map(row => row.previous_id).filter(Boolean);
+    if (displaced.length) {
+      await c.query(`UPDATE adapter_record_observations SET current_record_id=NULL
+        WHERE user_id=$1 AND binding_id=$2 AND id=ANY($3::uuid[])`, [owner, binding.binding_id, displaced]);
+    }
     const saved = await c.query(`WITH input AS MATERIALIZED (
-      SELECT * FROM jsonb_to_recordset($4) x(key text,fields jsonb,article_id uuid,observed_at timestamptz,observation_id uuid,record_only boolean,identity_key text)
+      SELECT * FROM jsonb_to_recordset($4) x(key text,fields jsonb,article_id uuid,observed_at timestamptz,observation_id uuid,record_only boolean,identity_key text,
+        record_id uuid,copied boolean,displace_live boolean,previous_id uuid)
     ), records AS (
-      INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields,article_id,observed_at)
-      SELECT $1,$2,$3,key,fields,article_id,observed_at FROM input
+      INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields,article_id,observed_at,copy_live_head)
+      SELECT $1,$2,$3,x.key,x.fields,x.article_id,x.observed_at,
+        CASE WHEN x.displace_live THEN jsonb_build_object('fields',r.fields,'observed_at',r.observed_at,'observation_id',x.previous_id)
+             WHEN x.copied THEN r.copy_live_head END
+      FROM input x LEFT JOIN LATERAL (
+        SELECT user_id,feed_id,binding_id,fields,observed_at,copy_live_head FROM adapter_records WHERE id=x.record_id AND x.copied LIMIT 1
+      ) r ON r.user_id=$1 AND r.feed_id=$2 AND r.binding_id=$3
       ON CONFLICT (feed_id,identity_key) DO UPDATE SET fields=excluded.fields,
-        observed_at=excluded.observed_at,article_id=excluded.article_id
+        observed_at=excluded.observed_at,article_id=excluded.article_id,copy_live_head=excluded.copy_live_head
       WHERE adapter_records.user_id=$1 AND adapter_records.binding_id=$3 RETURNING id,identity_key
     ) UPDATE adapter_record_observations o SET current_record_id=r.id,record_only=x.record_only FROM records r JOIN input x ON x.key=r.identity_key
       WHERE o.user_id=$1 AND o.binding_id=$3 AND o.id=x.observation_id AND o.identity_key=x.identity_key`, params);

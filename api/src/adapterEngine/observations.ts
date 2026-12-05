@@ -22,7 +22,7 @@ export async function lockRecordBinding(c: ClientBase, owner: string, binding: s
 
 export interface Observation {
   fields: RecordFields; identityKey: string | null; observedAt: string; inputId: string; cardIndex: number;
-  copiedCanonicalUrl?: string;
+  copiedCanonicalUrl?: string; fallbackIdentity?: [table: string, column: string, value: string];
 }
 
 // Called with the owned binding locked for the entire transaction. Only a new delivery can add values.
@@ -34,12 +34,15 @@ export async function saveObservations(c: ClientBase, owner: string, binding: Re
   const names = def.identity.fields ?? [sourceField(def)];
   const rows = observations.map(o => {
     const complete = names.every(name => Object.hasOwn(o.fields, name));
+    const fallback = copied && !complete && o.fallbackIdentity;
     const expected = complete ? identity(names, o.fields) : null;
-    if (expected !== o.identityKey || (!complete && !def.identity.source)) throw new Error("Invalid record identity");
+    if (expected !== o.identityKey || (!complete && !fallback && !def.identity.source)) throw new Error("Invalid record identity");
     const observation_key = observationKey(binding.feed_id, o.inputId, o.cardIndex, copied);
+    const resolution = copied && o.copiedCanonicalUrl ? { listingId: o.fields.listingId, $canonicalUrl: o.copiedCanonicalUrl } : undefined;
     return { observation_key, input_id: o.inputId, card_index: o.cardIndex, fields: o.fields,
-      identity_key: o.identityKey, observed_at: o.observedAt, slots: values(o.fields),
-      resolution: copied && o.copiedCanonicalUrl ? { listingId: o.fields.listingId, $canonicalUrl: o.copiedCanonicalUrl } : undefined };
+      identity_key: fallback ? digestParts("legacy", ...fallback) : expected, observed_at: o.observedAt,
+      slots: values(o.fields, fallback ? names : []),
+      resolution: fallback ? { $canonicalUrl: "" } : resolution };
   });
   const result = await c.query<{ count: number; keys: string[] }>(`WITH input AS MATERIALIZED (
     SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,input_id text,card_index int,identity_key text,
@@ -62,22 +65,10 @@ export async function saveObservations(c: ClientBase, owner: string, binding: Re
     SELECT identity_key FROM saved
     UNION ALL
     SELECT o.identity_key FROM input x JOIN adapter_record_observations o USING (observation_key)
-      WHERE NOT $5 AND o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3
+      WHERE (NOT $5 OR $6) AND o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3
   ) SELECT (SELECT count(*)::int FROM saved) AS count,ARRAY(SELECT DISTINCT identity_key FROM affected
-    WHERE identity_key IS NOT NULL) AS keys`, [owner, binding.binding_id, binding.definition_version_id, JSON.stringify(rows), copied]);
+    WHERE identity_key IS NOT NULL) AS keys`, [owner, binding.binding_id, binding.definition_version_id, JSON.stringify(rows), copied, binding.publish_mode === "issue"]);
   return result.rows[0];
-}
-
-// A copy may append to a previous import. Replacing a live A2 record could lose
-// an article or a pre-migration snapshot that rollback cannot reconstruct.
-export async function checkCopyTargets(c: ClientBase, owner: string, binding: string, keys: string[]) {
-  const conflict = await c.query(`SELECT 1 FROM adapter_records r WHERE r.user_id=$1 AND r.binding_id=$2
-    AND r.identity_key=ANY($3::text[]) AND (r.article_id IS NOT NULL OR NOT EXISTS
-      (SELECT 1 FROM adapter_record_observations o WHERE o.user_id=r.user_id AND o.binding_id=r.binding_id
-        AND o.current_record_id=r.id AND o.copied))
-    UNION ALL SELECT 1 FROM adapter_record_observations o WHERE o.user_id=$1 AND o.binding_id=$2
-      AND o.identity_key=ANY($3::text[]) AND NOT o.copied AND o.current_record_id IS NOT NULL LIMIT 1`, [owner, binding, keys]);
-  if (conflict.rowCount) throw new Error("Copy conflicts with an existing record");
 }
 
 // The caller holds the binding lock. Keep the extracted snapshot and index the verified
@@ -122,7 +113,6 @@ export function resolveObservation(owner: string, bindingId: string, id: string,
       AND (o.identity_key IS NULL OR (r.id IS NOT NULL AND ${recordArticleGuard})) FOR UPDATE OF o`, params);
     if (!o || (o.identity_key && o.identity_key !== key)) throw new Error("Observation unavailable");
     if (o.identity_key) return;
-    if (o.copied) await checkCopyTargets(c, owner, bindingId, [key]);
     await attachIdentities(c, owner, binding, name, [{ observation_key: o.observation_key, identity_key: key, value }]);
     if (binding.publish_mode === "issue" && !o.copied) {
       // Historical inputs without a message ID use the run's stored idempotency digest.
