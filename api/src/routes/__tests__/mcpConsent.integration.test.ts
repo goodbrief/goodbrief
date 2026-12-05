@@ -3,7 +3,8 @@ import type { Context, Next } from "hono";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { createHash,randomUUID } from "node:crypto";
-const state=vi.hoisted(()=>({pool:null as Pool | null}));
+const state=vi.hoisted(()=>({getUser:vi.fn(async (): Promise<{ disabled?: boolean; emailVerified?: boolean }> => ({ disabled: false, emailVerified: true })),pool:null as Pool | null}));
+vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: state.getUser }) }));
 vi.mock("../../lib/db.js",()=>({getPool:()=>state.pool,query:(s:string,a:unknown[])=>state.pool.query(s,a),queryOne:async(s:string,a:unknown[])=>(await state.pool.query(s,a)).rows[0]||null,queryRows:async(s:string,a:unknown[])=>(await state.pool.query(s,a)).rows}));
 vi.mock("../../middleware/auth.js",()=>({requireAuth:async(c:Context,next:Next)=>{c.set("userId",c.req.header("X-Test-User")||"alice");await next();}}));
 import { mcpRoutes,mcpUserRoutes } from "../mcp.js";
@@ -116,5 +117,128 @@ describe.skipIf(!dbUrl)("MCP initial permission consent (PostgreSQL)",()=>{
     await state.pool.query("UPDATE mcp_oauth_requests SET scope='articles:read settings:read' WHERE id=$1", [id]);
     const credentials = await (await redeem(await consent(id, { approved: true, settings_read: false }))).json();
     expect(credentials.scope).toBe("articles:read");
+  });
+  const approve = async () => consent(await pending(), { approved: true });
+  const refresh = (value: string) => token({ grant_type: "refresh_token", client_id: "test", refresh_token: value });
+  const settings = async (enabled: boolean) => mcpUserRoutes.request("/settings", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
+  });
+
+  it.each(["exchange", "disable"])("serializes exchange and disable when %s obtains the owner lock first", async first => {
+    const code = await approve();
+    const outstanding = await approve();
+    const blocker = await state.pool.connect();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT approved FROM profiles WHERE user_id = 'alice' FOR NO KEY UPDATE");
+    const waitForOwners = (count: number) => vi.waitFor(async () => {
+      const locks = await state.pool.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+      expect(locks.rows[0].waiting).toBe(count);
+    }, { timeout: 4000, interval: 10 });
+    let exchange: Promise<Response>;
+    let disable: Promise<Response>;
+    try {
+      if (first === "exchange") exchange = redeem(code);
+      else disable = settings(false);
+      await waitForOwners(1);
+      if (first === "exchange") disable = settings(false);
+      else exchange = redeem(code);
+      await waitForOwners(2);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    expect((await disable).status).toBe(200);
+    const issued = await exchange;
+    expect(issued.status).toBe(first === "exchange" ? 200 : 400);
+    expect((await settings(true)).status).toBe(200);
+    if (issued.ok) {
+      const credentials = await issued.json();
+      expect((await rpc(credentials.access_token)).status).toBe(401);
+      expect((await refresh(credentials.refresh_token)).status).toBe(400);
+    }
+    expect((await redeem(outstanding)).status).toBe(400);
+    expect((await redeem(await approve())).status).toBe(200);
+  });
+
+  it.each(["approval", "enablement"])("rechecks %s before issuing tokens", async stateChange => {
+    const code = await approve();
+    try {
+      if (stateChange === "approval") await state.pool.query("UPDATE profiles SET approved=false WHERE user_id='alice'");
+      else await state.pool.query("UPDATE mcp_user_settings SET enabled=false WHERE user_id='alice'");
+      expect((await redeem(code)).status).toBe(400);
+    } finally {
+      await state.pool.query("UPDATE profiles SET approved=true WHERE user_id='alice'");
+      await settings(true);
+    }
+  });
+
+  it.each([
+    ["code", "disabled"], ["refresh", "disabled"], ["access", "disabled"],
+    ["code", "unverified"], ["refresh", "unverified"], ["access", "unverified"],
+  ])("retires grants on %s when the owner is %s", async (path, condition) => {
+    const credentials = await (await redeem(await approve())).json();
+    const code = await approve();
+    const unused = await approve();
+    if (path !== "access") expect((await rpc(credentials.access_token)).status).toBe(200);
+    state.getUser.mockResolvedValueOnce({ disabled: condition === "disabled", emailVerified: condition !== "unverified" });
+    const response = path === "code" ? await redeem(code)
+      : path === "refresh" ? await refresh(credentials.refresh_token) : await rpc(credentials.access_token);
+    expect(response.status).toBe(path === "access" ? 401 : 400);
+    expect((await rpc(credentials.access_token)).status).toBe(401);
+    expect((await refresh(credentials.refresh_token)).status).toBe(400);
+    expect((await redeem(unused)).status).toBe(400);
+  });
+
+  it.each([{ disabled: false }, { emailVerified: true }])("retries an incomplete owner record %j", async record => {
+    const code = await approve();
+    state.getUser.mockResolvedValueOnce(record);
+    expect((await redeem(code.clone())).status).toBe(503);
+    expect((await redeem(code)).status).toBe(200);
+  });
+
+  it("returns a temporary failure until grant retirement can finish", async () => {
+    const credentials = await (await redeem(await approve())).json();
+    const code = await approve();
+    await state.pool.query("ALTER TABLE mcp_oauth_tokens ADD CONSTRAINT fixture_retirement_pending CHECK (revoked_at IS NULL) NOT VALID");
+    try {
+      for (const request of [() => rpc(credentials.access_token), () => refresh(credentials.refresh_token), () => redeem(code.clone())]) {
+        state.getUser.mockResolvedValueOnce({ disabled: true, emailVerified: true });
+        const response = await request();
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({ error: "temporarily_unavailable" });
+        expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      }
+    } finally {
+      await state.pool.query("ALTER TABLE mcp_oauth_tokens DROP CONSTRAINT fixture_retirement_pending");
+    }
+    state.getUser.mockResolvedValueOnce({ disabled: true, emailVerified: true });
+    expect((await rpc(credentials.access_token)).status).toBe(401);
+    expect((await redeem(code)).status).toBe(400);
+    expect((await refresh(credentials.refresh_token)).status).toBe(400);
+  });
+
+  it("retires grants for a removed identity", async () => {
+    const credentials = await (await redeem(await approve())).json();
+    state.getUser.mockRejectedValueOnce({ code: "auth/user-not-found" });
+    expect((await refresh(credentials.refresh_token)).status).toBe(400);
+    expect((await rpc(credentials.access_token)).status).toBe(401);
+  });
+
+  it("retries account lookup failures without consuming credentials", async () => {
+    const code = await approve();
+    state.getUser.mockRejectedValueOnce(new Error("lookup unavailable"));
+    expect((await redeem(code.clone())).status).toBe(503);
+    const credentials = await (await redeem(code)).json();
+    state.getUser.mockRejectedValueOnce(new Error("lookup unavailable"));
+    expect((await refresh(credentials.refresh_token)).status).toBe(503);
+    state.getUser.mockRejectedValueOnce(new Error("lookup unavailable"));
+    expect((await rpc(credentials.access_token)).status).toBe(503);
+    state.getUser.mockClear();
+    expect((await rpc(credentials.access_token)).status).toBe(200);
+    expect((await rpc(credentials.access_token)).status).toBe(200);
+    expect(state.getUser).toHaveBeenCalledTimes(1);
+    expect((await refresh(credentials.refresh_token)).status).toBe(200);
+    expect(state.getUser).toHaveBeenCalledTimes(2);
   });
 });

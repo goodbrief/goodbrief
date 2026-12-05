@@ -1,6 +1,6 @@
 # Handoff
 
-PR #104 on security/newsletter-recipient-routing includes #102 at 24f93e4. The
+PR #103 on security/mcp-credential-lifecycle includes #104 at bc3bfb1. The
 stack starts from main 8b9f533.
 
 The docs site sets a framing policy. Self-hosting guides use example resource
@@ -17,10 +17,10 @@ Newsletter delivery checks full addresses in order. Fallback requires one
 newsletter feed across all recipient local parts. Feed creation assigns the
 receiving address and edits preserve it.
 
-The reader shows Listings for a newsletter or crawler feed when the
-owner-scoped binding probe succeeds. The adapter engine defaults off. Listing
-pagination uses immutable creation time and record ID. The PostgreSQL store
-and app mount, comparison runs and cutover remain tracked in #61, #63 and #64.
+MCP and private podcast reads check owner eligibility. Disabling AI
+Connections retires outstanding grants. Drain old instances and repeat
+disablement on the updated API for owners who must stay disconnected.
 
-Roll out feed creation, editing and webhook handling together. Existing
-receiving addresses need no migration.
+Exchange and refresh check Firebase afresh. Bearer and private podcast reads
+may reuse a positive result for 30 seconds per instance. An inconclusive
+lookup returns 503.

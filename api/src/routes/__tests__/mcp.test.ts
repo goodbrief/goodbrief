@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const connect = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
 vi.mock("../../lib/db.js", () => ({
   getPool: () => ({ connect }),
   query: vi.fn(),
@@ -80,7 +81,7 @@ describe("MCP protocol routes", () => {
       state: "test/state", expires_at: Date.now() + 60_000,
     };
     connect.mockResolvedValueOnce({
-      query: async (sql: string) => ({ rows: sql.startsWith("SELECT") ? [request] : [] }),
+      query: async (sql: string) => ({ rows: sql.startsWith("SELECT approved") ? [{ approved: true }] : [request] }),
       release: vi.fn(),
     });
     const response = await mcpUserRoutes.request("/authorize/request", {

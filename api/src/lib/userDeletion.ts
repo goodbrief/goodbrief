@@ -3,6 +3,7 @@ import { c0Controls } from "./controlCharacters.js";
 import crypto from "node:crypto";
 import { Storage } from "@google-cloud/storage";
 import { getPool, queryRows } from "./db.js";
+import { lockMcpOwner } from "./delegatedAccess.js";
 import { getAuth } from "./firebase.js";
 const invalidIdChars = new RegExp(String.raw`[${c0Controls}/]`);
 
@@ -198,6 +199,8 @@ export async function deleteUserAccount(userId: string): Promise<AccountDeletion
 
   try {
     await client.query("BEGIN");
+    const profile = actualByName.get("profiles");
+    if (profile && userIdDeletionPredicate(profile.data_type, userId)) await lockMcpOwner(client, userId);
     const articleTags = await client.query(
       `DELETE FROM article_tags WHERE article_id IN (SELECT id FROM articles WHERE user_id = $1)`,
       [userId],

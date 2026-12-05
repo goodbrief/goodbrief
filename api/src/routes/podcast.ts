@@ -1,3 +1,4 @@
+import { delegatedAccountStatus } from "../lib/delegatedAccess.js";
 import { readerOrigin } from "../lib/publicOrigins.js";
 import { userTimeZone } from "../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../lib/cloudResources.js";
@@ -236,10 +237,13 @@ podcastRoutes.on(["GET", "HEAD"], "/audio/:digestId/:proof", async (c) => {
   const episode = await queryOne<{ user_id: string; audio_url: string; podcast_feed_token: string }>(
     `SELECT d.user_id, d.audio_url, p.podcast_feed_token
        FROM digests d JOIN profiles p ON p.user_id = d.user_id
-      WHERE d.id = $1 AND d.audio_url IS NOT NULL AND p.podcast_feed_token IS NOT NULL`,
+      WHERE d.id = $1 AND d.audio_url IS NOT NULL AND p.podcast_feed_token IS NOT NULL AND p.approved`,
     [digestId],
   );
   if (!episode || !verifyRecapAudioProof(episode.podcast_feed_token, digestId, proof)) return notFound();
+  const status = await delegatedAccountStatus(episode.user_id, "cached");
+  if (status === "unavailable") return new Response(null, { status: 503, headers: recapAudioHeaders });
+  if (status === "inactive") return notFound();
   const key = recapAudioObject(episode.audio_url, episode.user_id);
   return key ? serveRecapAudioObject(key, c.req.raw) : notFound();
 });
@@ -250,10 +254,12 @@ podcastRoutes.get("/:token", async (c) => {
   const token = c.req.param("token");
 
   const profile = await queryOne(
-    `SELECT user_id, preferences->>'time_zone' AS time_zone FROM profiles WHERE podcast_feed_token = $1`,
+    `SELECT user_id, preferences->>'time_zone' AS time_zone FROM profiles WHERE podcast_feed_token = $1 AND approved`,
     [token],
   );
-  if (!profile) return c.text("Feed not found", 404);
+  const status = profile && await delegatedAccountStatus(profile.user_id, "cached");
+  if (status === "unavailable") return new Response(null, { status: 503, headers: recapAudioHeaders });
+  if (status !== "active") return c.text("Feed not found", 404, recapAudioHeaders);
 
   const episodes = await queryRows<{ id: string; digest_type: string; created_at: Date; audio_url: string;
     audio_duration_seconds: number | null; audio_file_size: number | null; content: string | { refs?: { source?: string; title?: string }[] } }>(
@@ -265,10 +271,7 @@ podcastRoutes.get("/:token", async (c) => {
     [profile.user_id],
   );
 
-  // Anonymous feed: no real name in any public-facing XML field. The token in the URL
-  // remains the access control. Our DB still maps token → user for any takedown/legal
-  // request we might receive — but subscribers and anyone who happens upon the URL
-  // see nothing identifying.
+  // Feed metadata is anonymous. The profile associates the feed with its owner.
   const feedTitle = "Personal Briefings";
   const feedUrl = publicPodcastFeedUrl(token);
   const reader = readerOrigin();
@@ -341,7 +344,7 @@ ${items}
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
       // Per-user feed: don't let shared caches serve it; don't let search engines / podcast directories index it.
-      "Cache-Control": "private, max-age=900",
+      "Cache-Control": "private, no-store",
       "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet",
       "Referrer-Policy": "no-referrer",
     },

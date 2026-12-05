@@ -36,7 +36,7 @@ const signingKey = randomBytes(32).toString("base64"), cronKey = randomUUID();
 vi.mock("../../../lib/secrets.js", () => ({ getSecret: async name =>
   ({ RESEND_WEBHOOK_SECRET: signingKey, CRON_SECRET: cronKey })[name] }));
 const sessions = new Map<string, string>();
-vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async token => {
+vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }), verifyIdToken: async token => {
   const uid = sessions.get(token);
   if (!uid) throw new Error("Unknown fixture session");
   return { uid, email_verified: true, exp: Math.floor(Date.now() / 1000) + 3600 };

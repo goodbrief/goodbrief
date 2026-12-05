@@ -16,7 +16,7 @@ const headers = { Authorization: "Bearer " + session, "Content-Type": "applicati
 vi.mock("../../../lib/secrets.js", () => ({
   getSecret: async key => ({ RESEND_WEBHOOK_SECRET: signingKey, CRON_SECRET: cron })[key],
 }));
-vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async token => {
+vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }), verifyIdToken: async token => {
   if (token !== session) throw new Error("Unknown fixture session");
   return { uid: owner, email_verified: true, exp: Math.floor(Date.now() / 1000) + 3600 };
 } }) }));

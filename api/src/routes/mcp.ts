@@ -7,6 +7,7 @@ import { RecordServiceError } from "../adapterEngine/recordService.js";
 import { McpReadBudgetError } from "../lib/mcpReadDb.js";
 import { bodyLimit } from "hono/body-limit";
 import { getPool, query, queryOne, queryRows } from "../lib/db.js";
+import { delegatedAccountStatus, lockMcpOwner, revokeMcpGrants, withMcpOwner } from "../lib/delegatedAccess.js";
 import { requireAuth } from "../middleware/auth.js";
 import {
   mcpResourceUrl,
@@ -236,79 +237,70 @@ mcpRoutes.post("/oauth/token", async (c) => {
   const body = await c.req.parseBody();
   const grantType = String(body.grant_type || "");
   const clientId = String(body.client_id || "");
-  const client = await getPool().connect();
+  const isCode = grantType === "authorization_code";
+  if (!isCode && grantType !== "refresh_token") return oauthJson(c, { error: "unsupported_grant_type" }, 400);
+  const hash = hashOpaque(String((isCode ? body.code : body.refresh_token) || ""));
+  const invalidGrant = () => oauthJson(c, { error: "invalid_grant" }, 400);
   try {
-    await client.query("BEGIN");
-    if (grantType === "authorization_code") {
-      const code = String(body.code || "");
-      const verifier = String(body.code_verifier || "");
-      const redirectUri = String(body.redirect_uri || "");
-      const codeRow = (await client.query(
-        `SELECT * FROM mcp_oauth_codes WHERE code_hash = $1 FOR UPDATE`,
-        [hashOpaque(code)],
-      )).rows[0];
-      if (!codeRow || codeRow.used_at || new Date(codeRow.expires_at).getTime() <= Date.now() || codeRow.client_id !== clientId || codeRow.redirect_uri !== redirectUri || !verifyPkceS256(verifier, codeRow.code_challenge)) {
-        await client.query("ROLLBACK");
-        return oauthJson(c, { error: "invalid_grant" }, 400);
-      }
-      await client.query(`UPDATE mcp_oauth_codes SET used_at = now() WHERE code_hash = $1`, [hashOpaque(code)]);
+    // Verify the presented credential before looking up its owner in Firebase.
+    const grant = isCode
+      ? await queryOne(
+        `SELECT user_id, code_challenge FROM mcp_oauth_codes
+         WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3 AND used_at IS NULL AND expires_at > now()`,
+        [hash, clientId, String(body.redirect_uri || "")],
+      )
+      : await queryOne(
+        `SELECT user_id FROM mcp_oauth_tokens
+         WHERE refresh_token_hash = $1 AND client_id = $2 AND revoked_at IS NULL AND refresh_expires_at > now()`,
+        [hash, clientId],
+      );
+    if (!grant || (isCode && !verifyPkceS256(String(body.code_verifier || ""), grant.code_challenge))) return invalidGrant();
+    const status = await delegatedAccountStatus(grant.user_id, "fresh");
+    if (status === "unavailable") return oauthJson(c, { error: "temporarily_unavailable" }, 503);
+    if (status === "inactive") return invalidGrant();
+
+    return await withMcpOwner(grant.user_id, async (client, approved) => {
+      if (!approved) return invalidGrant();
+      const setting = await client.query("SELECT enabled FROM mcp_user_settings WHERE user_id = $1", [grant.user_id]);
+      if (!setting.rows[0]?.enabled) return invalidGrant();
+
       const accessToken = randomOpaque("gb_mcp_at_");
       const refreshToken = randomOpaque("gb_mcp_rt_");
-      await client.query(
-        `INSERT INTO mcp_oauth_tokens
-           (user_id, client_id, access_token_hash, refresh_token_hash, scope, access_expires_at, refresh_expires_at, write_permissions)
-         VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 second'), now() + ($7 * interval '1 second'), $8::text[])`,
-        [codeRow.user_id, clientId, hashOpaque(accessToken), hashOpaque(refreshToken), codeRow.scope, ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS, normalizeWritePermissions(codeRow.write_permissions ?? [])],
-      );
-      await client.query("COMMIT");
-      return oauthJson(c, {
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: ACCESS_TTL_SECONDS,
-        refresh_token: refreshToken,
-        scope: codeRow.scope,
-      });
-    }
-
-    if (grantType === "refresh_token") {
-      const refreshToken = String(body.refresh_token || "");
-      const row = (await client.query(
-        `SELECT t.*, COALESCE(s.enabled, false) AS enabled, p.approved
-         FROM mcp_oauth_tokens t
-         LEFT JOIN mcp_user_settings s ON s.user_id = t.user_id
-         JOIN profiles p ON p.user_id = t.user_id
-         WHERE t.refresh_token_hash = $1 FOR UPDATE OF t`,
-        [hashOpaque(refreshToken)],
-      )).rows[0];
-      if (!row || row.revoked_at || !row.enabled || !row.approved || new Date(row.refresh_expires_at).getTime() <= Date.now() || row.client_id !== clientId) {
-        await client.query("ROLLBACK");
-        return oauthJson(c, { error: "invalid_grant" }, 400);
+      let scope: string;
+      if (isCode) {
+        const code = (await client.query(
+          `UPDATE mcp_oauth_codes SET used_at = now()
+           WHERE code_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > clock_timestamp()
+           RETURNING scope, write_permissions`,
+          [hash, grant.user_id],
+        )).rows[0];
+        if (!code) return invalidGrant();
+        scope = code.scope;
+        await client.query(
+          `INSERT INTO mcp_oauth_tokens
+             (user_id, client_id, access_token_hash, refresh_token_hash, scope, access_expires_at, refresh_expires_at, write_permissions)
+           VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 second'), now() + ($7 * interval '1 second'), $8::text[])`,
+          [grant.user_id, clientId, hashOpaque(accessToken), hashOpaque(refreshToken), scope,
+            ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS, normalizeWritePermissions(code.write_permissions ?? [])],
+        );
+      } else {
+        const rotated = await client.query(
+          `UPDATE mcp_oauth_tokens SET access_token_hash = $1, refresh_token_hash = $2,
+             access_expires_at = now() + ($3 * interval '1 second'), refresh_expires_at = now() + ($4 * interval '1 second')
+           WHERE refresh_token_hash = $5 AND user_id = $6 AND revoked_at IS NULL AND refresh_expires_at > clock_timestamp()
+           RETURNING scope`,
+          [hashOpaque(accessToken), hashOpaque(refreshToken), ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS, hash, grant.user_id],
+        );
+        if (!rotated.rowCount) return invalidGrant();
+        scope = rotated.rows[0].scope;
       }
-      const accessToken = randomOpaque("gb_mcp_at_");
-      const nextRefreshToken = randomOpaque("gb_mcp_rt_");
-      await client.query(
-        `UPDATE mcp_oauth_tokens SET access_token_hash = $1, refresh_token_hash = $2,
-           access_expires_at = now() + ($3 * interval '1 second'),
-           refresh_expires_at = now() + ($4 * interval '1 second') WHERE id = $5`,
-        [hashOpaque(accessToken), hashOpaque(nextRefreshToken), ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS, row.id],
-      );
-      await client.query("COMMIT");
       return oauthJson(c, {
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: ACCESS_TTL_SECONDS,
-        refresh_token: nextRefreshToken,
-        scope: row.scope,
+        access_token: accessToken, token_type: "Bearer", expires_in: ACCESS_TTL_SECONDS, refresh_token: refreshToken, scope,
       });
-    }
-    await client.query("ROLLBACK");
-    return oauthJson(c, { error: "unsupported_grant_type" }, 400);
-  } catch (error) {
-    await client.query("ROLLBACK");
-    console.error("MCP token error", error);
+    });
+  } catch {
+    console.error("MCP token transaction failed");
     return oauthJson(c, { error: "server_error" }, 500);
-  } finally {
-    client.release();
   }
 });
 
@@ -327,7 +319,7 @@ mcpRoutes.post("/oauth/revoke", async (c) => {
   return oauthJson(c, {});
 });
 
-async function authenticateMcp(c: Context): Promise<AccessContext | null> {
+async function authenticateMcp(c: Context): Promise<AccessContext | "unavailable" | null> {
   const auth = c.req.header("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return null;
   const row = await queryOne(
@@ -340,6 +332,9 @@ async function authenticateMcp(c: Context): Promise<AccessContext | null> {
     [hashOpaque(auth.slice(7))],
   );
   if (!row) return null;
+  const status = await delegatedAccountStatus(row.user_id, "cached");
+  if (status === "unavailable") return status;
+  if (status === "inactive") return null;
   void query(`UPDATE mcp_oauth_tokens SET last_used_at = now() WHERE id = $1`, [row.id]).catch(() => undefined);
   return {
     tokenId: row.id,
@@ -362,6 +357,7 @@ mcpRoutes.post("/mcp", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
   c.header("Cache-Control", "no-store");
   const access = await authenticateMcp(c);
+  if (access === "unavailable") return oauthJson(c, { error: "temporarily_unavailable" }, 503);
   if (!access) return bearerChallenge(c);
 
   let request: { jsonrpc?: string; method?: string; id?: unknown; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } };
@@ -489,15 +485,16 @@ mcpUserRoutes.post("/settings", async (c) => {
   const userId = c.get("userId");
   const body = await c.req.json();
   if (typeof body?.enabled !== "boolean") return c.json({ error: "enabled must be a boolean" }, 400);
-  await query(
-    `INSERT INTO mcp_user_settings (user_id, enabled, updated_at) VALUES ($1, $2, now())
-     ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
-    [userId, body.enabled],
-  );
-  if (!body.enabled) {
-    await query(`UPDATE mcp_oauth_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE user_id = $1`, [userId]);
-  }
-  return c.json({ enabled: body.enabled });
+  return withMcpOwner(userId, async (client, approved) => {
+    if (!approved) return c.json({ error: "GoodBrief account approval required" }, 403);
+    await client.query(
+      `INSERT INTO mcp_user_settings (user_id, enabled, updated_at) VALUES ($1, $2, now())
+       ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
+      [userId, body.enabled],
+    );
+    if (!body.enabled) await revokeMcpGrants(client, userId);
+    return c.json({ enabled: body.enabled });
+  });
 });
 
 mcpUserRoutes.get("/authorize/:id", async (c) => {
@@ -542,6 +539,10 @@ mcpUserRoutes.post("/authorize/:id", async (c) => {
     if (body?.approved !== true) {
       await client.query("COMMIT");
       return c.json({ redirect_url: appendOAuthParams(request.redirect_uri, { error: "access_denied", state: request.state }) });
+    }
+    if (!await lockMcpOwner(client, userId)) {
+      await client.query("ROLLBACK");
+      return c.json({ error: "GoodBrief account approval required" }, 403);
     }
     const code = randomOpaque("gb_mcp_ac_");
     await client.query(

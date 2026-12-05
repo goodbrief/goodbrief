@@ -15,7 +15,7 @@ vi.mock("../../lib/db.js", () => ({
 }));
 vi.mock("../../lib/secrets.js", () => ({ getSecret: async () => "fixture" }));
 vi.mock("../../lib/firebase.js", () => ({
-  getAuth: () => ({ getUser: async () => ({ emailVerified: true, email: "reader@example.com" }) }),
+  getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true, email: "reader@example.com" }) }),
 }));
 const episodePrefs = vi.hoisted(() => ({ time_zone: null as string | null, youtube_episode_recap: { emailEnabled:true } }));
 vi.mock("../../lib/gemini.js", () => ({

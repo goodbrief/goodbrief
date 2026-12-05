@@ -4,7 +4,8 @@ import { Pool } from "pg";
 import { createServer, request as httpRequest } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 const database = process.env.MCP_TEST_DATABASE_URL;
-const state = vi.hoisted(() => ({ pool: null as Pool | null, lookup: vi.fn(), rows: vi.fn(), serve: vi.fn() }));
+const state = vi.hoisted(() => ({ pool: null as Pool | null, getUser: vi.fn(async () => ({ disabled: false, emailVerified: true })), lookup: vi.fn(), rows: vi.fn(), serve: vi.fn() }));
+vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: state.getUser }) }));
 vi.mock("../../lib/db.js", () => ({
   getPool: () => state.pool,
   query: (sql: string, args: unknown[]) => state.pool.query(sql, args),
@@ -38,7 +39,9 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
     if (!["localhost", "127.0.0.1"].includes(target.hostname) || target.pathname !== "/mcp_test") throw new Error("Disposable CI database required");
     state.pool = new Pool({ connectionString: database, options: "-c search_path=podcast_feed_test,public" });
     await state.pool.query(`CREATE SCHEMA podcast_feed_test;
-      CREATE TABLE profiles(user_id text PRIMARY KEY,podcast_feed_token text,preferences jsonb);
+      CREATE TABLE profiles(user_id text PRIMARY KEY,podcast_feed_token text,preferences jsonb,approved boolean DEFAULT true);
+      CREATE TABLE mcp_oauth_codes(user_id text, used_at timestamptz);
+      CREATE TABLE mcp_oauth_tokens(user_id text, revoked_at timestamptz);
       CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,audio_url text,
         audio_duration_seconds int,audio_file_size int,content text);
       INSERT INTO profiles VALUES('alice','${alice}'),('bob','${bob}');
@@ -84,7 +87,7 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
     expect(xml).not.toContain(second); expect(xml).not.toContain(bob);
     expect(xml).not.toContain("storage.googleapis.com");
     expect(xml).toContain('type="audio/wav"');
-    expect(response.headers.get("Cache-Control")).toBe("private, max-age=900");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
   });
   it.each([["GET", "https:"], ["HEAD", "https:"], ["GET", "http:"], ["HEAD", "http:"]])("redirects legacy %s over %s without looking up a token or serving any content", async (method, scheme) => {
@@ -154,6 +157,44 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       expect(state.serve).not.toHaveBeenCalled();
     } finally {
       await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
+    }
+  });
+  it.each(["unapproved", "disabled", "unverified", "unavailable", "cleanup pending"])("checks the %s owner for RSS and audio", async condition => {
+    const feed = await app.request(canonical, { headers: edge });
+    const enclosure = (await feed.text()).match(/<enclosure url="([^"]+)"/)?.[1];
+    expect(enclosure).toBeTruthy();
+    state.serve.mockClear();
+    state.rows.mockClear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31_000);
+    try {
+      await state.pool.query(`INSERT INTO mcp_oauth_codes(user_id) VALUES ('alice'), ('bob');
+        INSERT INTO mcp_oauth_tokens(user_id) VALUES ('alice'), ('bob')`);
+      if (condition === "unapproved") await state.pool.query("UPDATE profiles SET approved=false WHERE user_id='alice'");
+      if (condition === "disabled") state.getUser.mockResolvedValue({ disabled: true, emailVerified: true });
+      if (condition === "unverified") state.getUser.mockResolvedValue({ disabled: false, emailVerified: false });
+      if (condition === "cleanup pending") {
+        await state.pool.query("ALTER TABLE mcp_oauth_tokens ADD CONSTRAINT fixture_retirement_pending CHECK (revoked_at IS NULL)");
+        state.getUser.mockResolvedValue({ disabled: true, emailVerified: true });
+      }
+      if (condition === "unavailable") state.getUser.mockRejectedValue(new Error("lookup unavailable"));
+      const expected = condition === "unavailable" || condition === "cleanup pending" ? 503 : 404;
+      for (const method of ["GET", "HEAD"]) {
+        expect((await app.request(canonical, { headers: edge, method })).status).toBe(expected);
+        expect((await app.request(enclosure!, { headers: edge, method })).status).toBe(expected);
+      }
+      expect(state.rows).not.toHaveBeenCalled();
+      expect(state.serve).not.toHaveBeenCalled();
+      const expectedOwners = condition === "disabled" || condition === "unverified" ? ["bob"] : ["alice", "bob"];
+      const codes = await state.pool.query("SELECT user_id FROM mcp_oauth_codes WHERE used_at IS NULL ORDER BY user_id");
+      const tokens = await state.pool.query("SELECT user_id FROM mcp_oauth_tokens WHERE revoked_at IS NULL ORDER BY user_id");
+      expect(codes.rows.map(row => row.user_id)).toEqual(expectedOwners);
+      expect(tokens.rows.map(row => row.user_id)).toEqual(expectedOwners);
+    } finally {
+      if (condition === "cleanup pending") await state.pool.query("ALTER TABLE mcp_oauth_tokens DROP CONSTRAINT fixture_retirement_pending");
+      await state.pool.query("TRUNCATE mcp_oauth_codes, mcp_oauth_tokens; UPDATE profiles SET approved=true");
+      state.getUser.mockResolvedValue({ disabled: false, emailVerified: true });
+      vi.useRealTimers();
     }
   });
   it.each([

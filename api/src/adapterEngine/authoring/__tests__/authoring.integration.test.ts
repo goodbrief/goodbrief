@@ -17,7 +17,7 @@ let db: Pool;
 vi.mock("../../../lib/db.js", () => ({ getPool: () => db,
   query: (sql: string, args: unknown[]) => db.query(sql, args),
   queryOne: async (sql: string, args: unknown[]) => (await db.query(sql, args)).rows[0] }));
-vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: async (token: string) => {
+vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }), verifyIdToken: async (token: string) => {
   if (!token.startsWith("session.")) throw new Error("Invalid fixture session");
   return { uid: token.slice("session.".length), email_verified: true, exp: Date.now() / 1000 + 3600 };
 } }) }));

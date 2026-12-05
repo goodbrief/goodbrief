@@ -8,6 +8,7 @@ import { adminRoutes } from "../../routes/admin.js";
 import { authRoutes } from "../../routes/auth.js";
 import { listListingBindings } from "../../adapterEngine/recordView.js";
 import { getPool } from "../db.js";
+import { revokeMcpGrants, withMcpOwner } from "../delegatedAccess.js";
 import { deleteUserAccount } from "../userDeletion.js";
 
 const firebase = vi.hoisted(() => ({
@@ -169,6 +170,34 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
     expect(result).toMatchObject({ database: { profiles: 1, tags: 1 }, firebase: 1 });
     expect(Object.values(await counts(owner, user)).every(n => n === 0)).toBe(true);
     expect(await counts(owner, bystander)).toEqual(kept);
+  });
+
+  it("waits for grant retirement before erasing an unapproved owner", async () => {
+    const user = "fixture-retirement";
+    await runtime.query("INSERT INTO profiles(user_id, approved) VALUES ($1, false)", [user]);
+    await runtime.query("INSERT INTO mcp_oauth_clients(client_id, client_name, redirect_uris) VALUES ($1, 'Fixture', '[]')", [user]);
+    await runtime.query(`INSERT INTO mcp_oauth_tokens(user_id, client_id, access_token_hash, refresh_token_hash, scope,
+      access_expires_at, refresh_expires_at) VALUES ($1, $1, $2, $3, 'articles:read', now(), now())`, [user, randomUUID(), randomUUID()]);
+
+    let erasure: ReturnType<typeof deleteUserAccount>;
+    try {
+      await withMcpOwner(user, async client => {
+        const { rows: [blocker] } = await client.query("SELECT pg_backend_pid() AS pid");
+        erasure = deleteUserAccount(user);
+        await vi.waitFor(async () => {
+          const result = await owner.query("SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [blocker.pid]);
+          expect(result.rowCount).toBe(1);
+        }, { timeout: 4000 });
+        // Erasure must still be waiting on the owner, leaving its grants available for retirement.
+        const grant = await client.query("SELECT id FROM mcp_oauth_tokens WHERE user_id=$1 FOR UPDATE NOWAIT", [user]);
+        expect(grant.rowCount).toBe(1);
+        await revokeMcpGrants(client, user);
+      });
+    } finally {
+      if (erasure) await erasure;
+    }
+    expect((await erasure).database).toMatchObject({ profiles: 1, mcp_oauth_tokens: 1 });
+    expect(firebase.deleteUser).toHaveBeenCalledWith(user);
   });
 
   it("rolls back direct deletes and cascades if the final profile delete fails", async () => {

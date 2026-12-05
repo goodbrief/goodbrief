@@ -13,6 +13,7 @@ import { validateDefinition } from "../../validate.js";
 import { samples, definition } from "./fixtures.js";
 import lines from "../../examples/classifieds.definition.json" with { type: "json" };
 
+vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
 vi.mock("../../../lib/db.js", () => ({ getPool: vi.fn(), query: vi.fn().mockResolvedValue({ rows: [] }), queryOne: vi.fn() }));
 const owner = randomUUID();
 function client(gate?: boolean, scope = "articles:read", permissions = ["sources"]) {

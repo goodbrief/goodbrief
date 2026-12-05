@@ -6,6 +6,7 @@ import { createRecordService } from "./recordService.js";
 import { mountAdapterRecordRoutes } from "./routes.js";
 import { id, MemoryRecordStore, owner, other } from "./testing/recordStore.js";
 
+vi.mock("../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
 vi.mock("../lib/db.js", () => ({ query: vi.fn().mockResolvedValue({ rows: [] }), queryOne: vi.fn(), getPool: vi.fn() }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: vi.fn() }));
 
