@@ -1,3 +1,4 @@
+import { DOCS_URL } from "@/lib/docs";
 import { errorMessage } from "@/lib/errorMessage";
 import { useState } from "react";
 import { signIn, signUp } from "@/lib/auth";
@@ -157,7 +158,7 @@ export default function AuthPage() {
         </>}
         <p className="text-center text-xs text-muted-foreground mt-6">
           <a href="https://goodbrief.co/" className="hover:underline">Open source</a>{" · "}
-          <a href="https://docs.goodbrief.co/" className="hover:underline">Documentation</a>
+          <a href={DOCS_URL} className="hover:underline">Documentation</a>
         </p>
       </div>
     </div>

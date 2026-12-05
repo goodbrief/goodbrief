@@ -2,12 +2,13 @@ import { useState } from "react";
 import type { MultiFactorResolver } from "firebase/auth";
 import { resolveTotp, securityError, totpFactors } from "@/lib/multiFactorAuth";
 
-export default function TotpChallenge({ resolver, onVerified, onCancel }: {
+export default function TotpChallenge({ resolver, allowedFactors, onVerified, onCancel }: {
   resolver: MultiFactorResolver;
+  allowedFactors?: string[];
   onVerified: () => void | Promise<void>;
   onCancel: () => void;
 }) {
-  const factors = totpFactors(resolver);
+  const factors = totpFactors(resolver).filter(factor => !allowedFactors || allowedFactors.includes(factor.uid));
   const [factorUid, setFactorUid] = useState(factors[0]?.uid || "");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);

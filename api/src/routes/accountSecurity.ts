@@ -19,6 +19,8 @@ export const accountSecurityRoutes = new Hono();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const B64 = /^[A-Za-z0-9_-]+$/;
 const ALGORITHMS = [-7, -257]; // ES256 and RS256, available on supported Node/browser runtimes.
+const mfaRequired = { error: "Use a registered passkey or authenticator app first", code: "MFA_REQUIRED" };
+class StrongProofRequired extends Error {}
 const fail = () => new HTTPException(400, { message: "Verification failed or expired. Please start again." });
 
 accountSecurityRoutes.use("*", async (c, next) => {
@@ -30,6 +32,7 @@ accountSecurityRoutes.use("*", async (c, next) => {
   return bodyLimit({ maxSize: 32 * 1024, onError: (ctx) => ctx.json({ error: "Request too large" }, 413) })(c, next);
 });
 accountSecurityRoutes.onError((error, c) => {
+  if (error instanceof StrongProofRequired) return c.json(mfaRequired, 403);
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
   // Do not log exception payloads: WebAuthn responses and custom tokens can
   // appear in upstream errors. A bounded event identifies an operational fault.
@@ -40,12 +43,17 @@ accountSecurityRoutes.onError((error, c) => {
 /** Fresh, revocation-checked user identity, intentionally before the MFA gate.
  * Only status, bound authentication and authorized enrollment completion use it. */
 type SecurityNext = () => Promise<Response | void>;
-async function securityUser(c: Context, next: SecurityNext) {
+async function verifiedSecurityToken(c: Context): Promise<DecodedIdToken> {
   const header = c.req.header("Authorization") || "";
-  if (!header.startsWith("Bearer ")) return c.json({ error: "Please sign in again" }, 401);
-  let decoded: DecodedIdToken;
-  try { decoded = await getAuth().verifyIdToken(header.slice(7), true); }
-  catch { return c.json({ error: "Please sign in again" }, 401); }
+  if (header.startsWith("Bearer ")) {
+    try { return await getAuth().verifyIdToken(header.slice(7), true); }
+    catch { /* Keep provider errors private. */ }
+  }
+  throw new HTTPException(401, { message: "Please sign in again" });
+}
+
+async function securityUser(c: Context, next: SecurityNext) {
+  const decoded = await verifiedSecurityToken(c);
   if (decoded.email_verified !== true) return c.json({ error: "Email verification required" }, 403);
   const profile = await queryOne(`SELECT approved FROM profiles WHERE user_id = $1`, [decoded.uid]);
   if (profile?.approved !== true) return c.json({ error: "GoodBrief account approval required", code: "APPROVAL_REQUIRED" }, 403);
@@ -56,7 +64,7 @@ async function securityUser(c: Context, next: SecurityNext) {
 async function strongUser(c: Context, next: SecurityNext) {
   return securityUser(c, async () => {
     if (!await securitySessionAllowed(c.get("userId"), securityEvidence(c.get("securityToken")))) {
-      return c.json({ error: "Use a registered passkey or authenticator app first", code: "MFA_REQUIRED" }, 403);
+      return c.json(mfaRequired, 403);
     }
     return next();
   });
@@ -141,8 +149,16 @@ async function securityTransaction<T>(c: Context, run: (client: PoolClient) => P
     await client.query("BEGIN");
     await client.query("SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '15s'; SET LOCAL idle_in_transaction_session_timeout = '15s'");
     await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [c.get("userId")]);
-    if (requireProof && !await securitySessionAllowed(c.get("userId"), securityEvidence(c.get("securityToken")), async (sql, params) => (await client.query(sql, params)).rows[0] || null)) {
-      throw new HTTPException(403, { message: "Use a registered passkey or authenticator app first" });
+    if (requireProof) {
+      // An operator reset can revoke this session while the request waits for
+      // the lock. Check revocation and age before treating this as a first factor.
+      const decoded = await verifiedSecurityToken(c);
+      if (decoded.uid !== c.get("userId") || !isRecentSecurityLogin(decoded)) {
+        throw new HTTPException(401, { message: "Please verify your identity again" });
+      }
+      if (!await securitySessionAllowed(decoded.uid, securityEvidence(decoded), async (sql, params) => (await client.query(sql, params)).rows[0] || null)) {
+        throw new StrongProofRequired();
+      }
     }
     const result = await run(client);
     await client.query("COMMIT");

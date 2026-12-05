@@ -1,56 +1,53 @@
-import { useEffect, useRef, useState } from "react";
-import type { TotpSecret } from "firebase/auth";
+import { useEffect, useState } from "react";
+import type { TotpSecret, User } from "firebase/auth";
 import { auth, signOut } from "@/lib/firebase-auth";
 import { http } from "@/lib/http";
-import { beginTotpEnrollment, enrolledTotpFactors, finishTotpEnrollment, removeTotpFactor, securityError } from "@/lib/multiFactorAuth";
-import { passkeysSupported, registerPasskey, type Passkey } from "@/lib/passkeys";
-import { duringSecurityChange, holdSecurityChange } from "@/lib/securityFlow";
-import { useReauthentication } from "@/components/ReauthenticationDialog";
+import { beginTotpEnrollment, isMfaRequired, enrolledTotpFactors, finishTotpEnrollment, removeTotpFactor, securityError } from "@/lib/multiFactorAuth";
+import { passkeysSupported, registerPasskey } from "@/lib/passkeys";
+import { duringSecurityChange } from "@/lib/securityFlow";
+import { toast } from "@/hooks/use-toast";
+import { useReauthentication, type SecurityMethods } from "@/components/ReauthenticationDialog";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog";
 
-type Methods = { passkeys: Passkey[]; totp: { uid: string; name: string; trusted: boolean }[]; totp_enabled: boolean };
-
 export default function AccountSecuritySettings() {
-  const [methods, setMethods] = useState<Methods | null>(null);
+  const [methods, setMethods] = useState<SecurityMethods | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
-  const [enrollment, setEnrollment] = useState<{ id: string; secret: TotpSecret } | null>(null);
+  const [enrollment, setEnrollment] = useState<{ id: string; user: User; secret: TotpSecret } | null>(null);
   const [code, setCode] = useState("");
   const [remove, setRemove] = useState<{ kind: "passkeys" | "totp"; id: string; name: string } | null>(null);
-  const { reauthenticate, dialog } = useReauthentication();
-  const enrollmentRelease = useRef<(() => void) | null>(null);
-  useEffect(() => () => { enrollmentRelease.current?.(); }, []);
-  const clearEnrollment = () => {
-    setEnrollment(null); setCode("");
-    enrollmentRelease.current?.(); enrollmentRelease.current = null;
-  };
-  const reload = async () => setMethods(await http.get<Methods>("/api/auth/security/methods"));
+  const { reauthenticate, dialog } = useReauthentication(methods);
+  const clearEnrollment = () => { setEnrollment(null); setCode(""); };
+  const reload = async () => setMethods(await http.get<SecurityMethods>("/api/auth/security/methods"));
   useEffect(() => { let active = true;
-    http.get<Methods>("/api/auth/security/methods").then((value) => { if (active) setMethods(value); }).catch(() => { if (active) setError("Couldn’t load security settings. Retry to continue."); });
+    http.get<SecurityMethods>("/api/auth/security/methods").then((value) => { if (active) setMethods(value); }).catch(() => { if (active) setError("Couldn’t load security settings. Retry to continue."); });
     return () => { active = false; };
   }, []);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true); setError(""); setMessage("");
     try { await duringSecurityChange(operation); }
-    catch (err) { setError(securityError(err)); }
+    catch (err) {
+      const description = securityError(err);
+      // The gate may unmount settings as soon as the session recheck returns.
+      if (isMfaRequired(err)) toast({ title: description, variant: "destructive" });
+      else setError(description);
+    }
     finally { setBusy(false); }
   };
+  const nativeUser = async (user: User) => {
+    return (await user.getIdTokenResult()).signInProvider === "custom" ? reauthenticate(true) : user;
+  };
   const startTotp = () => run(async () => {
-    await reauthenticate();
-    // Authorize before any temporary password-only Firebase session. This
-    // ticket cannot be obtained by someone holding only a stolen password.
+    const verified = await reauthenticate();
+    // Obtain the one-use ticket with strong proof before Firebase enrollment.
     const { id } = await http.post<{ id: string }>("/api/auth/security/totp/enrollment/start", {}, { retry: false });
-    if ((await auth.currentUser!.getIdTokenResult()).signInProvider === "custom") await reauthenticate(true);
-    const secret = await beginTotpEnrollment();
-    enrollmentRelease.current = holdSecurityChange();
-    setEnrollment({ id, secret }); setCode("");
+    const user = await nativeUser(verified);
+    const secret = await beginTotpEnrollment(user);
+    setEnrollment({ id, user, secret }); setCode("");
   });
-  // Keep the UI gate paused across both enrollment screens. Server-side checks
-  // remain active; the enrollment ticket authorizes only this new TOTP factor.
-  // A separate helper below owns that pause until enrollment/cancellation ends.
 
   return <section aria-label="Account security" className="space-y-4">
     <div><h3 className="text-sm font-semibold">Two-factor authentication</h3><p className="mt-1 text-xs text-muted-foreground">Use a passkey or your password plus an authenticator code. Add a second method for recovery.</p></div>
@@ -69,11 +66,13 @@ export default function AccountSecuritySettings() {
         {!methods.totp_enabled && <p className="text-xs text-muted-foreground">Authenticator setup is awaiting activation by GoodBrief.</p>}
         {!enrollment && <button disabled={busy || !methods.totp_enabled} className="w-full rounded-lg border border-border p-3 text-sm disabled:opacity-50" onClick={startTotp}>Add authenticator app</button>}
         {enrollment && <form className="space-y-3 rounded-lg border border-border p-3" onSubmit={(event) => { event.preventDefault(); void run(async () => {
-          const before = new Set(enrolledTotpFactors().map((factor) => factor.uid));
-          await finishTotpEnrollment(enrollment.secret, code);
-          const added = enrolledTotpFactors().find((factor) => !before.has(factor.uid));
+          const user = enrollment.user;
+          if (auth.currentUser?.uid !== user.uid) throw new Error("Please sign in again.");
+          const before = new Set(enrolledTotpFactors(user).map((factor) => factor.uid));
+          await finishTotpEnrollment(user, enrollment.secret, code);
+          const added = enrolledTotpFactors(user).find((factor) => !before.has(factor.uid));
           if (!added) throw new Error("Couldn’t confirm the new authenticator. Sign in and retry setup.");
-          await http.post("/api/auth/security/totp/enrollment/finish", { id: enrollment.id, factor_uid: added.uid }, { retry: false });
+          await http.post("/api/auth/security/totp/enrollment/finish", { id: enrollment.id, factor_uid: added.uid }, { retry: false, tokenForRequest: () => user.getIdToken() });
           await signOut(auth); clearEnrollment();
         }); }}>
           <p className="text-sm">In your authenticator app, add a time-based account named GoodBrief and enter this setup key:</p>
@@ -91,13 +90,17 @@ export default function AccountSecuritySettings() {
       <AlertDialogTitle>Remove {remove?.name}?</AlertDialogTitle><AlertDialogDescription>This method will stop granting access. Removing your last method turns off GoodBrief two-factor protection. You’ll be signed out after removal.</AlertDialogDescription>
     </AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><button disabled={busy} className="rounded-lg bg-destructive p-3 text-sm text-destructive-foreground" onClick={() => void run(async () => {
       if (!remove) return;
-      await reauthenticate();
+      setRemove(null);
+      const verified = await reauthenticate();
+      const native = remove.kind === "totp" ? await nativeUser(verified) : null;
       await http.post(`/api/auth/security/${remove.kind}/${encodeURIComponent(remove.id)}/remove`, { confirm: true }, { retry: false });
-      if (remove.kind === "totp") {
-        if ((await auth.currentUser!.getIdTokenResult()).signInProvider === "custom") await reauthenticate(true);
-        await removeTotpFactor(remove.id);
+      if (native) {
+        await removeTotpFactor(native, remove.id);
+      } else {
+        setMethods(current => current && ({ ...current, passkeys: current.passkeys.filter(key => key.id !== remove.id) }));
+        toast({ title: "Passkey removed. Sign in again." });
       }
-      setRemove(null); await signOut(auth);
+      await signOut(auth);
     })}>{busy ? "Removing…" : "Remove method"}</button></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </section>;
 }

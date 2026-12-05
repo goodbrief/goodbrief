@@ -116,7 +116,7 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
     try {
       // Re-authenticate first (Firebase requires a recent login for password changes)
       await duringSecurityChange(async () => {
-        await reauthenticate(true);
+        await reauthenticate();
         const { error } = await updatePassword(newPassword);
         if (error) throw error;
       });

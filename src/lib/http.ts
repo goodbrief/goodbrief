@@ -23,7 +23,7 @@ export class ApiError extends Error {
 }
 
 type QueryValue = string | number | boolean | string[] | undefined;
-type RequestOptions = { body?: unknown; query?: Record<string, QueryValue>; timeoutMs?: number; responseType?: "blob"; retry?: boolean; signal?: AbortSignal };
+type RequestOptions = { tokenForRequest?: () => Promise<string>; body?: unknown; query?: Record<string, QueryValue>; timeoutMs?: number; responseType?: "blob"; retry?: boolean; signal?: AbortSignal };
 
 function buildQuery(query?: Record<string, QueryValue>): string {
   if (!query) return "";
@@ -58,7 +58,7 @@ async function request<T>(
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     opts.signal?.throwIfAborted();
     // Fresh token per attempt — it may refresh between retries.
-    const token = await getIdToken();
+    const token = await (opts.tokenForRequest ?? getIdToken)();
     opts.signal?.throwIfAborted();
     const headers = { ...baseHeaders };
     if (token) headers["Authorization"] = `Bearer ${token}`;

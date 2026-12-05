@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-const state = vi.hoisted(() => ({ pool: null as Pool | null, users: new Map<string, { uid: string; emailVerified: boolean; disabled: boolean; multiFactor: { enrolledFactors: { uid: string; factorId: string }[] } }>(), decoded: {} as SecurityClaims & { uid?: string; email?: string; email_verified?: boolean }, mint: vi.fn(),
+const state = vi.hoisted(() => ({ pool: null as Pool | null, users: new Map<string, { uid: string; emailVerified: boolean; disabled: boolean; multiFactor: { enrolledFactors: { uid: string; factorId: string }[] } }>(), decoded: {} as SecurityClaims & { uid?: string; email?: string; email_verified?: boolean }, mint: vi.fn(), verifyToken: vi.fn(),
   barrier: false, waiters: [] as (() => void)[] }));
 vi.mock("../../lib/db.js", () => ({ getPool: () => state.pool,
   query: (sql: string, args: unknown[]) => state.pool.query(sql, args),
@@ -19,7 +19,7 @@ vi.mock("../../lib/db.js", () => ({ getPool: () => state.pool,
   },
   queryRows: async (sql: string, args: unknown[]) => (await state.pool.query(sql, args)).rows }));
 vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({
-  verifyIdToken: vi.fn(async () => state.decoded), getUser: vi.fn(async (uid: string) => state.users.get(uid)),
+  verifyIdToken: state.verifyToken, getUser: vi.fn(async (uid: string) => state.users.get(uid)),
   createCustomToken: state.mint,
 }) }));
 import { accountSecurityRoutes } from "../accountSecurity.js";
@@ -73,6 +73,7 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
     await state.pool.query("TRUNCATE profiles CASCADE; INSERT INTO profiles(user_id,approved) VALUES ('alice', true), ('bob', true), ('pending', false)");
     state.decoded = { uid: "alice", email: "alice@example.test", email_verified: true, auth_time: Math.floor(Date.now() / 1000), firebase: { sign_in_provider: "password" } };
     state.users.set("alice", { uid: "alice", emailVerified: true, disabled: false, multiFactor: { enrolledFactors: [] } });
+    state.verifyToken.mockReset().mockImplementation(async () => state.decoded);
     state.mint.mockReset().mockResolvedValue("synthetic-custom-token");
   });
   const enroll = async (device: ReturnType<typeof authenticator>, reader = origin) => {
@@ -136,8 +137,16 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
       post("/passkeys/register/verify", { id: first.id, name: "Owner", credential: a.register(first.options.challenge) }),
       post("/passkeys/register/verify", { id: second.id, name: "Concurrent password holder", credential: b.register(second.options.challenge) }),
     ]);
-    expect(results.filter((result) => result.status === 200)).toHaveLength(1);
+    expect(results.map(result => result.status).sort()).toEqual([200, 403]);
+    expect(await results.find(result => result.status === 403)!.json()).toMatchObject({ code: "MFA_REQUIRED" });
     expect((await state.pool.query("SELECT count(*)::int AS count FROM auth_passkeys")).rows[0].count).toBe(1);
+  });
+  it("rejects a session revoked between the route check and the locked enrollment", async () => {
+    state.verifyToken.mockResolvedValueOnce(state.decoded).mockRejectedValueOnce(new Error("Revoked"));
+    expect((await post("/totp/enrollment/start")).status).toBe(401);
+    expect(state.verifyToken).toHaveBeenCalledTimes(2);
+    expect(state.verifyToken.mock.calls.every(([, checkRevoked]) => checkRevoked === true)).toBe(true);
+    expect((await state.pool.query("SELECT id FROM auth_security_challenges")).rowCount).toBe(0);
   });
   it("invalidates outstanding TOTP enrollment tickets when another factor is added", async () => {
     const ticket = await (await post("/totp/enrollment/start")).json();
@@ -209,15 +218,35 @@ describe.skipIf(!dbUrl)("passkeys with real signatures and PostgreSQL", () => {
   });
   it("requires fresh proof for removal, scopes it to the owner, and revokes removed-key sessions immediately", async () => {
     const key = await enroll(authenticator());
+    const remove = () => post(`/passkeys/${key.id}/remove`, { confirm: true });
+    const remaining = () => state.pool.query("SELECT id FROM auth_passkeys WHERE id=$1", [key.id]);
+    const denied = await remove();
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "MFA_REQUIRED" });
+    expect((await remaining()).rowCount).toBe(1);
+
+    // A fresh session independently allowed for another account reaches the ownership predicate.
+    state.decoded.uid = "bob";
+    expect((await remove()).status).toBe(400);
+    expect((await remaining()).rowCount).toBe(1);
+    state.decoded.uid = "alice";
     state.decoded = { ...state.decoded, firebase: { sign_in_provider: "custom" }, goodbrief_passkey: key.id, goodbrief_passkey_at: Math.floor(Date.now() / 1000) };
     state.decoded.auth_time -= 301;
-    expect((await post(`/passkeys/${key.id}/remove`, { confirm: true })).status).toBe(401);
+    expect((await remove()).status).toBe(401);
+    expect((await post("/passkeys/register/options")).status).toBe(401);
+    expect((await post("/totp/enrollment/start")).status).toBe(401);
+    expect((await remaining()).rowCount).toBe(1);
     state.decoded.auth_time += 301;
+    state.decoded.goodbrief_passkey_at = state.decoded.auth_time - 301;
+    expect((await remove()).status).toBe(401);
+    state.decoded.goodbrief_passkey_at = state.decoded.auth_time;
     state.decoded.uid = "bob";
-    expect((await post(`/passkeys/${key.id}/remove`, { confirm: true })).status).toBe(403);
+    expect((await remove()).status).toBe(403);
     state.decoded.uid = "alice";
-    expect((await post(`/passkeys/${key.id}/remove`, { confirm: true })).status).toBe(200);
+    expect((await remove()).status).toBe(200);
+    expect((await remaining()).rowCount).toBe(0);
     expect(await securitySessionAllowed("alice", securityEvidence(state.decoded))).toBe(false);
+    expect(await securitySessionAllowed("alice", { provider: "password" })).toBe(true);
   });
   it("rejects unknown HTTP origins and unauthenticated enrollment", async () => {
     expect((await post("/passkeys/authenticate/options", {}, false, "https://attacker.test")).status).toBe(403);

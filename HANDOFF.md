@@ -1,31 +1,24 @@
 # Handoff
 
-PR #109 on security/edge-route-limits follows #110 at 1e39fff.
-Eight single-parent commits start at main 8b9f533.
+Branch fix/passkey-removal starts at 2abb63d on origin/main. This local
+checkpoint covers passkey removal and operator recovery.
 
-The docs site restricts framing and the install guides use example resource
-names. Renew the reader's security.txt before 1 December 2027.
+Settings require a registered passkey when it is the only strong method.
+Trusted authenticator users can verify with a password and code. Firebase
+enrollment uses its own password proof in memory. Cancelling setup preserves
+the reader session. A removal denial stays visible across a gate recheck.
+Successful removal updates the list and explains the required sign-in.
 
-Signup decisions store digests with a 24-hour deadline. Follow
-tools/db/migrations/signup-decision-tokens.md to bind the mail signing secret,
-drain traffic and jobs, check legacy tokens and migrate. Verify approved and
-pending readers on the matching API before reopening.
+Factor writes check revocation, recency and factor trust under the account
+lock. Preauthorized TOTP completion still consumes its single-use ticket.
+The recovery gate uses session method availability and links to the
+Lost passkey recovery guide. The operator CLI clears one profile’s factors
+and challenges, verifies Firebase unenrollment and revokes refresh tokens
+before committing the database changes. It requires explicit confirmation.
 
-Newsletter routing tries full addresses in order, then requires a unique feed
-across local parts. Feed creation assigns its address and edits preserve it.
-MCP and private podcast reads check owner eligibility. Disabling AI Connections
-retires grants. Drain old instances and repeat disablement where needed.
-MCP limits feed and health fields. Admin CSV exports escape formula-like cells.
-Both signup paths audit only new profiles.
-
-The cache checks raster type and signature on write, reuse and read. Apply the
-edge policy, drain old API revisions and purge shared entries. Browsers may
-retain prior responses for 30 days. Only successful image responses are cached.
-
-The edge limits OAuth, auth, account-security and newsletter routes per IP.
-Configure the bindings in infra/edge-worker/README.md. Reader HSTS is one year
-with includeSubDomains and no preload on Pages and Firebase Hosting.
-
-CI scans the PR head for approved author, committer and trailer identities.
-Before each landing, run scripts/check-ff-landing.sh on fetched main and its
-exact green child. Verify the public range and push checks after landing.
+Both typechecks and builds passed. Lint reported warnings only. All 417
+reader tests and 2,455 API tests passed, including PostgreSQL integration.
+Playwright exercised registration, the recovery gate, cancelled TOTP setup,
+passkey removal and the next password sign-in at 1440 and 390 pixels.
+The docs build and rendered link check passed. Docker image jobs still
+need CI. Publication and PR creation remain with the coordinator.

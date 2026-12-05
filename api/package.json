@@ -8,6 +8,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "reset-account-security": "node dist/scripts/resetAccountSecurity.js",
     "start": "node dist/index.js"
   },
   "dependencies": {
