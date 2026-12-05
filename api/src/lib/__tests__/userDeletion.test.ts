@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { deletionAuditId, findUnhandledUserTables, scrubFirebaseBackup, USER_TABLE_DELETE_ORDER, userIdDeletionPredicate } from "../userDeletion.js";
+import { CASCADE_DELETED_USER_TABLES, deletionAuditId, findUnhandledUserTables, scrubFirebaseBackup, USER_TABLE_DELETE_ORDER, userIdDeletionPredicate } from "../userDeletion.js";
 
 describe("account deletion coverage", () => {
   it("fails closed for new user-owned tables", () => {
@@ -8,8 +9,42 @@ describe("account deletion coverage", () => {
   });
 
   it("covers current and historical user tables without duplicates", () => {
-    expect(findUnhandledUserTables([...USER_TABLE_DELETE_ORDER])).toEqual([]);
-    expect(new Set(USER_TABLE_DELETE_ORDER).size).toBe(USER_TABLE_DELETE_ORDER.length);
+    const handled = [...USER_TABLE_DELETE_ORDER, ...CASCADE_DELETED_USER_TABLES];
+    expect(findUnhandledUserTables(handled)).toEqual([]);
+    expect(new Set(handled).size).toBe(handled.length);
+  });
+
+  it("covers every baseline user_id column", () => {
+    const schema = readFileSync(new URL("../../../../tools/dev/schema.sql", import.meta.url), "utf8")
+      .replace(/--[^\n]*/g, "");
+    const owned = new Set<string>();
+    for (const [, table, columns] of schema.matchAll(
+      /\bCREATE\s+TABLE\s+(?:IF NOT EXISTS\s+)?(?:public\.)?"?(\w+)"?\s*\(([^;]+);/gi,
+    )) {
+      if (/(?:^|,)\s*"?user_id"?\s+\w/i.test(columns)) owned.add(table);
+    }
+    for (const [, table] of schema.matchAll(
+      /\bALTER\s+TABLE\s+(?:ONLY\s+)?(?:public\.)?"?(\w+)"?\s+[^;]*?\bADD\s+(?:COLUMN\s+)?(?:IF NOT EXISTS\s+)?"?user_id"?\s+\w/gi,
+    )) owned.add(table);
+
+    expect(findUnhandledUserTables([...owned])).toEqual([]);
+    // Optional/historical tables still need erasure on installations that have them.
+    expect(USER_TABLE_DELETE_ORDER.filter(table => !owned.has(table)).sort())
+      .toEqual(["dataset_articles", "datasets", "real_estate_listings"]);
+    expect(CASCADE_DELETED_USER_TABLES.filter(table => !owned.has(table))).toEqual([]);
+  });
+
+  it("deletes children before their parents and finishes with profiles", () => {
+    const before = (child: typeof USER_TABLE_DELETE_ORDER[number], parent: typeof USER_TABLE_DELETE_ORDER[number]) =>
+      expect(USER_TABLE_DELETE_ORDER.indexOf(child)).toBeLessThan(USER_TABLE_DELETE_ORDER.indexOf(parent));
+    before("adapter_record_values", "adapter_record_observations");
+    before("adapter_record_observations", "adapter_records");
+    before("adapter_records", "articles");
+    before("adapter_records", "feed_adapter_bindings");
+    before("adapter_runs", "feed_adapter_bindings");
+    before("feed_adapter_bindings", "feeds");
+    for (const child of ["feed_adapter_bindings", "adapter_audit_events", "adapter_confirmation_receipts", "adapter_model_reservations"] as const)
+      before(child, "adapter_definitions");
     expect(USER_TABLE_DELETE_ORDER.at(-1)).toBe("profiles");
     expect(USER_TABLE_DELETE_ORDER.indexOf("article_attachments")).toBeLessThan(USER_TABLE_DELETE_ORDER.indexOf("articles"));
     expect(USER_TABLE_DELETE_ORDER.indexOf("article_attachment_cleanup")).toBeGreaterThan(USER_TABLE_DELETE_ORDER.indexOf("articles"));

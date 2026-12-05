@@ -2,7 +2,7 @@
 
 State of main after the immutable `adapter_records.created_at` keyset, the
 5 December 2026 docs refresh (#87), and the adapter port of 4 December 2026.
-This is not an application or API release. #82 remains open.
+This is not an application or API release. #82 is merged.
 
 Adapters as data (umbrella #65) are merged and off by default
 (`ADAPTER_ENGINE` off, shadow or on; invalid values fail closed). Shipped:
@@ -16,8 +16,11 @@ BEFORE UPDATE trigger rejects later changes. `listRecords` and the owner
 and owner-plus-binding indexes page by descending `created_at` and `id`.
 Observation history and listing views still use event time.
 
-The three adapter migrations are still not applied to any deployed
-database. Operator copy (`tools/db/copy-adapter-records.mts`) is never
+Account erasure covers all twelve adapter tables that have a user_id:
+nine are deleted directly, and definition and profile cascades remove the
+three the runtime role cannot delete (`userDeletion.ts`; a schema test keeps
+the lists in step). The three adapter migrations are still not applied to any
+deployed database. Operator copy (`tools/db/copy-adapter-records.mts`) is never
 automatic.
 
 Open: #61 (C6 Postgres store and app mount; the created_at schema blocker

@@ -8,11 +8,19 @@ const invalidIdChars = new RegExp(String.raw`[${c0Controls}/]`);
 
 
 /**
- * Every table that directly owns rows through user_id, in foreign-key-safe
- * deletion order. Runtime schema discovery makes account erasure fail closed
- * if a future user-owned table is not listed here.
+ * Tables the runtime role deletes directly by user_id, children first.
+ * Discovery skips tables absent from older or optional schemas.
  */
 export const USER_TABLE_DELETE_ORDER = [
+  "adapter_record_values",
+  "adapter_record_observations",
+  "adapter_records",
+  "adapter_runs",
+  "feed_adapter_bindings",
+  "adapter_audit_events",
+  "adapter_confirmation_receipts",
+  "adapter_model_reservations",
+  "adapter_definitions",
   "x_api_usage_daily",
   "x_api_work",
   "auth_security_challenges",
@@ -61,6 +69,16 @@ export const USER_TABLE_DELETE_ORDER = [
   "profiles",
 ] as const;
 
+/** The runtime role lacks DELETE on these tables. Deleting a definition
+ * cascades to both its versions and proposals in the same statement, including
+ * their current/confirmed version references. Deleting the profile clears budgets.
+ */
+export const CASCADE_DELETED_USER_TABLES = [
+  "adapter_definition_versions",
+  "adapter_proposals",
+  "adapter_model_budgets",
+] as const;
+
 export type AccountDeletionResult = {
   database: Record<string, number>;
   storage: Record<string, number>;
@@ -68,7 +86,7 @@ export type AccountDeletionResult = {
 };
 
 export function findUnhandledUserTables(actualTables: string[]): string[] {
-  const handled = new Set<string>(USER_TABLE_DELETE_ORDER);
+  const handled = new Set<string>([...USER_TABLE_DELETE_ORDER, ...CASCADE_DELETED_USER_TABLES]);
   return actualTables.filter((table) => !handled.has(table)).sort();
 }
 
