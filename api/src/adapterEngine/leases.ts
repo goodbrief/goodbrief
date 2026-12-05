@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { attemptCap, recordIncident, retryDelay, type FailureClass } from "./failures.js";
+import { adapterEngineMode } from "../lib/cloudResources.js";
+import { attemptCap, recordIncident, recordShadowIncident, retryDelay, storedFailure, type FailureClass } from "./failures.js";
 import { bindingParents, runnable, transaction } from "./persistence.js";
 import type { Definition, PreviewInput } from "./types.js";
 
@@ -66,11 +67,30 @@ export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
 export function failLease(owner: string, lease: Lease, category: FailureClass, extracted = 0) {
   return transaction(async c => {
     const binding = await lockedLease(c, owner, lease);
-    const delay = retryDelay(category, binding.counts.attempts);
-    await c.query(`UPDATE adapter_runs SET status=$3,lease_owner=NULL,lease_expires_at=NULL,error_class=$4,
+    const shadow = binding.shadow || binding.mode === "shadow" || adapterEngineMode() === "shadow";
+    const delay = shadow ? 0 : retryDelay(category, binding.counts.attempts);
+    await c.query(`UPDATE adapter_runs SET status=$3,shadow=$7,lease_owner=NULL,lease_expires_at=NULL,error_class=$4,
       available_at=now()+$5::int*interval '1 second',finished_at=CASE WHEN $5=0 THEN now() ELSE NULL END,
       counts=counts || jsonb_build_object('extracted',$6::int,'inserted',0) WHERE user_id=$1 AND id=$2`,
-      [owner, lease.id, delay ? "pending" : "failed", category, delay, extracted]);
-    if (!delay) await recordIncident(c, owner, binding.binding_id, category);
+      [owner, lease.id, delay ? "pending" : "failed", category, delay, extracted, shadow]);
+    if (shadow) await recordShadowIncident(c, owner, binding.binding_id, category);
+    else if (!delay) await recordIncident(c, owner, binding.binding_id, category);
+  });
+}
+
+// Fence only the observed generation. A completed preview or a newer replay owns its result.
+export function failShadowDelivery(owner: string, id: string, generation: number, category: FailureClass) {
+  return transaction(async c => {
+    const { rows: [run] } = await c.query(`SELECT b.id,j.shadow,j.generation,j.status,j.error_class,(${runnable}) AS enabled
+      FROM ${runParents} WHERE j.user_id=$1 AND j.id=$2 FOR UPDATE OF b,j`, [owner, id]);
+    if (!run?.enabled || run.status === "paused") return "paused" as const;
+    if (run.status === "failed") return storedFailure(run.error_class);
+    if (!run.shadow || run.generation !== generation || run.status === "done") return null;
+    const errorClass = category === "pending" && run.status === "pending" && run.error_class
+      ? storedFailure(run.error_class) : category;
+    await c.query(`UPDATE adapter_runs SET status='failed',finished_at=now(),error_class=$3,
+      generation=greatest(generation,1),lease_owner=NULL,lease_expires_at=NULL WHERE user_id=$1 AND id=$2`, [owner, id, errorClass]);
+    await recordShadowIncident(c, owner, run.id, errorClass);
+    return errorClass;
   });
 }

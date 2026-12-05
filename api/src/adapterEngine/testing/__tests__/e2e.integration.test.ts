@@ -10,7 +10,7 @@ import { adapterEngineMode } from "../../../lib/cloudResources.js";
 import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
 import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../../store.js";
 import { computeListingView } from "../../listing/compute.js";
-import { processNextRun, routeMail } from "../../worker.js";
+import { processNextRun } from "../../worker.js";
 import type { Definition } from "../../types.js";
 import { runRecorded } from "../replay.js";
 import { record, verifyScenario, writeReport } from "./e2eReport.js";
@@ -314,21 +314,23 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(await snapshot()).toEqual(before);
   }, 30_000);
 
-  it("retries shadow resolution, resumes ordinary delivery, and replays the preview without fetching", async () => {
+  it("delivers through a terminal shadow rate limit and reuses verified links on owner replay", async () => {
     const s = await source();
     const binding = await bind(s, savedDefinition, "shadow", "item");
     const mail = savedAlerts[1];
     hop.mockImplementation(recordedRedirect).mockImplementationOnce(recordedRedirect)
       .mockResolvedValueOnce(new Response(null, { status: 429 }));
-    await expect(routeMail(s.owner, s.feed, { messageId: mail.name, observedAt: mail.date,
-      sender: mail.from, subject: mail.subject, html: mail.html, text: "" })).rejects.toThrow("rate_limit");
-    const [waiting] = await runs(s);
-    expect(waiting).toMatchObject({ status: "pending", counts: { resolved: 1, unresolved: 1, retried: 1 } });
-    await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND id=$2", [s.owner, waiting.id]);
     expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
+    const [failed] = await runs(s);
+    expect(failed).toMatchObject({ status: "failed", error_class: "rate_limit", counts: { resolved: 1, unresolved: 1, retried: 1 } });
+    expect(await articles(s)).toMatchObject([{ content_source: "newsletter", title: mail.subject }]);
+    expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
+    expect(await processNextRun()).toEqual({ processed: false });
+    expect((await replay(s, failed)).status).toBe(202);
+    expect(await processNextRun()).toEqual({ processed: true });
     expect(hop.mock.calls.map(([url]) => url)).toEqual([mail.items[0].detailLink, mail.items[1].detailLink, mail.items[1].detailLink]);
     const [done] = await runs(s);
-    expect(done).toMatchObject({ status: "done", shadow: true, counts: { attempts: 2, requests: 3, resolved: 2, unresolved: 0, retried: 1 },
+    expect(done).toMatchObject({ status: "done", shadow: true, counts: { attempts: 1, requests: 3, resolved: 2, unresolved: 0, retried: 0 },
       checkpoint: { preview: { items: mail.items, statistics: { inventory: 2, observations: 2 } } } });
     expect(await listRecords(s.owner)).toEqual([]);
     expect(await readListingPopulation(s.owner, binding, { population: "observations" })).toEqual([]);

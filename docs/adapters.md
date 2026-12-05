@@ -272,10 +272,10 @@ An invalid setting raises an error naming the setting.
 | --- | --- | --- |
 | `off` | Any | Original ingestion. The API does not read the adapter tables or register the MCP collection. |
 | `shadow` or `on` | Absent | Original ingestion. |
-| `shadow` | Active or shadow | Store the bounded preview and counts in the run. Continue ordinary ingestion. |
+| `shadow` | Active or shadow | Continue ordinary ingestion on preview success or failure. Successful runs store the preview and counts. Failed runs store the error class. |
 | `on` | Shadow | Same shadow behaviour. |
 | `on` | Active | The binding owns publication for that feed. |
-| `shadow` or `on` | Paused, stopped feed or inactive definition | Skip bound work. A failed bound crawl returns an error before paid provider selection. |
+| `shadow` or `on` | Paused, stopped feed or inactive definition | Skip bound work. |
 
 A definition version stores validated A1 JSON (up to 256 KiB) and the SHA-256 digest of
 its UTF-8 serialization with sorted object keys. Saving uses the expected integer base
@@ -286,16 +286,21 @@ delegation and cron identities cannot confirm. The store supports reconfirming t
 same pin to promote a shadow binding. The owner-reviewed authoring workflow is described below.
 
 The verified webhook enqueues the body selected by the pinned extraction format.
-Shadow delivery waits for a successful preview before invoking the ordinary handler.
-The ordinary article uses the shadow run ID for duplicate delivery.
+Shadow mail and crawls continue through their ordinary handlers even if the preview
+fails or another worker holds the run lease. A failed shadow run is terminal and
+logs only the error class. If run storage is unavailable or input admission is
+rate-limited, ordinary ingestion still proceeds. The ordinary article uses the
+shadow run ID for duplicate delivery when available, or its ordinary key otherwise.
+The raw mail keeps its ordinary message ID, including a missing ID. An undated
+redelivery reuses the first receipt time for that run.
 The queue key uses the message ID, with the receiving ID or signed event ID as fallback.
 A crawl uses its URL and a one-minute fetch bucket. The keys include the binding ID.
 The existing feed-sync cron processes up to four ready runs per pass. A cron-authenticated
 `POST /api/content/adapter-engine/process-next` can also process one ready run.
-Both use the same PostgreSQL queue. A lease lasts 60 seconds. A transient failure
+Both use the same PostgreSQL queue. A lease lasts 60 seconds. A transient active-run failure
 can retry after one minute, then two minutes, up to three claims total. Pause fences
 pending and leased work. Terminal active runs retain counts and the error class where
-applicable. Shadow runs retain the A1 result in `checkpoint.preview`. Raw transport
+applicable. Successful shadow runs retain the A1 result in `checkpoint.preview`. Raw transport
 headers and credentials are excluded from checkpoints.
 
 Crawler hops use GET, manual redirects, the definition's exact origin/path policy,
@@ -351,12 +356,13 @@ The consumer uses that snapshot, the original clock and version pin under a fres
 lease. Replay preserves record and article IDs. Older terminal runs that discarded
 their input cannot be replayed. The gate and input rate limits also apply to replay.
 
-Transport, database and rate-limit failures retry after one and two minutes.
+In active mode, transport, database and rate-limit failures retry after one and two minutes.
 Permanent input, template, policy and processing errors terminate on their first
 failure. Exhausting three claims, including expired leases, also terminates the run.
 A terminal failure writes one owner-scoped incident in `error_logs` per binding
 and error class. Later failures refresh that row. Its details contain the binding
-ID and class. A failed or paused delivery stops before ordinary crawler or AI work.
+ID and class. If incident storage fails, the shadow run still records its class.
+A paused binding or a failed active delivery stops before ordinary crawler or AI work.
 
 ### Database operator migration
 
@@ -429,7 +435,7 @@ card index. A `latestPerListing` statistic uses only resolved identities and
 selects the latest dated row per key. An `observations` statistic also includes
 pending cards. Existing `identity.fields` definitions retain their preview deduplication.
 
-When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. Transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three the worker publishes verified cards and keeps the rest as observations only. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
+When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. In active mode, transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three the worker publishes verified cards and keeps the rest as observations only. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
 
 `readListingPopulation(owner, bindingId, options)` in the engine store returns
 plain rows with `fields`, `id`, `identityKey`, `observedAt` (UTC ISO timestamp), `inputId`,

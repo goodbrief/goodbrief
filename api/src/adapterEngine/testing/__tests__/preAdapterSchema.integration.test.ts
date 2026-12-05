@@ -184,17 +184,15 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("API without adapter migrati
         expect(trace.errorCodes()).toEqual(["42P01"]);
       });
     });
-    it("returns a delivery error before publishing or archiving mail in shadow mode", async () => {
+    it("uses ordinary delivery when the shadow binding table is unavailable", async () => {
       await withApp(previous(), "shadow", async (app, pool, trace) => {
         await seedMail(pool);
-        const res = await deliver(app, recipient, classifieds[0]);
-        expect(res.status).toBe(500);
-        expect(await res.json()).toEqual({ error: "An unexpected error occurred." });
+        expect(await json(deliver(app, recipient, classifieds[0]))).toEqual({ success: true, title: classifieds[0].subject });
         expect(trace.adapterQueries()).toEqual([expect.stringContaining("feed_adapter_bindings")]);
         expect(trace.errorCodes()).toEqual(["42P01"]);
-        expect((await pool.query("SELECT id FROM articles UNION ALL SELECT id FROM newsletter_raw_emails")).rows).toEqual([]);
-        expect((await pool.query("SELECT details->>'stage' AS stage FROM error_logs WHERE function_name='process-newsletter'")).rows)
-          .toEqual([{ stage: "persist" }]);
+        const saved = await pool.query(`SELECT a.url,r.message_id FROM articles a JOIN newsletter_raw_emails r ON r.article_id=a.id
+          WHERE a.user_id=$1 AND a.feed_id=$2`, [owner, ordinary]);
+        expect(saved.rows).toEqual([{ url: expect.stringMatching(new RegExp("^newsletter://" + ordinary + "/[0-9]+$")), message_id: null }]);
       });
     });
   });

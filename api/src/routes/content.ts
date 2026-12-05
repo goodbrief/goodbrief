@@ -150,8 +150,10 @@ contentRoutes.post("/newsletter", async (c) => {
     }
 
     let publishedAt: string;
+    let useReceiptTime = true;
     try {
       const d = new Date(emailDate || new Date());
+      useReceiptTime = !emailDate || isNaN(d.getTime());
       publishedAt = isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
     } catch {
       publishedAt = new Date().toISOString();
@@ -162,13 +164,16 @@ contentRoutes.post("/newsletter", async (c) => {
     if (adapterEngineMode() !== "off") {
       const { routeMail } = await import("../adapterEngine/worker.js");
       const delivery = await routeMail(feed.user_id, feed.id, {
-        contentUnavailable, observedAt: publishedAt,
+        contentUnavailable, observedAt: publishedAt, eventId: svixHeaders["svix-id"],
         messageId: messageId || emailData.message_id || emailId || svixHeaders["svix-id"],
         sender: fromEmail || "", subject: subject || "", html: htmlBody, text: textBody,
       });
       if (typeof delivery === "object") {
         shadowRunId = delivery.shadowRunId;
-        messageId ||= emailData.message_id || emailId || svixHeaders["svix-id"];
+        // Redelivery without a signed date must reuse the first archive date for deduplication.
+        if (useReceiptTime && delivery.receivedAt && Number.isFinite(Date.parse(delivery.receivedAt))) {
+          publishedAt = new Date(delivery.receivedAt).toISOString();
+        }
       }
       if (delivery === "queued") return c.json({ success: true, queued: true });
       if (delivery === "paused") return c.json({ success: true, skipped: true, reason: "Adapter binding paused" });

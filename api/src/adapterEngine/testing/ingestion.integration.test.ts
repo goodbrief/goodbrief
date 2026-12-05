@@ -13,7 +13,7 @@ import {
   type BindingApproval
 } from "../store.js";
 import { reprocessRun } from "../reprocess.js";
-import { claim } from "../leases.js";
+import { claim, failShadowDelivery } from "../leases.js";
 import { digestParts } from "../budget.js";
 import { processNextRun, routeMail } from "../worker.js";
 import { issueDefinition } from "./__tests__/newsletterFixtures.js";
@@ -30,7 +30,7 @@ vi.mock("../../lib/db.js", () => ({
   getPool: () => connect(), queryOne: (s, p) => dbRead(s, p), query: (s, p) => dbWrite(s, p),
   queryRows: async (s, p) => (await dbWrite(s, p)).rows,
 }));
-vi.mock("../../lib/secrets.js", () => ({ getSecret: async name => name === "RESEND_WEBHOOK_SECRET" ? signingKey : name === "CRON_SECRET" ? cronCredential : undefined }));
+vi.mock("../../lib/secrets.js", () => ({ getSecret: async name => name === "RESEND_WEBHOOK_SECRET" ? signingKey : name === "CRON_SECRET" ? cronCredential : name === "RESEND_API_KEY" ? "fixture" : undefined }));
 vi.mock("../../feeds/dispatcher.js", () => ({ syncAllFeeds: async () => ({ total: 0, synced: 0, errors: 0, skipped: 0 }) }));
 vi.mock("../../lib/articleAttachmentStorage.js", async orig => ({ ...await orig<object>(), cleanupArticleAttachments: async () => { } }));
 const verifyIdToken = vi.hoisted(() => vi.fn());
@@ -87,10 +87,10 @@ async function incidents(owner: string, binding: string) {
 async function runFor(binding: string) {
   return (await pool.query("SELECT * FROM adapter_runs WHERE binding_id=$1 ORDER BY started_at DESC", [binding])).rows[0];
 }
-async function publishMail(address: string, id = randomUUID()) {
+async function publishMail(address: string, data: Record<string, unknown> = {}, id = randomUUID()) {
   const { contentRoutes } = await import("../../routes/content.js");
   const date = new Date();
-  const body = JSON.stringify({ data: { to: [address], from: mail.sender, subject: mail.subject, text: mail.text, message_id: mail.messageId } });
+  const body = JSON.stringify({ data: { to: [address], from: mail.sender, subject: mail.subject, text: mail.text, message_id: mail.messageId, ...data } });
   return contentRoutes.request("/newsletter", {
     method: "POST", body, headers: {
       "svix-id": id,
@@ -473,6 +473,177 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
       .toEqual([{ content_source: "newsletter" }]);
   });
 
+  it.each(["input", "missing_html", "unrecognized_template", "transport", "database", "pending"])(
+    "delivers and archives the same mail as off after a shadow %s failure", async category => {
+      const target = await setup(issueDefinition, { publishMode: "issue" });
+      const { owner, address, feed, binding } = target;
+      const data = {
+        html: category === "missing_html" ? "" : category === "input" ? "🌿".repeat(32769)
+          : category === "unrecognized_template" ? "<main>Unknown &amp; changed</main>" : fixture("issue"),
+        created_at: "2026-01-01T00:00:00.000Z",
+        email_id: category === "transport" ? randomUUID() : undefined,
+      };
+      async function ordinaryRows() {
+        const articles = await pool.query(`SELECT to_jsonb(a)-'{id,url,created_at}'::text[] AS article
+          FROM articles a WHERE user_id=$1 AND feed_id=$2`, [owner, feed]);
+        const raw = await pool.query(`SELECT to_jsonb(r)-'{id,article_id,created_at,processing_finished_at}'::text[] AS mail
+          FROM newsletter_raw_emails r JOIN articles a ON a.id=r.article_id AND a.user_id=r.user_id AND a.feed_id=r.feed_id
+          WHERE r.user_id=$1 AND r.feed_id=$2`, [owner, feed]);
+        return { articles: articles.rows, raw: raw.rows };
+      }
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Synthetic provider detail")));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        vi.stubEnv("ADAPTER_ENGINE", "off");
+        expect((await publishMail(address, data)).status).toBe(200);
+        const baseline = await ordinaryRows();
+        expect(baseline.raw).toMatchObject([{ mail: { message_id: null } }]);
+        expect(baseline.articles).toHaveLength(1);
+        await pool.query("DELETE FROM newsletter_raw_emails WHERE user_id=$1", [owner]);
+        await pool.query("DELETE FROM articles WHERE user_id=$1", [owner]);
+        expect(await runFor(binding)).toBeUndefined();
+        vi.stubEnv("ADAPTER_ENGINE", "on");
+        if (category === "pending") {
+          await routeMail(owner, feed, { ...mail, html: data.html, observedAt: data.created_at });
+          await bindFeed(owner, { ...target.approval, mode: "shadow" }, session(owner));
+          expect(await claim(owner, (await runFor(binding)).id)).toBeTruthy();
+        } else if (category === "database") {
+          await pool.query("ALTER TABLE adapter_runs ADD CONSTRAINT fixture_no_preview CHECK (NOT checkpoint ? 'preview') NOT VALID");
+          await bindFeed(owner, { ...target.approval, mode: "shadow" }, session(owner));
+        } else vi.stubEnv("ADAPTER_ENGINE", "shadow");
+        for (let delivery = 0; delivery < 2; delivery++) {
+          const response = await publishMail(address, data);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({ success: true, title: mail.subject });
+        }
+        const run = await runFor(binding);
+        expect(run).toMatchObject({ shadow: true, status: "failed", error_class: category,
+          finished_at: expect.any(Date), lease_owner: null, lease_expires_at: null });
+        expect(await incidents(owner, binding)).toEqual([{ binding_id: binding, error_class: category }]);
+        expect(warn.mock.calls.filter(([message]) => message !== "Newsletter content fetch or decoding failed"))
+          .toEqual([["Adapter shadow run failed", category], ["Adapter shadow run failed", category]]);
+        expect(await ordinaryRows()).toEqual(baseline);
+        expect((await pool.query("SELECT url FROM articles WHERE user_id=$1", [owner])).rows)
+          .toEqual([{ url: `newsletter://${feed}/${run.id}` }]);
+        if (category === "input" || category === "transport") expect(run.checkpoint).not.toHaveProperty("input");
+        expect(await listRecords(owner)).toEqual([]);
+      } finally {
+        warn.mockRestore();
+        vi.unstubAllGlobals();
+        if (category === "database") await pool.query("ALTER TABLE adapter_runs DROP CONSTRAINT IF EXISTS fixture_no_preview");
+      }
+    });
+
+  it("keeps undated failing redeliveries idempotent with a null raw message ID", async () => {
+    const { owner, address } = await setup(issueDefinition, { publishMode: "issue", mode: "shadow" });
+    const data = { html: "<main>Unknown</main>", message_id: undefined };
+    const event = randomUUID();
+    for (const res of await Promise.all([publishMail(address, data, event), publishMail(address, data, event)]))
+      expect(res.status).toBe(200);
+    expect((await publishMail(address, data, event)).status).toBe(200);
+    expect((await pool.query("SELECT message_id FROM newsletter_raw_emails WHERE user_id=$1", [owner])).rows)
+      .toEqual([{ message_id: null }]);
+    for (const table of ["articles", "adapter_runs"])
+      expect((await pool.query(`SELECT id FROM ${table} WHERE user_id=$1`, [owner])).rowCount).toBe(1);
+  });
+
+  it("finishes previously queued work as shadow after a deployment mode change", async () => {
+    const { owner, feed, address, binding } = await setup(issueDefinition, { publishMode: "issue" });
+    await routeMail(owner, feed, { ...mail, html: "<main>Changed</main>" });
+    vi.stubEnv("ADAPTER_ENGINE", "shadow");
+    const res = await publishMail(address, { html: "<main>Changed</main>" });
+    expect(await res.json()).toEqual({ success: true, title: mail.subject });
+    expect(await runFor(binding)).toMatchObject({ status: "failed", shadow: true, error_class: "unrecognized_template" });
+  });
+
+  it("retains a terminal shadow failure when incident storage is unavailable", async () => {
+    const { address, binding } = await setup(undefined, { mode: "shadow" });
+    await pool.query("ALTER TABLE error_logs ADD CONSTRAINT fixture_no_incident CHECK (function_name <> 'adapter-processing') NOT VALID");
+    try {
+      expect((await publishMail(address, { subject: "x".repeat(1025) })).status).toBe(200);
+      expect(await runFor(binding)).toMatchObject({ status: "failed", error_class: "input" });
+    } finally { await pool.query("ALTER TABLE error_logs DROP CONSTRAINT fixture_no_incident"); }
+  });
+
+  it("keeps a signed date and logs only a known class on redelivery of an old shadow failure", async () => {
+    const { owner, feed, address, binding } = await setup(undefined, { mode: "shadow" });
+    const run = await routeMail(owner, feed, { ...mail, sender: "bulletin@alerts.example.com", observedAt: "unavailable" });
+    expect(typeof run).toBe("object");
+    await pool.query("UPDATE adapter_runs SET error_class='synthetic detail' WHERE user_id=$1 AND binding_id=$2", [owner, binding]);
+    const created_at = "2026-01-01T00:00:00.000Z";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await publishMail(address, { created_at })).status).toBe(200);
+      expect(warn.mock.calls).toEqual([["Adapter shadow run failed", "internal"]]);
+      expect((await pool.query("SELECT email_date FROM newsletter_raw_emails WHERE user_id=$1", [owner])).rows)
+        .toEqual([{ email_date: new Date(created_at) }]);
+    } finally { warn.mockRestore(); }
+  });
+
+  it("honors a pause committed between shadow enqueue and claim", async () => {
+    const { address, owner, binding } = await setup(undefined, { mode: "shadow" });
+    // The database trigger puts the pause precisely at the end of the enqueue transaction.
+    await pool.query(`CREATE FUNCTION fixture_pause() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN UPDATE feed_adapter_bindings SET paused_at=now() WHERE id=NEW.binding_id AND user_id=NEW.user_id;
+      RETURN NEW; END $$;
+      CREATE TRIGGER fixture_pause AFTER INSERT ON adapter_runs FOR EACH ROW EXECUTE FUNCTION fixture_pause()`);
+    try {
+      expect(await (await publishMail(address)).json()).toMatchObject({ skipped: true });
+      expect(await runFor(binding)).toMatchObject({ status: "pending" });
+      expect((await pool.query("SELECT id FROM articles WHERE user_id=$1", [owner])).rowCount).toBe(0);
+    } finally { await pool.query("DROP TRIGGER fixture_pause ON adapter_runs; DROP FUNCTION fixture_pause()"); }
+  });
+
+  it("rejects mail sent to a bound crawler feed", async () => {
+    const { owner, feed, binding } = await setup(crawl as Definition);
+    await expect(routeMail(owner, feed, mail)).rejects.toThrow("policy");
+    expect(await runFor(binding)).toBeUndefined();
+  });
+
+  it("uses the signed event for an oversized engine key and excludes rejected input from the run", async () => {
+    const { owner, address, binding } = await setup(undefined, { mode: "shadow" });
+    const event = randomUUID(), data = { message_id: "x".repeat(1025) };
+    for (let i = 0; i < 2; i++) expect((await publishMail(address, data, event)).status).toBe(200);
+    const run = await runFor(binding);
+    expect(run).toMatchObject({ status: "failed", error_class: "input" });
+    expect(Object.keys(run.checkpoint)).toEqual(["receivedAt"]);
+    expect((await pool.query("SELECT message_id FROM newsletter_raw_emails WHERE user_id=$1", [owner])).rows)
+      .toEqual([{ message_id: null }]);
+  });
+
+  it("keeps ordinary delivery when the input budget denies creating a shadow run", async () => {
+    const { owner, address, id, binding } = await setup(undefined, { mode: "shadow" });
+    await pool.query(`INSERT INTO adapter_rate_limits VALUES ($1,date_trunc('minute',now())+interval '1 minute',30)`,
+      [digestParts("input", "definition", id)]);
+    expect((await publishMail(address)).status).toBe(200);
+    expect(await runFor(binding)).toBeUndefined();
+    const rows = await pool.query("SELECT a.url,r.message_id FROM articles a JOIN newsletter_raw_emails r ON r.article_id=a.id WHERE a.user_id=$1", [owner]);
+    expect(rows.rows).toEqual([{ url: expect.stringMatching(/\/\d+$/), message_id: null }]);
+  });
+
+  it("preserves a shadow failure class from backoff and fences stale and foreign attempts", async () => {
+    const { owner, address, feed, binding, approval } = await setup();
+    await routeMail(owner, feed, mail);
+    const { id } = await runFor(binding);
+    await bindFeed(owner, { ...approval, mode: "shadow" }, session(owner));
+    const lease = await claim(owner, id);
+    await failShadowDelivery(randomUUID(), id, lease.generation, "database");
+    await failShadowDelivery(owner, id, lease.generation - 1, "database");
+    expect((await runFor(binding)).status).toBe("running");
+    await pool.query(`UPDATE adapter_runs SET status='pending',available_at=now()+interval '2 minutes',
+      lease_owner=NULL,lease_expires_at=NULL,error_class='transport' WHERE user_id=$1 AND id=$2`, [owner, id]);
+    expect((await publishMail(address)).status).toBe(200);
+    expect(await runFor(binding)).toMatchObject({ status: "failed", error_class: "transport" });
+    await expect(upsertRecords(owner, lease, preview)).rejects.toThrow("fenced");
+  });
+
+  it("keeps active mail input failures ahead of ordinary delivery", async () => {
+    const { owner, address } = await setup();
+    expect((await publishMail(address, { subject: "x".repeat(1025) })).status).toBe(500);
+    for (const table of ["articles", "newsletter_raw_emails", "adapter_runs"])
+      expect((await pool.query(`SELECT id FROM ${table} WHERE user_id=$1`, [owner])).rowCount).toBe(0);
+  });
+
   it("advances mail from the authenticated cron routes and rejects anonymous consumers", async () => {
     const first = await setup(), second = await setup();
     await routeMail(first.owner, first.feed, mail);
@@ -569,11 +740,20 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     await pauseBinding(owner, binding);
     expect(await sync(owner, feed)).toMatchObject({ status: "skipped" });
     expect(legacy.key).not.toHaveBeenCalled();
-    const failed = await setup(crawl as Definition, { mode: "shadow" });
+    const failed = await setup(crawl as Definition);
     fetchHop.mockImplementation(async () => new Response(null, { status: 302, headers: { location: "https://example.com/other" } }));
     expect(await sync(failed.owner, failed.feed)).toMatchObject({ status: "error" });
     expect(await runFor(failed.binding)).toMatchObject({ status: "failed", error_class: "policy" });
     expect(legacy.scrape).not.toHaveBeenCalled();
+  });
+
+  it("runs the ordinary crawler after a failed shadow fetch", async () => {
+    const { owner, feed, binding } = await setup(crawl as Definition, { mode: "shadow" });
+    fetchHop.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(await sync(owner, feed)).toMatchObject({ status: "success", inserted: 1 });
+    expect(await runFor(binding)).toMatchObject({ shadow: true, status: "failed", error_class: "transport" });
+    expect(await listRecords(owner)).toEqual([]);
+    expect(legacy.scrape).toHaveBeenCalledOnce();
   });
 
   it("runs the ordinary crawler after a successful shadow preview without publishing adapter records", async () => {

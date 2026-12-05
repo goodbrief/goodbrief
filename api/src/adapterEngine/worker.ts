@@ -1,33 +1,17 @@
 import { adapterEngineMode } from "../lib/cloudResources.js";
 import { queryOne } from "../lib/db.js";
-import { debit, debitHop, digestParts } from "./budget.js";
+import { debitHop, digestParts } from "./budget.js";
 import { fetchInput } from "./crawl.js";
-import { claim, claimNext, failLease, lockedLease, runParents, RunFailure, type Claimed, type WorkInput } from "./leases.js";
+import { claim, claimNext, failLease, failShadowDelivery, lockedLease, runParents, RunFailure, type Claimed } from "./leases.js";
+import { queueDelivery, type DeliveryJob } from "./deliveryQueue.js";
+import { logShadowFailure, storedFailure, type FailureClass } from "./failures.js";
 import { usesListingResolver } from "./listingLinks.js";
 import { resolveRunLinks } from "./runLinks.js";
 import { limits } from "./limits.js";
-import { bindingParents, runnable, transaction } from "./persistence.js";
+import { transaction } from "./persistence.js";
 import { extractDefinitionInput } from "./preview.js";
-import { getActiveBindingForFeed, upsertRecords } from "./store.js";
+import { upsertRecords } from "./store.js";
 import { validateDefinition } from "./validate.js";
-
-async function enqueue(owner: string, binding: string, inputId: string, input: WorkInput): Promise<Job> {
-  if (typeof inputId !== "string" || !inputId || inputId.length > 1024) throw new RunFailure("input");
-  const key = digestParts(binding, inputId);
-  return transaction(async c => {
-    const { rows: [b] } = await c.query(`SELECT b.mode,v.id AS version_id,d.id AS definition_id,(${runnable}) AS enabled
-      FROM ${bindingParents} WHERE b.user_id=$1 AND b.id=$2 AND f.feed_type=$3 FOR UPDATE OF b`, [owner, binding, input.kind]);
-    if (!b?.enabled) throw new RunFailure("policy");
-    const { rows: [old] } = await c.query<Job>("SELECT id,status,shadow FROM adapter_runs WHERE user_id=$1 AND binding_id=$2 AND idempotency_key=$3",
-      [owner, binding, key]);
-    if (old) return old;
-    await debit(c, owner, b.definition_id);
-    const shadow = adapterEngineMode() === "shadow" || b.mode === "shadow";
-    const { rows: [row] } = await c.query<Job>(`INSERT INTO adapter_runs(user_id,binding_id,idempotency_key,checkpoint,shadow)
-      VALUES ($1,$2,$3,$4,$5) RETURNING id,status,shadow`, [owner, binding, key, JSON.stringify({ input, inputId, versionId: b.version_id }), shadow]);
-    return row;
-  });
-}
 
 async function recordedInput(lease: Claimed, definition: Claimed["definition"]) {
   if (lease.checkpoint.kind === "newsletter" || "body" in lease.checkpoint) return lease.checkpoint;
@@ -75,14 +59,8 @@ export async function processNextRun() {
   return { processed: !!await processRun(await claimNext()) };
 }
 
-interface Job {
-  id: string;
-  status: string;
-  shadow: boolean;
-}
-
 // A competing lease or a retry in backoff cannot authorize the legacy executor.
-async function completeDelivery(owner: string, job: Job) {
+async function completeDelivery(owner: string, job: DeliveryJob) {
   if (job.status !== "done") {
     const counts = await processRun(await claim(owner, job.id));
     if (counts) return counts;
@@ -94,39 +72,82 @@ async function completeDelivery(owner: string, job: Job) {
   return { items: 0, inserted: 0, articlesInserted: 0 };
 }
 
+// A held lease cannot delay ordinary delivery. The generation check also fences a
+// stale worker without overwriting a completed run or a concurrent owner replay.
+async function completeShadow(owner: string, job: DeliveryJob) {
+  if (job.status === "done") return;
+  if (job.status === "failed") {
+    logShadowFailure(storedFailure(job.error_class));
+    return;
+  }
+  let generation = job.generation;
+  let category: FailureClass = "pending";
+  try {
+    const lease = await claim(owner, job.id);
+    if (lease) {
+      generation = lease.generation;
+      await processRun(lease);
+      return;
+    }
+  } catch (error) {
+    if (error instanceof RunFailure) {
+      logShadowFailure(error.category); // processRun already committed the terminal failure.
+      return;
+    }
+    category = "database";
+  }
+  try {
+    const status = await failShadowDelivery(owner, job.id, generation, category);
+    if (status === "paused") return status;
+    if (status) logShadowFailure(status);
+    else if (category === "database") logShadowFailure(category);
+  } catch { logShadowFailure("database"); }
+}
+
 interface Mail {
-  contentUnavailable?: boolean; observedAt?: string; messageId: string; sender: string; subject: string; html: string; text: string;
+  contentUnavailable?: boolean; observedAt?: string; eventId?: string; messageId: string; sender: string; subject: string; html: string; text: string;
 }
 export async function routeMail(owner: string, feedId: string, mail: Mail) {
-  const binding = await getActiveBindingForFeed(owner, feedId);
-  if (!binding) return "legacy";
-  if (!binding.enabled) return "paused";
-  if (mail.contentUnavailable) throw new RunFailure("transport");
-  const body = binding.definition.extract?.html ? mail.html : mail.text;
-  if (typeof body !== "string" || Buffer.byteLength(body) > limits.bodyBytes ||
-    typeof mail.sender !== "string" || mail.sender.length > 320 || typeof mail.subject !== "string" || mail.subject.length > 1024)
-    throw new RunFailure("input");
-  const sender = mail.sender.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? mail.sender;
-  const job = await enqueue(owner, binding.id, mail.messageId, {
-    kind: "newsletter", sender, subject: mail.subject, body, receivedAt: mail.observedAt,
+  const delivery = await queueDelivery(owner, feedId, {
+    kind: "newsletter", inputId: mail.messageId, eventId: mail.eventId, receivedAt: mail.observedAt,
+    input(definition) {
+      if (mail.contentUnavailable) throw new RunFailure("transport");
+      const body = definition.extract?.html ? mail.html : mail.text;
+      if (typeof body !== "string" || Buffer.byteLength(body) > limits.bodyBytes ||
+        typeof mail.sender !== "string" || mail.sender.length > 320 || typeof mail.subject !== "string" || mail.subject.length > 1024)
+        throw new RunFailure("input");
+      const sender = mail.sender.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? mail.sender;
+      return { kind: "newsletter", sender, subject: mail.subject, body, receivedAt: mail.observedAt };
+    },
   });
-  if (job.status === "failed") throw new RunFailure("input");
+  if (typeof delivery === "string") return delivery;
+  const { job, shadow } = delivery;
   if (job.status === "paused") return "paused";
-  const shadow = adapterEngineMode() === "shadow" || binding.mode === "shadow";
-  if (!shadow || !job.shadow) return "queued";
-  if (!await completeDelivery(owner, job)) throw new Error("Shadow delivery pending");
-  return { shadowRunId: job.id };
+  if (shadow && (job.shadow || job.status === "failed")) {
+    if (await completeShadow(owner, job) === "paused") return "paused";
+    return { shadowRunId: job.id, receivedAt: job.received_at };
+  }
+  if (job.status === "failed") throw new RunFailure("input");
+  return "queued";
 }
 
 export async function routeCrawl(owner: string, feedId: string, url: string) {
-  const binding = await getActiveBindingForFeed(owner, feedId);
-  if (!binding) return null;
-  if (!binding.enabled) return { status: "skipped", reason: "Adapter binding paused" } as const;
-  if (url.length > limits.value) throw new RunFailure("input");
-  const key = digestParts(url, String(Math.floor(Date.now() / 60_000)));
-  const job = await enqueue(owner, binding.id, key, { kind: "crawler", url });
+  const validUrl = typeof url === "string" && url.length <= limits.value;
+  const delivery = await queueDelivery(owner, feedId, {
+    kind: "crawler", inputId: digestParts(validUrl ? url : "", String(Math.floor(Date.now() / 60_000))),
+    input() {
+      if (!validUrl) throw new RunFailure("input");
+      return { kind: "crawler", url };
+    },
+  });
+  if (delivery === "legacy") return null;
+  if (delivery === "paused") return { status: "skipped", reason: "Adapter binding paused" } as const;
+  const { job, shadow } = delivery;
+  if (shadow && (job.shadow || job.status === "failed") && job.status !== "paused") {
+    if (await completeShadow(owner, job) === "paused") return { status: "skipped", reason: "Adapter binding paused" } as const;
+    return null;
+  }
   const counts = await completeDelivery(owner, job);
   if (!counts) return { status: "skipped", reason: "Adapter work pending" } as const;
-  if (job.shadow && (binding.mode === "shadow" || adapterEngineMode() === "shadow")) return null;
   return { status: "success", fetched: counts.items, inserted: counts.articlesInserted } as const;
 }
