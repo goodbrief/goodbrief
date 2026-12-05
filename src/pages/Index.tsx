@@ -16,6 +16,7 @@ import AuthPage from "@/pages/Auth";
 import AccountSecurityGate from "@/components/AccountSecurityGate";
 import PendingApproval from "@/components/PendingApproval";
 import EmailVerification from "@/components/EmailVerification";
+import { ListingEntry } from "@/components/adapters/ListingEntry";
 import FeedSidebar from "@/components/FeedSidebar";
 import ArticleList from "@/components/ArticleList";
 import ArticleView from "@/components/ArticleView";
@@ -734,6 +735,9 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
           </button>
           <h2 className="font-serif text-lg font-semibold flex-1 truncate">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : pageTitle}</h2>
           <div className="gb-main-header-actions flex items-center gap-2">
+            <ListingEntry feedId={!settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
+              (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
+              ? currentFeed.id : undefined} />
             <button
               aria-label="Copy link to this page"
               title="Copy link to this page"

@@ -1,6 +1,6 @@
 import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
-import { limits } from "../limits.js";
+import { limits, listingLimits } from "../limits.js";
 import { readMoney, displayMoney } from "../money.js";
 import type { Value } from "../types.js";
 import { allowedUrl, containsPolicyUrl } from "../urls.js";
@@ -10,7 +10,7 @@ import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "
 const has = (row: object, key: string) => Object.prototype.hasOwnProperty.call(row, key);
 
 function listingRows(records: readonly Row[]) {
-  if (records.length > 5000) throw new RangeError("Listing views support at most 5000 records");
+  if (records.length > listingLimits.records) throw new RangeError("Listing views support at most 5000 records");
   let chars = 0;
   return records.map(row => {
     const keys = Object.keys(row);
@@ -22,14 +22,14 @@ function listingRows(records: readonly Row[]) {
       if (key.length > 48) throw new RangeError("Listing field name too long");
       if (typeof value === "string") {
         chars += value.length;
-        if (value.length > limits.value || chars > 8 * 1024 * 1024) throw new RangeError("Listing text limit exceeded");
+        if (value.length > limits.value || chars > listingLimits.text) throw new RangeError("Listing text limit exceeded");
       } else if (typeof value === "number") {
         if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new RangeError("Invalid listing number");
       } else {
         const money = readMoney(value);
         if (!money) throw new RangeError("Invalid listing value");
         chars += money.qualifier?.length ?? 0;
-        if (chars > 8 * 1024 * 1024) throw new RangeError("Listing text limit exceeded");
+        if (chars > listingLimits.text) throw new RangeError("Listing text limit exceeded");
         own[key] = money;
         continue;
       }
@@ -50,7 +50,7 @@ function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
   const get = (key?: string) => key ? row[key] : undefined;
   const text = (key?: string) => {
     const value = display(get(key));
-    return containsPolicyUrl(value, deps.network) ? "" : value;
+    return containsPolicyUrl(value) ? "" : value;
   };
   const url = (key?: string) => {
     const value = get(key);

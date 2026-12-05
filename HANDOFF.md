@@ -1,5 +1,11 @@
 # Handoff
 
+Listing view gate (#60): the reader shows a **Listings** button in the header of
+a newsletter (without a registered view) or crawler feed only when the owner-scoped
+`/api/adapter-records/listings` probe returns a binding for that feed. The probe
+runs once per reader session and returns IDs only. It is absent (404) with
+`ADAPTER_ENGINE=off`, and any error or empty result leaves the UI unchanged.
+
 State of main after the immutable `adapter_records.created_at` keyset, the
 5 December 2026 docs refresh (#87), and the adapter port of 4 December 2026.
 This is not an application or API release. #82 is merged.

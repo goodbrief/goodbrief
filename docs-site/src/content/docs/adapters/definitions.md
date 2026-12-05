@@ -57,7 +57,7 @@ Issue articles keep pending cards in input order with a Pending label and escape
 
 ## Listing view
 
-`view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. The reader component is available for integration. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
+`view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. With the engine in shadow or on, open a newsletter or crawler feed and choose **Listings** in the feed header. The button appears after the reader finds published records for that feed’s listing definition. Registered newsletter views keep their own navigation. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
 
 ## Routes and connector reads
 

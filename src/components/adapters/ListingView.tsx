@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Grid2X2, List, Tag } from "lucide-react";
+import { containsPolicyUrl } from "../../../api/src/adapterEngine/urls";
 import { computeListingView } from "../../../api/src/adapterEngine/listing/compute";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState, TimeWindow } from "../../../api/src/adapterEngine/listing/types";
 import type { Row } from "../../../api/src/adapterEngine/helpers/types";
@@ -51,7 +52,7 @@ export function ListingView({ viewDefinition, records, deps }: ListingViewProps)
       // Prefix every real option so the empty choice cannot collide with listing text.
       return <div key={name}><span>{label}</span><Select value={"v" + value} onValueChange={v => change(name, v.slice(1))}>
         <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
-        <SelectContent>{(time ? options : ["", ...options]).map(option =>
+        <SelectContent>{(time ? options : ["", ...options.filter(option => !containsPolicyUrl(option))]).map(option =>
           <SelectItem key={option} value={"v" + option}>{time ? windows[option] : option || "All"}</SelectItem>)}</SelectContent>
       </Select></div>;
     })}

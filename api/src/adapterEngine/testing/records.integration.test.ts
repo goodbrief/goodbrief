@@ -12,7 +12,7 @@ import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { chronologicalSearchSql } from "../../lib/articleSearch.js";
 import { reprocessRun } from "../reprocess.js";
 import { runDefinitionPreview } from "../preview.js";
-import type { ViewQuery } from "../recordView.js";
+import { readReaderListing, type ViewQuery } from "../recordView.js";
 import { computeListingView } from "../listing/compute.js";
 import { identity } from "../identity.js";
 import { copyAdapterRecords } from "../copyRecords.js";
@@ -127,6 +127,23 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, db => { pool = db; });
   beforeEach(() => { vi.stubEnv("ADAPTER_ENGINE", "on"); });
   afterEach(() => vi.unstubAllEnvs());
+
+  it("reads all display pages at tied timestamps and refuses partial statistics above the view limit", async () => {
+    const listing = { version: 1 as const, label: "Workshop listings", card: { title: "title" } };
+    const s = await setup(false, undefined, { ...definition, view: { listing } });
+    async function insert(start: number, end: number) {
+      await pool.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,observed_at,fields)
+        SELECT $1,$2,$3,lpad(to_hex(i),64,'0'),$4,jsonb_build_object('title','Item ' || i, 'quantity', i)
+        FROM generate_series($5::integer,$6::integer) AS i`, [s.owner, s.feed, s.binding, early, start, end]);
+    }
+    await insert(1, 103);
+    const data = await readReaderListing(s.owner, s.binding);
+    expect(data.records).toHaveLength(103);
+    expect(new Set(data.records.map(row => row.title)).size).toBe(103);
+    expect(data.records.every(row => !Object.hasOwn(row, "quantity"))).toBe(true);
+    await insert(104, 5001);
+    await expect(readReaderListing(s.owner, s.binding)).rejects.toMatchObject({ status: 413 });
+  });
 
   it("retains individual cards and original indices, ignores redelivery and selects the newest observation", async () => {
     const s = await setup(), read = options => readListingPopulation(s.owner,s.binding,options);

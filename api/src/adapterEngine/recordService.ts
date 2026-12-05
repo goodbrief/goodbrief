@@ -69,7 +69,7 @@ export interface AdapterRecordStore {
 
 // Only fixed, server-authored messages from this service may cross either transport.
 export class RecordServiceError extends Error {
-  constructor(readonly status: 400 | 401 | 404 | 409, message: string) { super(message); }
+  constructor(readonly status: 400 | 401 | 404 | 409 | 413, message: string) { super(message); }
 }
 
 function checkInput(ownerId: string, schema: Schema, input: unknown) {

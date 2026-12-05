@@ -1,3 +1,4 @@
+export const listingLimits = { records: 5000, text: 8 * 1024 * 1024 } as const;
 export const limits = {
   outputChars: 1_048_576, bodyBytes: 131_072, items: 500, value: 4096, markupStarts: 2048, treeNodes: 4096, depth: 32, visits: 100_000,
 } as const;

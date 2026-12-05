@@ -533,6 +533,44 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(hop).not.toHaveBeenCalled();
   });
 
+  it("discovers only owned feeds with both a listing pin and published records", async () => {
+    const s = await source(), other = await source(), ordinary = await source();
+    const binding = await bind(s, savedDefinition, "active", "issue");
+    const plain = { ...savedDefinition };
+    delete plain.view;
+    await bind(ordinary, plain, "active", "issue");
+    const path = "/api/adapter-records/listings";
+    async function get(token: string, suffix = "") {
+      const { app } = await import("../../../app.js");
+      return app.request(path + suffix, { headers: { Authorization: "Bearer " + token } });
+    }
+    expect(await (await get(s.token)).json()).toEqual({ bindings: [] });
+    expect((await get(s.token, "/" + binding)).status).toBe(404);
+    hop.mockImplementation(recordedRedirect);
+    for (const target of [s, ordinary]) {
+      await deliver(target, savedAlerts[0]);
+      expect(await processNextRun()).toEqual({ processed: true });
+    }
+    for (const mode of ["on", "shadow"] as const) {
+      gate(mode);
+      expect(await (await get(s.token)).json()).toEqual({ bindings: [{ feedId: s.feed, bindingId: binding }] });
+      expect(await (await get(other.token)).json()).toEqual({ bindings: [] });
+      expect(await (await get(ordinary.token)).json()).toEqual({ bindings: [] });
+      expect((await get(other.token, "?userId=" + s.owner)).status).toBe(400);
+      expect((await get(other.token, "/" + binding)).status).toBe(404);
+      expect((await get(cronKey)).status).toBe(401);
+      const detail = await get(s.token, "/" + binding);
+      expect(detail.status).toBe(200);
+      const data = await detail.json();
+      expect(data.listing).toEqual(savedDefinition.view.listing);
+      expect(data.records.map(row => row.title).sort()).toEqual(savedAlerts[0].items.map(row => row.title).sort());
+      expect(data.records.every(row => row.$canonicalUrl && !Object.hasOwn(row, "link") && !Object.hasOwn(row, "detailLink"))).toBe(true);
+    }
+    gate("off");
+    expect((await get(s.token)).status).toBe(404);
+    expect((await get(s.token, "/" + binding)).status).toBe(404);
+  });
+
   it("repairs only pending cards within a fresh bounded pass and serves typed literal search", async () => {
     const s = await source(), other = await source();
     const def = validateDefinition(listingAlert);

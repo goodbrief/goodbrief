@@ -1,6 +1,8 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRecordService, recordPage, RecordServiceError, type AdapterRecordService, type AdapterRecordStore } from "./recordService.js";
+import { listListingBindings, readReaderListing } from "./recordView.js";
+import { uuid, validateControl } from "../lib/mcpControlSchema.js";
 
 interface RouteOptions {
   store: AdapterRecordStore;
@@ -35,14 +37,15 @@ function pageInput(c: Context, typed = false) {
 
 function recordRoutes(requireAuth: MiddlewareHandler, search: AdapterRecordService["searchRecords"], service?: AdapterRecordService) {
   const routes = new Hono();
-  const scope = service ? "*" : "/search";
-  routes.use(scope, requireAuth);
-  routes.use(scope, async (c, next) => {
+  const requireOwner: MiddlewareHandler = async (c, next) => {
     if (!c.get("userId") || c.get("isCron")) return c.json({ error: "User authentication required" }, 401);
     if (c.req.url.length > 4096) return c.json({ error: "Request URL too long" }, 414);
     c.header("Cache-Control", "no-store");
     await next();
-  });
+  };
+  for (const scope of service ? ["*"] : ["/search", "/listings/*"]) {
+    routes.use(scope, requireAuth, requireOwner);
+  }
   routes.onError((err, c) => {
     if (err instanceof RecordServiceError) return c.json({ error: err.message }, err.status);
     throw new Error("Adapter record service unavailable");
@@ -68,8 +71,21 @@ export function createAdapterRecordRoutes({ store, requireAuth, gate }: RouteOpt
   return recordRoutes(requireAuth, service.searchRecords, service);
 }
 
+// The production reader mount shares the record-search authentication and error handling.
 export function recordSearchRoutes(read: AdapterRecordStore["searchRecords"], requireAuth: MiddlewareHandler) {
-  return recordRoutes(requireAuth, (owner, input) => recordPage(owner, input, "typed", read));
+  const routes = recordRoutes(requireAuth, (owner, input) => recordPage(owner, input, "typed", read));
+  routes.use("/listings/*", async (c, next) => {
+    if (c.get("verifiedSessionOwner") !== c.get("userId")) return c.json({ error: "User session required" }, 401);
+    if (Object.keys(c.req.query()).length) return c.json({ error: "Unexpected listing parameters" }, 400);
+    await next();
+  });
+  routes.get("/listings", async c => c.json({ bindings: await listListingBindings(c.get("userId")) }));
+  routes.get("/listings/:binding", async c => {
+    const binding = c.req.param("binding");
+    try { validateControl(binding, uuid); } catch { throw new RecordServiceError(400, "Invalid binding"); }
+    return c.json(await readReaderListing(c.get("userId"), binding));
+  });
+  return routes;
 }
 
 /** Call before mounting the existing MCP router, once the A2 store is available. */

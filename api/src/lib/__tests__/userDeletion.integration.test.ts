@@ -6,6 +6,7 @@ import { useSchemaDatabase } from "../../adapterEngine/testing/__tests__/preAdap
 import { requireScheduler } from "../../middleware/auth.js";
 import { adminRoutes } from "../../routes/admin.js";
 import { authRoutes } from "../../routes/auth.js";
+import { listListingBindings } from "../../adapterEngine/recordView.js";
 import { getPool } from "../db.js";
 import { deleteUserAccount } from "../userDeletion.js";
 
@@ -34,7 +35,7 @@ async function seedAccount(db: Pool, user: string) {
     [article, user, feed]);
   await db.query("INSERT INTO adapter_definitions(id, user_id, name, kind) VALUES ($1,$2,'Bulletin','newsletter')", [definition, user]);
   await db.query(`INSERT INTO adapter_definition_versions(id, user_id, definition_id, version, digest, definition, created_by)
-    VALUES ($1,$3,$4,1,$5,'{}',$3), ($2,$3,$4,2,$5,'{}',$3)`, [confirmed, current, user, definition, digest]);
+    VALUES ($1,$3,$4,1,$5,'{}',$3), ($2,$3,$4,2,$5,'{"view":{"listing":{"version":1,"label":"Bulletin","card":{"title":"title"}}}}',$3)`, [confirmed, current, user, definition, digest]);
   await db.query("UPDATE adapter_definitions SET current_version_id=$1 WHERE id=$2", [current, definition]);
   await db.query(`INSERT INTO adapter_proposals(id, user_id, definition_id, base_revision, candidate, candidate_digest,
     samples, fixture_digest, confirmed_version_id) VALUES ($1,$2,$3,0,'{}',$4,'{}',$4,$5)`,
@@ -88,6 +89,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
   beforeAll(async () => {
     const db = fixture();
     vi.stubEnv("DATABASE_URL", db.runtimeUrl);
+    vi.stubEnv("ADAPTER_ENGINE", "on");
     runtime = getPool();
     expect((await runtime.query("SELECT current_user")).rows).toEqual([{ current_user: db.runtime }]);
     for (const table of ["adapter_definition_versions", "adapter_proposals", "adapter_model_budgets"]) {
@@ -113,6 +115,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
     if (path === "admin delete") {
       await runtime.query("INSERT INTO story_clusters(user_id,title,importance) VALUES ($1,'Issue',1)", [user]);
     }
+    expect(await listListingBindings(user)).toHaveLength(1);
     const before = await counts(owner, user);
     const adapters = Object.keys(before).filter(table => table.startsWith("adapter_") || table === "feed_adapter_bindings");
     expect(adapters).toHaveLength(12);
@@ -144,6 +147,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ checked: 1, deleted: 1, skipped: 0, failed: 0 });
     }
+    expect(await listListingBindings(user)).toEqual([]);
+    expect(await listListingBindings(bystander)).toHaveLength(1);
     expect(firebase.deleteUser).toHaveBeenCalledWith(user);
     const after = await counts(owner, user);
     expect(Object.entries(after).filter(([, n]) => n !== 0)).toEqual([]);

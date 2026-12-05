@@ -75,3 +75,10 @@ it("allows an unbroken badge to wrap inside the listing card", () => {
   // jsdom checks the wrapping rule. The browser verifier measures the card.
   expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("[overflow-wrap:anywhere]");
 });
+
+it("omits transport URLs copied into captions and grouped labels", () => {
+  const tracking = "https://click.example.com/open?id=sample";
+  render(<ListingView viewDefinition={view} deps={deps} records={[{ ...desk, note: tracking, category: tracking }]} />);
+  expect(screen.queryByText(tracking)).toBeNull();
+  expect(within(screen.getByRole("table")).getByRole("rowheader", { name: "—" })).toBeInTheDocument();
+});

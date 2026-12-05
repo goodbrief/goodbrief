@@ -238,8 +238,14 @@ Pass a validated listing, its owner's coerced records, reader state and
 and the owning definition's normalized URL policy. Omitting the policy suppresses
 links and images. Input is limited to 5,000 records and 8,388,608 UTF-16 code
 units of field text. Statistics cover all matching records, independent of
-the one-based card page (default 50, maximum 200). The unregistered reader
-component accepts this same listing, records and dependencies as props.
+the one-based card page (default 50, maximum 200). In the reader, open an eligible newsletter or crawler feed and choose **Listings**
+in its header. Registered newsletter views retain their own navigation. The reader
+checks `GET /api/adapter-records/listings` once per reader session on the first
+eligible feed. In shadow or on mode it returns only feed and binding IDs with a
+pinned listing definition and at least one owned record. An empty or unavailable
+check leaves the entry hidden. Opening it loads the latest-per-listing population
+for that binding. Populations beyond the display limits show a message instead
+of partial totals.
 
 ### HTML card layouts and observation statistics
 

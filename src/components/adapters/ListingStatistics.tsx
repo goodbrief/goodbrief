@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
+import { containsPolicyUrl } from "../../../api/src/adapterEngine/urls";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export function ListingStatistics({ block }: { block: StatisticBlock }) {
@@ -14,7 +15,7 @@ export function ListingStatistics({ block }: { block: StatisticBlock }) {
       body = <Table aria-label={label}><TableHeader><TableRow><TableHead>Group</TableHead>
         {block.columns.map((column, i) => <TableHead key={i}>{column}</TableHead>)}
       </TableRow></TableHeader><TableBody>{block.rows.map(row => <TableRow key={row.key}>
-        <TableHead scope="row">{row.label}</TableHead>
+        <TableHead scope="row">{containsPolicyUrl(row.label) ? "—" : row.label}</TableHead>
         {row.values.map((value, i) => <TableCell key={i}>{value ?? "—"}</TableCell>)}
       </TableRow>)}</TableBody></Table>;
       break;
