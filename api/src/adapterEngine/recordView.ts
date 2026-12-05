@@ -1,12 +1,11 @@
-import type { ListingDefinition } from "./listing/types.js";
+import { compatibleSlot, hasListingPopulation, latestIssueRecord, listingRecords, observationFields, recordFields, versionInHistory } from "./listingHistory.js";
 import type { PoolClient } from "pg";
-import { RecordServiceError } from "./recordService.js";
 import { displayMoney } from "./money.js";
 import { trackerField } from "./embeddedDestination.js";
 import { usesListingResolver } from "./identity.js";
-import { listingLimits, limits } from "./limits.js";
+import { limits } from "./limits.js";
 import { normalizeNetwork } from "./network.js";
-import { bindingParents, latestIssueChild, listingParents, observationRecordJoin, recordArticleGuard, transaction } from "./persistence.js";
+import { bindingParents, observationRecordJoin, recordArticleGuard, transaction } from "./persistence.js";
 import { checkedValue, slotValue, valueColumns, type RecordFields } from "./recordValues.js";
 import type { Definition, Value } from "./types.js";
 import { comparisons, containsSql, literalText, type FilterOperator } from "./recordFilters.js";
@@ -27,7 +26,7 @@ type ListingFields = Record<string, string | number | { amount: number; currency
 export type ViewRow = Omit<PopulationRow, "fields"> & { fields: ListingFields; cursor: { value: Value | null; id: string } };
 
 // C5 consumes scalar display values. Keep typed cursors independent of this projection.
-function listingFields(fields: RecordFields): ListingFields {
+export function listingFields(fields: RecordFields): ListingFields {
   const result: ListingFields = Object.create(null);
   for (const [name, value] of Object.entries(fields)) {
     if (typeof value === "string" || typeof value === "number") result[name] = value;
@@ -45,16 +44,16 @@ export function listListingBindings(owner: string) {
   return transaction(async c => (await c.query<{ bindingId: string; feedId: string }>(`SELECT b.id AS "bindingId", b.feed_id AS "feedId"
     FROM ${bindingParents}
     WHERE b.user_id=$1 AND jsonb_typeof(v.definition #> '{view,listing}')='object'
-      AND EXISTS (SELECT 1 FROM adapter_records r
-        WHERE r.user_id=b.user_id AND r.binding_id=b.id AND r.feed_id=b.feed_id AND ${recordArticleGuard} LIMIT 1)
+      AND ${hasListingPopulation}
     ORDER BY b.id`, [owner])).rows);
 }
 
-interface BindingPin { definition: Definition; id: string; publish_mode: string }
+interface BindingPin { definition: Definition; id: string; publish_mode: string; has_history: boolean }
 
 async function readPin(c: PoolClient, owner: string, bindingId: string) {
   await c.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  const { rows: [pin] } = await c.query<BindingPin>(`SELECT v.id,v.definition,b.publish_mode FROM ${bindingParents}
+  const { rows: [pin] } = await c.query<BindingPin>(`SELECT v.id,v.definition,b.publish_mode,
+    (b.listing_history - 'legacy' <> '{}'::jsonb) AS has_history FROM ${bindingParents}
     WHERE b.user_id=$1 AND b.id=$2`, [owner, bindingId]);
   return pin;
 }
@@ -85,9 +84,10 @@ async function readPopulationPage(c: PoolClient, owner: string, bindingId: strin
   }
   function joinValue(name: string, optional: boolean) {
     const column = valueColumns[declared(name).type], alias = "s" + joins.length;
+    const key = param(name);
     joins.push(`${optional ? "LEFT JOIN" : "JOIN"} adapter_record_values ${alias} ON ${alias}.user_id=b.user_id
-      AND ${alias}.binding_id=b.id AND ${alias}.observation_id=o.id AND ${alias}.field_name=${param(name)}
-      AND ${alias}.filterable AND ${alias}.${column} IS NOT NULL`);
+      AND ${alias}.binding_id=b.id AND ${alias}.observation_id=o.id AND ${alias}.field_name=${key} AND ${compatibleSlot(key)}
+      AND (${alias}.filterable${pin.has_history ? " OR o.definition_version_id<>b.definition_version_id" : ""}) AND ${alias}.${column} IS NOT NULL`);
     return { expr: alias + "." + column, text: column === "value_text" };
   }
   function operand(name: string, raw: Value) {
@@ -130,19 +130,20 @@ async function readPopulationPage(c: PoolClient, owner: string, bindingId: strin
     }
   }
   const recordLink = "r.user_id=b.user_id AND r.feed_id=b.feed_id AND r.binding_id=b.id";
-  const observationLink = "o.user_id=b.user_id AND o.binding_id=b.id AND o.definition_version_id=v.id";
+  const observationLink = `o.user_id=b.user_id AND o.binding_id=b.id AND ${versionInHistory("o")}`;
   const issue = pin.publish_mode === "issue";
   const population = latest
-    ? `${issue ? listingParents : bindingParents + " JOIN adapter_records r ON " + recordLink}
-       LEFT JOIN adapter_record_observations o ON ${observationLink}
-       AND ${issue ? "o.id=r.observation_id" : "o.current_record_id=r.id AND o.identity_key=r.identity_key"}`
-    : `${bindingParents} JOIN adapter_record_observations o ON ${observationLink} ${observationRecordJoin(issue)}`;
+    ? `JOIN ${issue ? listingRecords : "adapter_records r"} ON ${recordLink} LEFT JOIN adapter_record_observations o ON ${observationLink}
+        AND ${issue ? "(o.id=r.copy_observation_id OR (r.copy_observation_id IS NULL AND o.current_record_id=r.id))" : "o.current_record_id=r.id AND o.identity_key=r.identity_key"}`
+    : `JOIN adapter_record_observations o ON ${observationLink} ${observationRecordJoin(issue)}`;
+  if (latest && issue) predicates.push(latestIssueRecord);
   if (!latest) predicates.push("(o.identity_key IS NULL OR r.id IS NOT NULL)", "(o.current_record_id IS NULL OR o.current_record_id=r.id)");
-  if (latest && issue) predicates.push(latestIssueChild);
-  const fields = latest ? "r.fields" : "o.fields || coalesce(o.resolution,'{}')";
-  const select = `SELECT ${id},${latest && issue ? "coalesce(o.identity_key,r.identity_key)" : row + ".identity_key"} AS "identityKey",${fields} AS fields,
+  const fields = latest ? recordFields : observationFields;
+  const listingIdentity = latest && issue ? `coalesce(o.identity_key,(SELECT link.identity_key FROM adapter_issue_copy_children link
+    WHERE link.record_id=r.id AND link.user_id=r.user_id AND link.binding_id=r.binding_id AND link.representative),r.identity_key)` : row + ".identity_key";
+  const select = `SELECT ${id},${listingIdentity} AS "identityKey",${fields} AS fields,
     to_char(${date} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "observedAt",${date}::text AS "exactDate",
-    o.input_id AS "inputId",o.card_index AS "cardIndex",v.id AS "definitionVersionId" FROM ${population} ${joins.join(" ")}
+    o.input_id AS "inputId",o.card_index AS "cardIndex",coalesce(o.definition_version_id,${latest ? "r.listing_version_id," : ""}v.id) AS "definitionVersionId" FROM ${bindingParents} ${population} ${joins.join(" ")}
     WHERE ${predicates.join(" AND ")}`;
   function page(rows: DatabaseRow[], missing = false): ViewRow[] {
     const resolver = usesListingResolver(pin.definition);
@@ -163,68 +164,4 @@ async function readPopulationPage(c: PoolClient, owner: string, bindingId: strin
   const missing = await c.query<DatabaseRow>(`${select} AND ${expr} IS NULL ORDER BY ${id} ${dir} LIMIT ${size}`,
     [...args, limit - present.length]);
   return page(present).concat(page(missing.rows, true));
-}
-
-// Only send inputs used by the pinned layout. A hidden identity/date can still be
-// needed for deduplication. Resolver-backed cards use the server-owned URL.
-function readerFields(view: ListingDefinition, resolvedLinks: boolean) {
-  const { link, ...card } = view.card;
-  const fields = new Set<string>(Object.values(card).flat());
-  fields.add("$canonicalUrl");
-  if (link && !resolvedLinks) fields.add(link);
-  function add(step: { params: object }) {
-    const p = step.params;
-    if ("field" in p && typeof p.field === "string") fields.add(p.field);
-    if ("dateField" in p && typeof p.dateField === "string") fields.add(p.dateField);
-    if ("fallbackField" in p && typeof p.fallbackField === "string") fields.add(p.fallbackField);
-  }
-  for (const filter of view.filters ?? []) add(filter.step);
-  if (view.dedup) {
-    add(view.dedup.step);
-    for (const name of view.dedup.step.params.fields) fields.add(name);
-  }
-  for (const block of view.statistics ?? []) {
-    if ("group" in block) add(block.group);
-    if ("measure" in block) add(block.measure);
-    if ("measures" in block) block.measures.forEach(m => add(m.step));
-    if ("bins" in block) add(block.bins);
-  }
-  return fields;
-}
-
-// Keep all keyset reads in one snapshot so publication during a read cannot skew totals.
-export function readReaderListing(owner: string, bindingId: string) {
-  return transaction(async c => {
-    const pin = await readPin(c, owner, bindingId);
-    const listing = pin?.definition.view?.listing;
-    if (!listing) throw new RecordServiceError(404, "Listing unavailable");
-    const network = pin.definition.network && normalizeNetwork(pin.definition.network);
-    const visible = readerFields(listing, usesListingResolver(pin.definition));
-    const records: ListingFields[] = [];
-    let chars = 0;
-    let after: ViewQuery["after"];
-    const limit = 100;
-    for (;;) {
-      const rows = await readPopulationPage(c, owner, bindingId, pin, { population: "latestPerListing", limit, after });
-      for (const row of rows) {
-        const fields: ListingFields = Object.create(null);
-        for (const [key, value] of Object.entries(row.fields)) {
-          if (!visible.has(key)) continue;
-          fields[key] = value;
-          if (typeof value === "string") {
-            if (value.length > limits.value) throw new RecordServiceError(413, "Listing exceeds the reader limit");
-            chars += value.length;
-          }
-        }
-        records.push(fields);
-        if (records.length > listingLimits.records || chars > listingLimits.text) {
-          throw new RecordServiceError(413, "Listing exceeds the reader limit");
-        }
-      }
-      if (rows.length < limit) break;
-      after = rows[rows.length - 1].cursor;
-    }
-    if (!records.length) throw new RecordServiceError(404, "Listing unavailable");
-    return { listing, network: network && { allowedOrigins: network.allowedOrigins, pathPrefixes: network.pathPrefixes }, records };
-  });
 }

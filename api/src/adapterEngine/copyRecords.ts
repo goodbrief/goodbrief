@@ -1,12 +1,11 @@
 // Operator-only entry point. Never called by the API, worker or deployment.
 import { Client, type ClientBase } from "pg";
-import { limits, listingLimits } from "./limits.js";
+import { limits } from "./limits.js";
 import { listingLinkField, trackerField } from "./embeddedDestination.js";
 import { redirectPolicy } from "./helpers/redirectPolicy.js";
 import { coerce } from "./coerce.js";
 import { normalizeNetwork } from "./network.js";
 import { lockRecordBinding, saveObservations, type Observation, type RecordBinding } from "./observations.js";
-import { latestIssueChild, listingParents, recordArticleGuard } from "./persistence.js";
 import { attachIssueCopies, indexLegacyIssueChildren } from "./issueCopy.js";
 import { projectCurrent } from "./recordProjection.js";
 import { checkJson } from "./schema.js";
@@ -19,12 +18,6 @@ interface CopyMapping {
   columns: Record<string, string>; // source column -> declared field
 }
 type CopyMode = "dry-run" | "apply" | "rollback";
-
-export class CopyReaderLimitError extends Error {
-  constructor() {
-    super(`Copy would leave more than ${listingLimits.records} listings. Use --allow-reader-overflow to accept the reader outage.`);
-  }
-}
 
 export function copyCanonicalMatcher(def: Definition) {
   if (!usesListingResolver(def)) return;
@@ -162,7 +155,9 @@ async function restoreHeads(c: ClientBase, owner: string, binding: RecordBinding
         AND feed_id=$3 AND id=ANY($4::uuid[]) AND copy_live_head IS NOT NULL
     ), restored AS (
       UPDATE adapter_records r SET fields=p.head->'fields',observed_at=(p.head->>'observed_at')::timestamptz,
-        copy_live_head=NULL FROM previous p WHERE r.id=p.id RETURNING r.id
+        listing_version_id=CASE WHEN p.head ? 'listing_version_id' THEN (p.head->>'listing_version_id')::uuid
+          WHEN b.listing_history - 'legacy' = '{}'::jsonb THEN b.definition_version_id END,
+        copy_live_head=NULL FROM previous p JOIN feed_adapter_bindings b ON b.user_id=$1 AND b.id=$2 WHERE r.id=p.id RETURNING r.id
     ) UPDATE adapter_record_observations o SET current_record_id=p.id FROM previous p JOIN restored USING(id)
       WHERE o.user_id=$1 AND o.binding_id=$2 AND NOT o.copied AND o.identity_key=p.identity_key
         AND o.id=(p.head->>'observation_id')::uuid`, [...scope, displaced.map(row => row.current_record_id)]);
@@ -203,7 +198,7 @@ async function rollbackCopy(c: ClientBase, owner: string, binding: RecordBinding
   return { removed };
 }
 
-export async function copyAdapterRecords(client: ClientBase, owner: string, bindingId: string, mode: CopyMode, mapping?: unknown, maxRows = 100_000, allowReaderOverflow = false) {
+export async function copyAdapterRecords(client: ClientBase, owner: string, bindingId: string, mode: CopyMode, mapping?: unknown, maxRows = 100_000) {
   if (!["dry-run","apply","rollback"].includes(mode)) throw new Error("Invalid copy mode");
   if (!Number.isSafeInteger(maxRows) || maxRows < 1 || !Number.isSafeInteger(maxRows + 1)) throw new Error("Invalid copy ceiling");
   // Take the binding lock before reading history. At READ COMMITTED a delivery that
@@ -219,14 +214,6 @@ export async function copyAdapterRecords(client: ClientBase, owner: string, bind
     const existing = Number(counts.count);
     if (existing > maxRows) throw new Error("Binding exceeds copy ceiling");
     const result = mode === "rollback" ? await rollbackCopy(client, owner, binding) : await copy(client, owner, binding, mapping, maxRows, existing);
-    if (mode !== "rollback" && binding.definition.view?.listing && !allowReaderOverflow) {
-      // Count visible heads after projection, while the binding is still locked.
-      // Older issue children and repeated sightings do not consume reader rows.
-      const overflow = await client.query(`SELECT 1 FROM ${listingParents}
-        WHERE b.user_id=$1 AND b.id=$2 AND ${recordArticleGuard} AND ${latestIssueChild}
-        LIMIT 1 OFFSET $3`, [owner, bindingId, listingLimits.records]);
-      if (overflow.rowCount) throw new CopyReaderLimitError();
-    }
     await client.query(mode === "dry-run" ? "ROLLBACK" : "COMMIT");
     return result;
   } catch (error) {
@@ -235,9 +222,9 @@ export async function copyAdapterRecords(client: ClientBase, owner: string, bind
   }
 }
 
-export async function runOperatorCopy(owner: string, binding: string, mode: CopyMode, mapping?: unknown, maxRows?: number, allowReaderOverflow = false) {
+export async function runOperatorCopy(owner: string, binding: string, mode: CopyMode, mapping?: unknown, maxRows?: number) {
   const client = new Client({ connectionTimeoutMillis: 5000 });
   await client.connect();
-  try { return await copyAdapterRecords(client, owner, binding, mode, mapping, maxRows, allowReaderOverflow); }
+  try { return await copyAdapterRecords(client, owner, binding, mode, mapping, maxRows); }
   finally { await client.end(); }
 }

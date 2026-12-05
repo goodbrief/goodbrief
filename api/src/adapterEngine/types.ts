@@ -78,7 +78,7 @@ export interface Definition {
   notApplicable?: { subject?: string[]; body?: string[] };
   emptyResult?: { when: "noItems" } | { when: "marker"; marker: string };
   library?: Projection;
-  view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; population?: "observations" | "latestPerListing"; pipeline: Ref<ViewStep>[] }[] };
+  view?: { searchFields?: string[]; listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; population?: "observations" | "latestPerListing"; pipeline: Ref<ViewStep>[] }[] };
   prompts?: { instruction: string };
   network?: Network;
   resolveLinks?: Ref<"resolveRedirects">;

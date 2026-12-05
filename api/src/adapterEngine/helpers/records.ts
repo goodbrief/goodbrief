@@ -36,12 +36,12 @@ export function rangePredicate(p: Params["plausibleRange"], pointer: string) {
   };
 }
 
-export function dedupByFields(p: Params["dedupByFields"], rows: Row[]) {
+export function dedupByFields(p: Params["dedupByFields"], rows: Row[], matchMissing = false) {
   const seen = new Map<string, number>();
   const selected: { row: Row; time?: number }[] = [];
   for (const row of rows) {
     const parts = p.fields.map(field => row[field]);
-    const key = parts.includes(undefined) ? undefined : JSON.stringify(parts);
+    const key = !matchMissing && parts.includes(undefined) ? undefined : JSON.stringify(parts);
     const i = key === undefined ? undefined : seen.get(key);
     const time = dateValue(row, p);
     if (i === undefined) {

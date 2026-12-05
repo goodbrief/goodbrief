@@ -68,7 +68,7 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
         check(await byRole("table", block.label).getByRole("row").evaluateAll(rows => rows.map(r => [...r.cells].map(c => c.innerText))),
           [["Group", ...block.columns], ...block.rows.map(r => [r.label, ...r.values.map(display)])], block.label);
       } else if (block.kind === "trend") {
-        check(await region.locator("p").innerText(), display(block.value), block.label);
+        check(await region.locator("p").innerText(), block.value ? { up: "↑ up", down: "↓ down", flat: "→ flat" }[block.value] : "—", block.label);
       } else {
         await chart(block, region, step === "01-alerts");
       }

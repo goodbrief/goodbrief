@@ -52,6 +52,7 @@ async function seedAccount(db: Pool, user: string) {
   await db.query(`INSERT INTO adapter_record_observations(id, user_id, binding_id, definition_version_id, observation_key,
     input_id, card_index, identity_key, observed_at, fields, current_record_id)
     VALUES ($1,$2,$3,$4,$5,'issue',0,$5,now(),'{}',$6)`, [observation, user, binding, current, digest, record]);
+  await db.query("INSERT INTO adapter_view_cache(user_id,binding_id,slot,cache_key,revision,body) VALUES ($1,$2,1,'fixture',0,'{}')",[user,binding]);
   await db.query(`INSERT INTO adapter_record_values(user_id, binding_id, observation_id, field_name, filterable, value_num)
     VALUES ($1,$2,$3,'price',true,12)`, [user, binding, observation]);
   await db.query(`WITH copy AS (
@@ -124,7 +125,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
     expect(await listListingBindings(user)).toHaveLength(1);
     const before = await counts(owner, user);
     const adapters = Object.keys(before).filter(table => table.startsWith("adapter_") || table === "feed_adapter_bindings");
-    expect(adapters).toHaveLength(13);
+    expect(adapters).toHaveLength(14);
     const kept = await counts(owner, bystander);
     for (const table of adapters) {
       expect(before[table], table).toBeGreaterThan(0);

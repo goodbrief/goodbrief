@@ -720,6 +720,68 @@ Enumerate ALL retained records of one supported collection, newest first. No imp
       "type": "string",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
+    "binding_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "in",
+              "contains",
+              "eq",
+              "lt",
+              "lte",
+              "gt",
+              "gte"
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "maxItems": 32
+              },
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "number",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "op",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 8
+    },
+    "until": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Exclusive upper bound; ISO-8601 with timezone."
+    },
     "query": {
       "type": "string",
       "maxLength": 500,
@@ -745,7 +807,7 @@ Enumerate ALL retained records of one supported collection, newest first. No imp
 
 </details>
 
-<!-- Discovery fingerprint: f4f70c2e8b0cc1a6c4185a7eb05a17092b14ce424b98f64ed4616ff6914e9a8e -->
+<!-- Discovery fingerprint: 8985166e80f137a9a4dab627ad8d2403c67838a30d2237a8105f5e3ed271f561 -->
 
 ## list_recap_editions
 

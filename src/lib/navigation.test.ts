@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readRoute, writeRouteField } from "./navigation";
 
 describe("durable navigation URLs", () => {
+  it("keeps listing state scoped to the open feed", () => {
+    const link = "?feed=sample&listings=1&listingState=%7B%22page%22%3A2%7D";
+    expect(readRoute(link)).toMatchObject({ feed: "sample", listings: "1", listingState: '{"page":2}' });
+    expect(readRoute(writeRouteField(link, "feed", "another"))).toMatchObject({ listings: null, listingState: "" });
+    expect(writeRouteField(link, "listings", null)).toBe("?feed=sample");
+  });
   it("round trips recap filters and clears them when leaving What's New", () => {
     const url=writeRouteField("?view=whatsnew","recapKind","episodes");
     expect(readRoute(url).recapKind).toBe("episodes");

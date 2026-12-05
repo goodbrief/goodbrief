@@ -1,84 +1,46 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ListingDefinition } from "../../../api/src/adapterEngine/listing/types";
-import { ListingView } from "./ListingView";
+import { MemoryRouter } from "react-router-dom";
+import { AppRouteProvider } from "@/hooks/useAppRoute";
+import ListingView from "./ListingView";
+import { http } from "@/lib/http";
 
-// A browser cannot load the server-side redirect resolver or its Node transport.
-vi.mock("../../../api/src/adapterEngine/helpers/resolveRedirects", () => {
-  throw new Error("ListingView imported the server redirect resolver");
+vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => null }));
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it("loads only a page, defers statistics and keeps their request independent of pagination", async () => {
+  const path = "/records/listings/sample";
+  const page = {
+    label: "Stock", icon: "list", sortFields: ["quantity"], hasStatistics: true, filters: [], appliedFilters: {}, search: true,
+    page: 1, pages: 2, total: 51, cards: [{ title: "First item", badges: [] }]
+  };
+  const get = vi.spyOn(http, "get").mockImplementation(async (url, options) => {
+    const state = JSON.parse(String(options.query.state));
+    if (url.endsWith("/statistics")) return [{ kind: "summary", label: "Supply", values: [{ label: "Count", value: state.q ? 1 : 51 }] }];
+    return { ...page, page: state.page ?? 1, cards: [{ title: state.page === 2 ? "Last item" : "First item", badges: [] }] };
+  });
+  render(<MemoryRouter><AppRouteProvider><ListingView path={path} /></AppRouteProvider></MemoryRouter>);
+  expect(await screen.findByText("First item")).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Show statistics" }));
+  expect(await screen.findByText("Supply")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Last item")).toBeVisible();
+  expect(get.mock.calls.filter(([url]) => url.endsWith("/statistics"))).toHaveLength(1);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "desk" } });
+  await waitFor(() => expect(get.mock.calls.filter(([url]) => url.endsWith("/statistics"))).toHaveLength(2));
+  expect(await screen.findByText("First item")).toBeVisible();
 });
 
-afterEach(cleanup);
-
-const view: ListingDefinition = {
-  version: 1, label: "Workshop classifieds", icon: "grid",
-  card: { title: "title", subtitle: "note", price: "price", image: "photo", link: "url", badges: ["category"] },
-  dedup: { label: "Combine editions", step: { helper: "dedupByFields", params: {
-    fields: ["title"], dateField: "listed", keep: "latest", order: "input",
-  } } },
-  filters: [
-    { kind: "contains", name: "query", label: "Find a title", step: { helper: "normalizeText", params: { field: "title" } } },
-    { kind: "range", name: "price", label: "Price", step: { helper: "plausibleRange", params: { field: "price" } } },
-  ],
-  statistics: [
-    { kind: "summary", label: "Summary", measures: [{ label: "Count", step: { helper: "count", params: {} } }] },
-    { kind: "groupedTable", label: "By category", group: { helper: "groupByField", params: { field: "category" } },
-      measures: [{ label: "Maximum", step: { helper: "max", params: { field: "price" } } }] },
-  ],
-};
-const deps = { timeZone: "UTC", now: Date.parse("2024-05-01"),
-  network: { allowedOrigins: ["https://example.com"], pathPrefixes: ["/list"] } };
-const desk = { title: "<em>Desk</em>", note: "Desk edition", price: 12, listed: "2024-03-01", category: "Furniture",
-  url: "https://example.com/list/desk", photo: "https://example.com/list/photo" };
-
-it("renders literal content and permits only safe links and lazy images within the owner's URL policy", () => {
-  const { container } = render(<ListingView viewDefinition={view} deps={deps} records={[
-    desk, { ...desk, title: "Shelf", photo: "http://example.com/list/photo", url: "javascript:void(0)" },
-    { ...desk, title: "Lamp", photo: "https://example.org/list/photo", url: "https://example.com/listing/off-path" },
-  ]} />);
-  expect(screen.getByRole("region", { name: view.label })).toBeInTheDocument();
-  const link = screen.getByRole("link", { name: "<em>Desk</em>" });
-  expect(link).toHaveAttribute("href", desk.url);
-  expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  expect(container.querySelector("em")).toBeNull();
-  expect(screen.getAllByRole("link")).toHaveLength(1);
-  const images = container.querySelectorAll("img");
-  expect(images).toHaveLength(1);
-  expect(images[0]).toHaveAttribute("loading", "lazy");
-  expect(images[0]).toHaveAttribute("src", desk.photo);
-  expect(images[0]).toHaveAttribute("referrerpolicy", "no-referrer");
-  expect(images[0]).toHaveAttribute("crossorigin", "anonymous");
-});
-
-it("updates cards, counts and grouped statistics on filter, dedup and clear", () => {
-  render(<ListingView viewDefinition={view} deps={deps} records={[
-    desk, { ...desk, price: 38, listed: "2024-04-01" }, { ...desk, title: "Lamp", category: "Lights", price: 1 },
-  ]} />);
-  fireEvent.click(screen.getByLabelText("Combine editions"));
-  expect(screen.getByRole("status")).toHaveTextContent("2 listings");
-  fireEvent.change(screen.getByLabelText("Find a title"), { target: { value: "dEsK" } });
-  expect(screen.getByRole("status")).toHaveTextContent("1 listing");
-  expect(within(screen.getByRole("table")).getByRole("cell", { name: "38" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "15" } });
-  expect(within(screen.getByRole("table")).getByRole("cell", { name: "12" })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "15" } });
-  expect(screen.getByRole("status")).toHaveTextContent("0 listings");
-  fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "" } });
-  fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "" } });
-  fireEvent.change(screen.getByLabelText("Find a title"), { target: { value: "" } });
-  expect(screen.getByRole("status")).toHaveTextContent("2 listings");
-});
-
-it("allows an unbroken badge to wrap inside the listing card", () => {
-  const category = "x".repeat(120);
-  render(<ListingView viewDefinition={view} deps={deps} records={[{ ...desk, category }]} />);
-  // jsdom checks the wrapping rule. The browser verifier measures the card.
-  expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("[overflow-wrap:anywhere]");
-});
-
-it("omits transport URLs copied into captions and grouped labels", () => {
-  const tracking = "https://click.example.com/open?id=sample";
-  render(<ListingView viewDefinition={view} deps={deps} records={[{ ...desk, note: tracking, category: tracking }]} />);
-  expect(screen.queryByText(tracking)).toBeNull();
-  expect(within(screen.getByRole("table")).getByRole("rowheader", { name: "—" })).toBeInTheDocument();
+it.each(["{", '{"filters":{"quantity":null}}'])("recovers from invalid URL state", async encoded => {
+  const get = vi.spyOn(http, "get").mockResolvedValue({
+    label: "Stock", icon: "list", sortFields: [], filters: [], total: 0, pages: 1, cards: [],
+  });
+  render(<MemoryRouter initialEntries={["/?" + new URLSearchParams({ listingState: encoded })]}>
+    <AppRouteProvider><ListingView path="/records/listings/feed/sample" /></AppRouteProvider>
+  </MemoryRouter>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Invalid listing view");
+  expect(get).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reset listing view" }));
+  expect(await screen.findByText("0 listings")).toBeVisible();
 });

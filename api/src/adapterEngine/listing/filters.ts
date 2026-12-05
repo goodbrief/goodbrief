@@ -1,3 +1,4 @@
+import { readMoney } from "../money.js";
 import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { timeWindows, type FilterValue, type ListingFilter } from "./types.js";
@@ -40,7 +41,10 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
         value = { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
         const params = { ...filter.step.params, min: min ?? -Infinity, max: max ?? Infinity, inclusive: true };
         const check = params.min <= params.max && localRegistry.plausibleRange.compile(params, "").run;
-        matches = row => !!check && check(row, clock);
+        matches = row => {
+          const field = filter.step.params.field, n = readMoney(row[field])?.amount ?? row[field];
+          return filter.includeMissing && typeof n !== "number" || !!check && check({ [field]: n }, clock);
+        };
       }
       break;
     }

@@ -1,86 +1,64 @@
-import { useMemo, useState } from "react";
-import { Grid2X2, List, Tag } from "lucide-react";
-import { containsPolicyUrl } from "../../../api/src/adapterEngine/urls";
-import { computeListingView } from "../../../api/src/adapterEngine/listing/compute";
-import type { FilterValue, ListingDefinition, ListingDeps, ListingState, TimeWindow } from "../../../api/src/adapterEngine/listing/types";
-import type { Row } from "../../../api/src/adapterEngine/helpers/types";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useMemo, useState, type SetStateAction } from "react";
+import { useRouteField } from "@/hooks/useAppRoute";
+import { validateControl } from "../../../api/src/lib/mcpControlSchema";
+import { listingStateSchema } from "../../../api/src/adapterEngine/listing/stateSchema";
+import { ApiError, http } from "@/lib/http";
+import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { ListingPage } from "../../../api/src/adapterEngine/listing/types";
+import type { ListingState, StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
+import { ListingPanel } from "./ListingPanel";
 import { ListingStatistics } from "./ListingStatistics";
 
-export interface ListingViewProps {
-  viewDefinition: ListingDefinition;
-  records: readonly Row[];
-  deps: ListingDeps;
+function useListingRequest<T>(path: string, query: string, enabled: boolean) {
+  const [result, setResult] = useState<{ data?: T; key?: string; error?: string }>({});
+  const key = path + query;
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    http.get<T>(path, { query: { state: query }, signal: controller.signal, retry: false }).then(data => {
+      if (!controller.signal.aborted) setResult({ data, key });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 404) setResult({ key, error: "Listing unavailable." });
+      else setResult(prev => ({ data: prev.data, key, error: "The listing request failed." }));
+    });
+    return () => controller.abort();
+  }, [path, query, key, enabled]);
+  return { ...result, busy: result.key !== key, error: result.key === key ? result.error : undefined };
 }
 
-const icons = { grid: Grid2X2, list: List, tag: Tag };
-const windows: Record<TimeWindow, string> = {
-  all: "All dates", last3Months: "Last 3 months", last6Months: "Last 6 months",
-  last12Months: "Last 12 months", last24Months: "Last 24 months",
-};
+function readListingState(encoded: string): ListingState | null {
+  if (!encoded) return {};
+  try {
+    const parsed = JSON.parse(encoded);
+    validateControl(parsed, listingStateSchema);
+    return parsed;
+  } catch { return null; }
+}
 
-export function ListingView({ viewDefinition, records, deps }: ListingViewProps) {
-  const [state, setState] = useState<ListingState>({});
-  const model = useMemo(() => computeListingView(viewDefinition, records, state, deps), [viewDefinition, records, state, deps]);
-  const Icon = icons[model.icon];
-  function change(name: string, value: FilterValue) {
-    setState(prev => ({ ...prev, page: 1, filters: { ...prev.filters, [name]: value } }));
-  }
-  return <section aria-label={model.label} className="min-w-0 space-y-5">
-    <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon aria-hidden size={18} />{model.label}</h2>
-    <div className="flex flex-wrap items-end gap-3">{model.filters.map(({ kind, name, label, options }) => {
-      const raw = state.filters?.[name];
-      if (kind === "range") {
-        const range = typeof raw === "object" ? raw : {};
-        return <fieldset key={name}><legend>{label}</legend><div className="flex gap-2">
-          {(["min", "max"] as const).map(side => <label key={side} className="w-24 text-sm">
-            {side === "min" ? "Minimum" : "Maximum"}
-            <Input type="number" step="any" value={range[side] ?? ""} onChange={e =>
-              change(name, { ...range, [side]: e.target.value === "" ? undefined : e.target.valueAsNumber })} />
-          </label>)}</div></fieldset>;
-      }
-      if (kind === "contains") return <label key={name}>{label}
-        <Input maxLength={128} value={typeof raw === "string" ? raw : ""} onChange={e => change(name, e.target.value)} />
-      </label>;
-      const time = kind === "timeWindow";
-      const value = Object.prototype.hasOwnProperty.call(model.appliedFilters, name)
-        ? String(model.appliedFilters[name]) : time ? "all" : "";
-      // Prefix every real option so the empty choice cannot collide with listing text.
-      return <div key={name}><span>{label}</span><Select value={"v" + value} onValueChange={v => change(name, v.slice(1))}>
-        <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
-        <SelectContent>{(time ? options : ["", ...options.filter(option => !containsPolicyUrl(option))]).map(option =>
-          <SelectItem key={option} value={"v" + option}>{time ? windows[option] : option || "All"}</SelectItem>)}</SelectContent>
-      </Select></div>;
-    })}
-      {viewDefinition.dedup && <label className="flex items-center gap-2">
-        <input type="checkbox" checked={model.dedup} onChange={e => {
-          const dedup = e.target.checked;
-          setState(prev => ({ ...prev, page: 1, dedup }));
-        }} />{viewDefinition.dedup.label}
-      </label>}
-    </div>
-    <p role="status">{model.total} {model.total === 1 ? "listing" : "listings"}</p>
-    <ul aria-label="Listings" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{model.cards.map((card, i) =>
-      <li key={i} className="min-w-0"><Card><CardContent className="space-y-2 break-words p-4">
-        {card.image && <img src={card.image} alt="" loading="lazy" crossOrigin="anonymous" referrerPolicy="no-referrer"
-          className="h-32 w-full rounded object-cover" />}
-        <h3 className="font-medium">{card.link ?
-          <a href={card.link} target="_blank" rel="noopener noreferrer" className="underline">{card.title || "View listing"}</a>
-          : card.title}</h3>
-        {card.subtitle && <p className="text-sm text-muted-foreground">{card.subtitle}</p>}
-        {card.price && <p>{card.price}</p>}
-        {card.badges.length > 0 && <div className="flex flex-wrap gap-1">{card.badges.map((b, j) =>
-          <Badge key={j} variant="secondary" className="[overflow-wrap:anywhere]">{b}</Badge>)}</div>}
-      </CardContent></Card></li>)}</ul>
-    {model.pages > 1 && <nav aria-label="Listing pages" className="flex items-center gap-2">
-      <Button variant="outline" disabled={model.page === 1} onClick={() => setState(prev => ({ ...prev, page: model.page - 1 }))}>Previous</Button>
-      <span>{model.page} / {model.pages}</span>
-      <Button variant="outline" disabled={model.page === model.pages} onClick={() => setState(prev => ({ ...prev, page: model.page + 1 }))}>Next</Button>
-    </nav>}
-    {model.statistics.map((block, i) => <ListingStatistics key={i} block={block} />)}
-  </section>;
+export default function ListingView({ path }: { path: string }) {
+  const { zone } = useReaderTimeZone();
+  const [encoded, setEncoded] = useRouteField("listingState", true);
+  const state = useMemo(() => readListingState(encoded), [encoded]);
+  const setState = (update: SetStateAction<ListingState>) => {
+    setEncoded(previous => JSON.stringify(typeof update === "function" ? update(readListingState(previous) ?? {}) : update));
+  };
+  const [expanded, setExpanded] = useState(false);
+  const page = useListingRequest<ListingPage>(path, JSON.stringify({ ...state, zone }), !!state);
+  const stats = useListingRequest<StatisticBlock[]>(path + "/statistics",
+    JSON.stringify({ filters: state?.filters, dedup: state?.dedup, q: state?.q, zone }), expanded && !!state);
+  const reset = encoded && <Button variant="outline" onClick={() => setEncoded("")}>Reset listing view</Button>;
+  if (!state) return <div><p role="alert">Invalid listing view.</p>{reset}</div>;
+  if (page.error && !page.data) return <div><p role="alert">{page.error}</p>{reset}</div>;
+  if (!page.data) return <p role="status">Loading listings…</p>;
+  return <div className="min-w-0 space-y-4">
+    {page.error && <div><p role="alert">{page.error} Adjust the filters to try again.</p>{reset}</div>}
+    <ListingPanel model={page.data} state={state} setState={setState} busy={page.busy} />
+    {page.data.hasStatistics && <Button variant="outline" aria-expanded={expanded}
+      onClick={() => setExpanded(open => !open)}>{expanded ? "Hide statistics" : "Show statistics"}</Button>}
+    {expanded && (stats.error ? <p role="alert">{stats.error}</p> : stats.busy ? <p role="status">Loading statistics…</p> :
+      stats.data?.map((block, i) => <ListingStatistics key={i} block={block} onSelect={(name, value) =>
+        setState(prev => ({ ...prev, page: 1, filters: { ...prev.filters, [name]: value } }))} />))}
+  </div>;
 }

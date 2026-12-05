@@ -100,8 +100,10 @@ The public app mounts the PostgreSQL search and listing handlers.
 The full router and its dedicated MCP tools remain an integration contract.
 
 Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
-List and search accept `feed_id`, `limit` (1–100, default 25) and `cursor`. Pass the returned
-`next_cursor` with the same filters to continue. Search matches literal text in title and summary.
+List and search accept `feed_id`, `limit` (default 25) and `cursor`. List pages have at most
+100 records, HTTP search pages at most 500. Pass the returned `next_cursor` with the same
+filters. Literal search uses `view.listing.searchFields`, then `view.searchFields`,
+then title and description for older definitions.
 Each record exposes its ID, feed ID, binding ID, creation time, title and summary as JSON.
 The MCP tools `list_adapter_records`, `search_adapter_records` and `fetch_adapter_record`
 use the same service and require `articles:read`. Render record strings as untrusted text.
@@ -112,10 +114,12 @@ query string, for example
 `[{"field":"price","op":"lte","value":1200},{"field":"city","op":"contains","value":"Port"}]`.
 Up to eight filters are ANDed. Numeric and money fields accept numeric `eq`, `lt`, `lte`,
 `gt` and `gte` bounds in the declared unit or currency. Text and enum fields accept
-exact `eq` and case-insensitive literal `contains`. Only pinned, filterable fields
+exact `eq`, membership `in` (a list of up to 32 strings) and case-insensitive literal `contains`. Only pinned, filterable fields
 qualify. The reply adds scalar filterable facts in `fields` (including typed money) and
-a nullable `canonical_url`. The cursor continues in descending immutable
-`(created_at, id)` order and is scoped to the owner and query.
+a nullable `canonical_url`. `total_count` covers all matches before the cursor. Optional
+`since` (inclusive) and `until` (exclusive) bound observation time. Ordering defaults to
+immutable creation time with ID as tie breaker. Set `sort=observed_at` for newest event
+first. Cursors are scoped to the owner and query.
 
 In the full router, POST `/reprocess` with JSON UUID fields `feed_id`, `binding_id` and `request_id`.
 An accepted request returns HTTP 202. Reuse the request ID for retries against the same
@@ -232,19 +236,135 @@ Time series and trends use `groupByPeriod` with the reader's injected time zone.
 Histograms can apply `percentileClip` before counting buckets. See the
 [listing types](../api/src/adapterEngine/listing/types.ts) for all block shapes.
 
-Pass a validated listing, its owner's coerced records, reader state and
-`{now, timeZone, network}` to `computeListingView`. Supply epoch milliseconds
-and the owning definition's normalized URL policy. Omitting the policy suppresses
-links and images. Input is limited to 5,000 records and 8,388,608 UTF-16 code
-units of field text. Statistics cover all matching records, independent of
-the one-based card page (default 50, maximum 200). In the reader, open an eligible newsletter or crawler feed and choose **Listings**
-in its header. Registered newsletter views retain their own navigation. The reader
-checks `GET /api/adapter-records/listings` once per reader session on the first
-eligible feed. It returns only feed and binding IDs with a
-pinned listing definition and at least one owned record. An empty or unavailable
-check leaves the entry hidden. Opening it loads the latest-per-listing population
-for that binding. Populations beyond the display limits show a message instead
-of partial totals.
+### Paged listing reader
+
+Use `/?feed=<feedId>&listings=1` to link directly to a feed's engine Listings view.
+The feed's **Listings** link opens this address. A signed-out reader signs in at the
+same URL. The dialog opens after the usual account checks. Copy the address bar to
+share the current search, filters, sort and page. These controls update the optional
+`listingState` query parameter (URL-encoded JSON). Closing the dialog returns to the
+feed and clears that state. A legacy redirect only needs the feed ID. For example,
+`/?feed=<feedId>&listings=1&listingState=%7B%22page%22%3A2%7D` opens page two.
+
+The entry discovers available feeds at `GET /api/adapter-records/listings`. Direct links
+skip discovery. `GET /api/adapter-records/listings/feed/:feedId` resolves the current
+binding against the authenticated owner and reads a page. Foreign feeds, missing feeds
+and feeds without readable listings all return the same 404. The binding-ID route
+`GET /api/adapter-records/listings/:binding` is also supported. Append `/statistics`
+to either route to aggregate the matching population when the reader expands statistics.
+Both accept a JSON-encoded `state` query parameter. For example:
+
+```json
+{"page":2,"pageSize":50,"filters":{"price":{"min":20}},"sort":{"field":"price","direction":"asc"},"q":"desk","zone":"UTC"}
+```
+
+Pages start at one, default to 50 cards and accept up to 200. The default order is newest
+observation followed by record ID. Declared visible filterable fields support both sort
+directions and put missing values last. A binding can set `population` to `observations`
+to include earlier and unresolved sightings. The default is `latestPerListing`.
+Re-pinning to a later version of the same definition keeps the binding's records and
+observations, including copied and pending sightings. Pages, chart windows, yearly
+comparisons, monthly series and record search read the same stored history. A field
+retains its value when its name and declared type match the source revision.
+A missing, removed or retyped field reads as missing (SQL null), even when the old
+and new types share a storage format. Record IDs and observation timestamps survive
+the re-pin. For records predating observation capture with no known source revision,
+only fields compatible across all possible source revisions are retained in reads.
+
+All reader routes require an owner session and support private ETag revalidation.
+The offline fixture helper `computeListingView` retains its input bounds.
+
+### Declaring listing statistics
+
+The original array of blocks remains supported. Use the object form for derived
+ratios and a statistics-only population. For example:
+
+```json
+{
+  "ratios": [{"name":"unitPrice","numerator":"price","denominator":"quantity","decimals":2}],
+  "eligibility": [{"field":"category","equals":"sale"},{"field":"price","min":10,"ignoreZero":true}],
+  "blocks": [
+    {"kind":"summary","label":"Supply","measures":[
+      {"label":"Items","step":{"helper":"count","params":{}}},
+      {"label":"Upper quartile","step":{"helper":"percentile","params":{"field":"unitPrice","fraction":0.75}}}]},
+    {"kind":"yearly","label":"Annual prices","dateField":"listed","sampleField":"unitPrice","minSample":10,"minYears":2,
+     "measures":[{"label":"Median","step":{"helper":"median","params":{"field":"unitPrice","variant":"upper"}}}]}
+  ]
+}
+```
+
+Ratios accept numeric or money fields. A missing or zero operand has no ratio.
+Omit `decimals` for raw division. Declare a second rounded ratio if the exclusion
+floor and displayed measures need different precision. Numeric eligibility bounds
+are inclusive and preserve missing values. `ignoreZero` also preserves zero.
+A measure can request `positiveOnly` and display precision `decimals`. A block's
+`sampleField` requires a known numeric value for every row in that block.
+
+A grouped table accepts a zero-based `orderMeasure` for descending order,
+`chartMeasure` for a bar chart, `missingLabel`, `filteredMinimum` for a narrowed
+sample, and an enum `selectFilter` for drill-down. A monthly series with a
+`comparisonFilter` overlays the matching and all-group series when a group is selected.
+The comparison includes the first populated month. A separate trend block can
+drop that month and compare rounded means. Set `minPoints` to 2 on a series to suppress
+a single-point chart. Set `emptyValue` to `"flat"` on a trend for a neutral arrow when data is absent. A yearly block computes each metric
+and its percentage change from the preceding represented year. Counts stay absolute.
+
+A histogram accepts a fixed width or `niceSteps`. Optional `sizing` configures
+`low` and `high` percentile fractions for the sizing span, `target` bin count,
+`increment` for widths beyond the last step, `overflow` lower bound, `minSample`
+and `minBins`. Both tails contribute to the counts. `clip` separately supports
+discarding tails before binning. See the [capability inventory](adapters-listing-parity.md).
+
+`searchFields` declares visible text, enum, numeric or money fields. Put it under
+`view` to support collections without a card layout, or under `view.listing` to
+override it for that binding. Numeric money searches use the amount. A range filter
+can set `includeMissing`. Enum selectors may set `minimumOptions` to a sample
+threshold across eligible rows in the current window. A high-cardinality selector
+allows typing any value and suggests the first 200 groups. `dedupBeforeFilters`
+keeps the same earliest or latest representative across window changes. Calendar
+windows include the reader's current local date and clamp at shorter month ends.
+Dates fall back through the configured fallback field to creation time.
+
+### Upgrading the listing reader
+
+Fresh installations load `tools/dev/schema.sql` and the standard runtime grants.
+The baseline already includes these migrations. For an existing database with
+the ingestion, records and authoring migrations (including the baseline at
+`6835587`), first apply the [recap module migration](recap-modules-migration.md#up)
+if it is missing. Then apply the missing listing steps once, in the order below,
+before starting the combined API or copy CLI. Run `psql -X -v
+ON_ERROR_STOP=1` as the schema owner in `tools/db/migrations/`. Supply
+`-v runtime_role="$GOODBRIEF_RUNTIME_ROLE"` for privileges files.
+
+| Order | Schema file | Runtime grants |
+| --- | --- | --- |
+| 1 | `adapter-copy-head.up.sql` | Existing record table grants |
+| 2 | `adapter-issue-copy.up.sql` | `adapter-issue-copy-privileges.sql` |
+| 3 | `adapter-listing-pages.up.sql` | `adapter-listing-pages-privileges.sql` |
+| 4 | `adapter-listing-history.up.sql` | `adapter-listing-history-privileges.sql` |
+
+Use `--single-transaction` for each copy migration and its grants together.
+The two listing migrations manage their own transactions. Apply each one's
+grants immediately afterward. Allow time to build indexes and backfill
+provenance and searchable fields on existing records.
+
+For a full reversal, roll back binding copies using the combined CLI, stop
+writers and restore the earlier application. Apply the corresponding
+`.down.sql` files in reverse order, using a transaction for each copy
+migration. The copy down scripts refuse to discard active lineage or displaced
+live heads. To return to the pre-recap baseline, finish with the
+[recap downgrade](recap-modules-migration.md#compatibility-and-down) after
+exporting any required edition and revision history. An installation retaining
+the copy tools can stop after reversing listing-history and listing-pages.
+
+A re-pin selects new cache keys for pages and statistics. A binding revision advances
+in the same transaction as an issue-copy link, record or observation
+insert, update or delete. A shared binding lock protects the read and cache fill.
+Each binding retains up to 64 hashed slots shared by pages and summaries. The
+key includes the owner, definition pin, canonical query, reader zone and calendar
+day. Cache hits require the current revision. Responses larger than 512 KiB bypass
+storage. The response limit is 8 MiB per request. The benchmark command is `node tools/perf/listing-view.mts` with a
+disposable local `MCP_TEST_DATABASE_URL`.
 
 ### HTML card layouts and observation statistics
 
@@ -371,8 +491,7 @@ Records whose article was deleted retain a null link.
 Search and clustering use the binding's publication marker, including after a binding
 is paused. Inclusion requires explicit opt-in. The fixed MCP
 `adapter_record` collection requires `articles:read`, verifies the feed, binding,
-version, definition and optional article, and indexes only the `title` and
-`description` text fields. Shadow previews are available only in run storage.
+version, definition and optional article, and indexes the declared search fields. Shadow previews are available only in run storage.
 
 ### Issue articles and replay
 
@@ -629,12 +748,8 @@ performs the same writes as apply, reports matched and newly inserted counts,
 then rolls back. A duplicate source ID, invalid row, exceeded ceiling or
 statement failure aborts the whole command.
 
-If the binding has a Listings view, dry-run and apply also check its resulting
-latest-per-listing row count. Above 5,000, the transaction aborts. Pass
-`--allow-reader-overflow` to the command only if the Listings cards, filters
-and statistics can be taken offline until the paged reader is installed. This
-check covers the record cap. The reader also enforces field and text limits.
-Rollback needs no reader override.
+Listings pages and statistics cover the full binding after a copy. Page size
+and serialized response size remain bounded independently of the copy ceiling.
 
 For a `resolved.listingId` definition with canonical path templates, map both the
 listing ID and the resolver's URL field (`detailLink` when declared as a URL,
@@ -674,9 +789,12 @@ rehearsals. The 9,327-row collision sample runs in both publication modes with
 the same 300 overlapping identities. The other item samples retain 150 live-only
 identities. Each rehearsal checks every head against ranked history and prints
 table fingerprints, replay inserts and apply and rollback times in milliseconds.
+The collision sample also measures reader pages, windowed statistics, cache
+revalidation and MCP exact counts. See the [measured results](adapters-listing-parity.md#copy-into-a-binding-with-live-deliveries).
 
 To withdraw this change, roll back the binding copies with this tool, stop
-writers, and restore the previous application version. As the baseline owner run
+writers, and restore the previous application version. Reverse listing-history and
+listing-pages first as described in [Upgrading the listing reader](#upgrading-the-listing-reader). Then run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-issue-copy.down.sql --file tools/db/migrations/adapter-copy-head.down.sql`.
 The migrations refuse to discard active lineage or a saved live head.
 

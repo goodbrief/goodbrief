@@ -101,7 +101,7 @@ describe.skipIf(!databaseUrl)("MCP reads with real PostgreSQL (isolated fixtures
 
   it("matches the runtime search expressions to the restored GIN indexes", async () => {
     const searches = libraryResources.filter(r => r.searchable !== false).map(resource => ({
-      kind: resource.kind, table: resource.from.split(" ")[0],
+      kind: resource.kind, table: resource.kind === "adapter_record" ? "adapter_records" : resource.from.split(" ")[0],
       expression: librarySearchExpression(resource).replace(/\br\./g, ""),
     }));
     searches.push({ kind: "recap", table: "digests", expression: recapSearchExpression.replace(/\bd\./g, "") },
@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)("MCP reads with real PostgreSQL (isolated fixtures
       for (const { kind, table, expression } of searches) {
         await client.query(`CREATE INDEX expected_expression ON ${table} USING gin (to_tsvector('simple'::regconfig,${expression}))`);
         const { rows } = await client.query(`SELECT pg_get_expr(indexprs, indrelid) AS expression FROM pg_index
-          WHERE indexrelid IN ('expected_expression'::regclass, $1::regclass)`, ["idx_mcp_search_" + kind]);
+          WHERE indexrelid IN ('expected_expression'::regclass, $1::regclass)`, [kind === "adapter_record" ? "adapter_record_declared_search" : "idx_mcp_search_" + kind]);
         expect(rows).toHaveLength(2);
         expect(rows[0].expression, kind).toBe(rows[1].expression);
         await client.query("DROP INDEX expected_expression");

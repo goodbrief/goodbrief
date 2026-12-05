@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util";
 import { open } from "node:fs/promises";
-import { CopyReaderLimitError, runOperatorCopy } from "../../api/src/adapterEngine/copyRecords.js";
+import { runOperatorCopy } from "../../api/src/adapterEngine/copyRecords.js";
 
 try {
   const { positionals: [mode, owner, binding, file, ...extra], values } = parseArgs({
-    allowPositionals: true, options: { "max-rows": { type: "string" }, "allow-reader-overflow": { type: "boolean" } },
+    allowPositionals: true, options: { "max-rows": { type: "string" } },
   });
   const limit = values["max-rows"];
   if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new Error("Invalid copy ceiling");
@@ -20,10 +20,9 @@ try {
       mapping = JSON.parse(buffer.toString("utf8", 0, bytesRead));
     } finally { await handle.close(); }
   }
-  console.log(JSON.stringify(await runOperatorCopy(owner, binding, mode, mapping, limit === undefined ? undefined : Number(limit),
-    values["allow-reader-overflow"])));
-} catch (error) {
+  console.log(JSON.stringify(await runOperatorCopy(owner, binding, mode, mapping, limit === undefined ? undefined : Number(limit))));
+} catch {
   // Database and parser errors may contain source data or connection details.
-  console.error(error instanceof CopyReaderLimitError ? error.message : "Copy failed. Verify mode, owner, binding, mapping, source data and database permissions.");
+  console.error("Copy failed. Verify mode, owner, binding, mapping, source data and database permissions.");
   process.exitCode = 1;
 }

@@ -1,11 +1,11 @@
-import { localRegistry } from "../helpers/localRegistry.js";
+import { dedupByFields } from "../helpers/records.js";
 import type { Row } from "../helpers/types.js";
 import { limits, listingLimits } from "../limits.js";
-import { readMoney, displayMoney } from "../money.js";
-import type { Value } from "../types.js";
-import { allowedUrl, containsPolicyUrl } from "../urls.js";
+import { readMoney } from "../money.js";
+import { cardFor } from "./card.js";
 import { listingFilter } from "./filters.js";
 import { statistic } from "./statistics.js";
+import { listingBlocks } from "./types.js";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "./types.js";
 const has = (row: object, key: string) => Object.prototype.hasOwnProperty.call(row, key);
 
@@ -39,30 +39,6 @@ function listingRows(records: readonly Row[]) {
   });
 }
 
-function display(value?: Value) {
-  if (value == null) return "";
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value !== "object") return String(value);
-  return displayMoney(value);
-}
-
-function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
-  const get = (key?: string) => key ? row[key] : undefined;
-  const text = (key?: string) => {
-    const value = display(get(key));
-    return containsPolicyUrl(value) ? "" : value;
-  };
-  const url = (key?: string) => {
-    const value = get(key);
-    return typeof value === "string" ? allowedUrl(deps.network, value)?.href ?? null : null;
-  };
-  return {
-    title: text(card.title), subtitle: text(card.subtitle), price: text(card.price),
-    image: url(card.image), link: url(has(row, "$canonicalUrl") ? "$canonicalUrl" : card.link),
-    badges: (card.badges ?? []).map(text).filter(Boolean),
-  };
-}
-
 // The API validates the definition once at the trust boundary. Only records
 // belonging to that definition and owner are supplied by the caller.
 export function computeListingView(view: ListingDefinition, records: readonly Row[], state: ListingState, deps: ListingDeps) {
@@ -73,9 +49,50 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
     state.filters && Object.prototype.hasOwnProperty.call(state.filters, filter.name) ? state.filters[filter.name] : undefined, rows, deps.now));
   const appliedFilters: Record<string, FilterValue> = Object.fromEntries(
     controls.filter(c => c.value !== undefined).map(c => [c.control.name, c.value]));
-  for (const { matches } of controls) if (matches) rows = rows.filter(matches);
   const dedup = !!view.dedup && (state.dedup ?? view.dedup.defaultEnabled ?? false);
-  if (dedup) rows = localRegistry.dedupByFields.compile(view.dedup.step.params, "").run(rows);
+  const deduplicate = (input: Row[]) => dedup ? dedupByFields(view.dedup.step.params, input, view.dedupBeforeFilters) : input;
+  const all = view.dedupBeforeFilters ? deduplicate(rows) : rows;
+  function filterRows(skip?: string) {
+    let result = all;
+    if (state.q) {
+      const needle = state.q.toLowerCase();
+      result = result.filter(r => (view.searchFields ?? ["title", "description"]).some(f => String(readMoney(r[f])?.amount ?? r[f] ?? "").toLowerCase().includes(needle)));
+    }
+    for (const { matches, control } of controls) if (matches && control.name !== skip) result = result.filter(matches);
+    return view.dedupBeforeFilters ? result : deduplicate(result);
+  }
+  rows = filterRows();
+  if (state.sort) {
+    const { field, direction } = state.sort;
+    rows = [...rows].sort((a, b) => {
+      const x = readMoney(a[field])?.amount ?? a[field], y = readMoney(b[field])?.amount ?? b[field];
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
+      return (x < y ? -1 : x > y ? 1 : 0) * (direction === "asc" ? 1 : -1);
+    });
+  }
+  const options = Array.isArray(view.statistics) ? undefined : view.statistics;
+  function eligible(input: Row[]) {
+    return input.map(row => {
+      const r: Row = Object.assign(Object.create(null), row);
+      for (const name of Object.keys(r)) {
+        const money = readMoney(r[name]);
+        if (money) { if (money.amount === null) delete r[name]; else r[name] = money.amount; }
+      }
+      for (const ratio of options?.ratios ?? []) {
+        const n = r[ratio.numerator], d = r[ratio.denominator];
+        if (typeof n === "number" && n && typeof d === "number" && d) {
+          r[ratio.name] = ratio.decimals === undefined ? n / d : Number((n / d).toFixed(ratio.decimals));
+        }
+      }
+      return r;
+    }).filter(r => (options?.eligibility ?? []).every(rule => {
+      const value = r[rule.field];
+      return rule.equals !== undefined ? value === rule.equals : typeof value !== "number" || (rule.ignoreZero && value === 0) ||
+        ((rule.min === undefined || value >= rule.min) && (rule.max === undefined || value <= rule.max));
+    }));
+  }
+  const sample = eligible(rows);
+  const advanced = !!state.q || controls.some(c => c.value !== undefined && ["range", "contains"].includes(c.control.kind));
 
   const pageSize = Number.isSafeInteger(state.pageSize) ? Math.max(1, Math.min(200, state.pageSize)) : 50;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -85,6 +102,13 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
     label: view.label, icon: view.icon ?? "list", page, pages, pageSize, total: rows.length, dedup,
     appliedFilters, filters: controls.map(c => c.control),
     cards: rows.slice(offset, offset + pageSize).map(row => cardFor(view.card, row, deps)),
-    statistics: (view.statistics ?? []).map(block => statistic(block, rows, deps.timeZone)),
+    statistics: listingBlocks(view).map(block => {
+      const name = block.kind === "timeSeries" && block.comparisonFilter;
+      const filter = name && view.filters.find(f => f.name === name);
+      const val = name && appliedFilters[name];
+      const comparison = filter && filter.kind === "enum" && typeof val === "string" && val
+        ? { rows: eligible(filterRows(name)), field: filter.step.params.field, value: val } : undefined;
+      return statistic(block, sample, deps.timeZone, advanced, comparison);
+    }),
   };
 }

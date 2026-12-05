@@ -6,7 +6,7 @@ const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint
 
 export const adapterRecordTools: ToolDefinition[] = [
   { name: "list_adapter_records", title: "List adapter records", description: "List your adapter records newest first, optionally within one feed.", inputSchema: recordInputs.list, annotations },
-  { name: "search_adapter_records", title: "Search adapter records", description: "Search titles and summaries of your adapter records for literal text.", inputSchema: recordInputs.search, annotations },
+  { name: "search_adapter_records", title: "Search adapter records", description: "Search declared record fields over full history with date bounds, exact totals and binding-scoped typed filters.", inputSchema: recordInputs.search, annotations },
   { name: "fetch_adapter_record", title: "Fetch adapter record", description: "Fetch one of your adapter records by ID.", inputSchema: recordInputs.fetch, annotations },
 ];
 

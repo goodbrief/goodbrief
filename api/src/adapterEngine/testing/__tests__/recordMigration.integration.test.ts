@@ -52,10 +52,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter migration rehearsal
     const db = new Client({ connectionString: fixture.runtimeUrl });
     async function up(name: string) {
       const grants = name === "copy-head" ? "" : migration(name, "-privileges.sql").split(':"runtime_role"').join(fixture.runtime);
-      await db.query("BEGIN;\n" + migration(name, ".up.sql") + grants + "\nCOMMIT");
+      await db.query("BEGIN;\n" + migration(name, ".up.sql").replace(/^BEGIN;\n|COMMIT;\n$/g, "") + grants + "\nCOMMIT");
     }
     async function down(name: string) {
-      await db.query("BEGIN;\n" + migration(name, ".down.sql") + "\nCOMMIT");
+      await db.query("BEGIN;\n" + migration(name, ".down.sql").replace(/^BEGIN;\n|COMMIT;\n$/g, "") + "\nCOMMIT");
     }
     await db.connect();
     try {
@@ -91,14 +91,20 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter migration rehearsal
           { indexname: "adapter_records_owner_page", indexdef: expect.stringContaining("(user_id, created_at DESC, id DESC)") },
         ]);
       await up("authoring");
+      const mainCatalog = await catalog(fixture);
       await up("copy-head");
       await up("issue-copy");
+      await up("listing-pages");
+      await up("listing-history");
       const upgraded = await catalog(fixture);
       expect(upgraded).toEqual(fresh);
       assertUnchanged(before, upgraded);
 
+      await down("listing-history");
+      await down("listing-pages");
       await down("issue-copy");
       await down("copy-head");
+      expect(await catalog(fixture)).toEqual(mainCatalog);
       await down("authoring");
       await down("records");
       expect(await catalog(fixture)).toEqual(a2);
@@ -107,7 +113,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter migration rehearsal
         .toEqual([{ retained: true }]);
       await down("ingestion");
       expect(await catalog(fixture)).toEqual(before);
-      for (const name of ["ingestion", "records", "authoring", "copy-head", "issue-copy"]) await up(name);
+      for (const name of ["ingestion", "records", "authoring", "copy-head", "issue-copy", "listing-pages", "listing-history"]) await up(name);
       expect(await catalog(fixture)).toEqual(fresh);
     } finally {
       await db.end();

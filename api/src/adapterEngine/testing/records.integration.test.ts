@@ -12,7 +12,8 @@ import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { chronologicalSearchSql } from "../../lib/articleSearch.js";
 import { reprocessRun } from "../reprocess.js";
 import { runDefinitionPreview } from "../preview.js";
-import { readReaderListing, type ViewQuery } from "../recordView.js";
+import { readReaderListing } from "../listing/service.js";
+import { type ViewQuery } from "../recordView.js";
 import { computeListingView } from "../listing/compute.js";
 import { lockRecordBinding, saveObservations } from "../observations.js";
 import { searchRecords } from "../recordSearch.js";
@@ -24,7 +25,7 @@ import { bindFeed, createDefinition, pauseBinding, readListingPopulation, resolv
 import { processNextRun, routeMail } from "../worker.js";
 import { validateDefinition } from "../validate.js";
 import type { Definition, Value } from "../types.js";
-import { rehearseHistoryCopy, type CopyScenario } from "./copyRehearsal.js";
+import { rehearseHistoryCopy, type CopyScenario } from "./__tests__/copyRehearsal.js";
 import { card, typedDefinition as definition, typedFields as fields } from "./__tests__/newsletterFixtures.js";
 
 let pool: Pool;
@@ -168,7 +169,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, db => { pool = db; });
 
 
-  it("reads all display pages at tied timestamps and refuses partial statistics above the view limit", async () => {
+  it("pages tied timestamps and counts the full population above the old display limit", async () => {
     const listing = { version: 1 as const, label: "Workshop listings", card: { title: "title" } };
     const s = await setup(false, undefined, { ...definition, view: { listing } });
     async function insert(start: number, end: number) {
@@ -177,12 +178,13 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
         FROM generate_series($5::integer,$6::integer) AS i`, [s.owner, s.feed, s.binding, early, start, end]);
     }
     await insert(1, 103);
-    const data = await readReaderListing(s.owner, s.binding);
-    expect(data.records).toHaveLength(103);
-    expect(new Set(data.records.map(row => row.title)).size).toBe(103);
-    expect(data.records.every(row => !Object.hasOwn(row, "quantity"))).toBe(true);
-    await insert(104, 5001);
-    await expect(readReaderListing(s.owner, s.binding)).rejects.toMatchObject({ status: 413 });
+    const read = async (page:number) => JSON.parse((await readReaderListing(s.owner,s.binding,{page})).body);
+    const pages = await Promise.all([read(1),read(2),read(3)]);
+    expect(pages.map(p=>p.cards.length)).toEqual([50,50,3]);
+    expect(new Set(pages.flatMap(p=>p.cards.map(card=>card.title))).size).toBe(103);
+    await insert(104,5001);
+    expect(await read(101)).toMatchObject({page:101,total:5001,cards:[{title:expect.any(String)}]});
+    await expect(readReaderListing("another-reader",s.binding)).rejects.toMatchObject({status:404});
   });
 
   it("retains individual cards and original indices, ignores redelivery and selects the newest observation", async () => {
@@ -477,13 +479,20 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
   const extended = process.env.COPY_PERF === "1";
   const sizes = extended ? [9327, 10_000, 20_000] : [9327];
   const scenarios: CopyScenario[] = sizes.map(size => ({ mode: "item", size, overlappingLive: 150, repeatedRows: 362 }));
-  const collisionSample = { size: 9327, overlappingLive: 300, repeatedRows: 363 };
+  const collisionSample = { size: 9327, overlappingLive: 300, repeatedRows: 362 };
   if (extended) scenarios.push({ mode: "item", ...collisionSample });
   scenarios.push({ mode: "issue", ...collisionSample });
   for (const scenario of scenarios) {
     const { mode, size, overlappingLive } = scenario;
     it(`rehearses a history copy of ${size} rows into a live ${mode} binding with ${overlappingLive} overlapping identities`, async () => {
-      const s = await setup(false, undefined, { ...definition, publish: { mode: mode === "item" ? "items" : "issue" } });
+      const s = await setup(false, undefined, { ...definition, publish: { mode: mode === "item" ? "items" : "issue" },
+        view: { listing: { version: 1, label: "Listings", card: { title: "title" }, searchFields: ["title"],
+          filters: [
+            { name: "title", label: "Title", kind: "contains", step: { helper: "normalizeText", params: { field: "title" } } },
+            { name: "period", label: "Period", kind: "timeWindow", step: { helper: "inTimeWindow", params: { window: "all", dateField: "listed" } } },
+          ],
+          statistics: [{ kind: "summary", label: "Inventory", measures: [{ label: "Count", step: { helper: "count", params: {} } }] }],
+        } } });
       for (let offset = 0; offset < 300; offset += 50) {
         const cards = Array.from({ length: 50 }, (_, j) => {
           const i = offset + j + 1;
@@ -582,6 +591,13 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
         WHERE user_id=$1`, [s.owner]);
       await client.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields,observed_at)
         VALUES ($1,$2,$3,$4,'{"title":"Original"}',$5)`, [s.owner,s.feed,s.binding,identity(["key"],{key:"b"}),early]);
+      const { rows: [pin] } = await client.query("SELECT definition_id FROM adapter_definition_versions WHERE id=$1", [s.version]);
+      const next = await saveVersion(s.owner, pin.definition_id, 1, { ...definition, name: "Revised listings" });
+      const session = new Context(new Request("https://example.org/confirm"));
+      session.set("userId", s.owner);
+      session.set("isCron", false);
+      await bindFeed(s.owner, { confirmed: true, feedId: s.feed, versionId: next.id, publishMode: "item",
+        mode: "active", includeInSearch: false }, session);
       const before = await snapshot();
       await client.query("CREATE TABLE displaced_copy(owner_key text,feed uuid,id int,seen date,label text,caption text)");
       await client.query("INSERT INTO displaced_copy VALUES ($1,$2,1,$3,'a','One'),($1,$2,2,$3,'b','Two')", [s.owner,s.feed,late]);
@@ -628,11 +644,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
         expect(latestRows.map(row => row.fields.title).sort()).toEqual(["Lamp live", "Lamp newest", "Lamp tie"]);
         expect(await readListingPopulation(s.owner, s.binding, history)).toHaveLength(7);
         const reader = await readReaderListing(s.owner, s.binding);
-        const view = computeListingView(reader.listing, reader.records, {}, { now: Date.parse(late), timeZone: "UTC" });
+        const view = JSON.parse(reader.body);
         expect(view.total).toBe(3);
-        expect(view.statistics[0]).toMatchObject({ values: [{ value: 3 }] });
+        expect(JSON.parse((await readReaderListing(s.owner, s.binding, {}, "statistics")).body)[0]).toMatchObject({ values: [{ value: 3 }] });
         expect(await searchRecords(s.owner, { bindingId: s.binding, take: 10,
-          filters: [{ field: "title", op: "eq", value: "Lamp newest" }] }, "newest")).toMatchObject([{ id: latestRows[0].id }]);
+          filters: [{ field: "title", op: "eq", value: "Lamp newest" }] }, "newest")).toMatchObject({rows: [{ id: latestRows[0].id }], total: 1});
         vi.resetModules();
         const { executeReadTool } = await import("../../lib/mcpReadTools.js");
         for (const sort of ["newest", "relevance"]) {
@@ -666,7 +682,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       await client.query("INSERT INTO issue_arrival VALUES($1,$2,1,$3,'a','Newer history'),($1,$2,2,$3,'b','Tied history')", [s.owner, s.feed, late]);
       expect(await copy("apply")).toEqual({ matched: 2, inserted: 2 });
       expect(await titles()).toEqual(["Newer history", "Tied history"]);
-      expect(await searchRecords(s.owner, { bindingId: s.binding, take: 10 }, "Newer history")).toMatchObject([{ id: original.id }]);
+      expect(await searchRecords(s.owner, { bindingId: s.binding, take: 10 }, "Newer history")).toMatchObject({rows: [{ id: original.id }], total: 1});
       await deliver(s, "arrival", late, [card("b", 2, "Live on tie")]);
       const published = await records();
       expect(published).toContainEqual(original);
@@ -677,6 +693,13 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       expect(await copy("rollback")).toEqual({ removed: 2 });
       expect(await records()).toEqual(published);
       expect(await titles()).toEqual(["Live on tie", "Original child"]);
+      // An older imported sighting identifies the pre-observation child without changing its displayed fields.
+      await client.query("UPDATE issue_arrival SET seen=$1::date-1 WHERE label='a'", [early]);
+      await copy("apply");
+      expect(await readListingPopulation(s.owner, s.binding, latest)).toContainEqual(expect.objectContaining({
+        id: original.id, identityKey: identity(["key"], { key: "a" }), fields: expect.objectContaining({ title: "Original child" }),
+      }));
+      await copy("rollback");
     } finally { client.release(); }
   });
 
@@ -688,8 +711,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       dateColumn: "seen", columns: { listing: "listingId", caption: "title", target: "detailLink" } };
     const copy = (mode: "dry-run" | "apply" | "rollback") => copyAdapterRecords(client, s.owner, s.binding, mode, mapping);
     async function links() {
-      const { listing, network, records } = await readReaderListing(s.owner, s.binding);
-      const { cards } = computeListingView(listing, records, {}, { network, now: 0, timeZone: "UTC" });
+      const { cards } = JSON.parse((await readReaderListing(s.owner, s.binding)).body);
       return Object.fromEntries(cards.map(card => [card.title, card.link]));
     }
     const buy = "https://example.com/buy/001", rent = "https://example.com/rent/R-4";
@@ -797,7 +819,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
     } finally { client.release(); }
   });
 
-  it("requires an explicit CLI override above 5,000 visible listings and keeps rollback available", async () => {
+  it("pages beyond 5,000 visible listings after a bounded CLI copy", async () => {
     const s = await setup(false, undefined, { ...definition, publish: { mode: "issue" }, view: {
       listing: { version: 1, label: "Listings", card: { title: "title" } },
     } });
@@ -817,9 +839,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       expect(await copyCli("apply", s, mapping)).toEqual({ matched: 1, inserted: 1 });
       await pool.query("INSERT INTO reader_import VALUES ($1,$2,2,$3,'Second')", [s.owner,s.feed,early]);
       for (const mode of ["dry-run", "apply"] as const)
-        await expect(copyCli(mode, s, mapping)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("--allow-reader-overflow") });
-      expect(await copyCli("apply", s, mapping, ["--allow-reader-overflow"])).toEqual({ matched: 2, inserted: 1 });
-      await expect(readReaderListing(s.owner, s.binding)).rejects.toMatchObject({ status: 413 });
+        expect(await copyCli(mode, s, mapping)).toEqual({ matched: 2, inserted: 1 });
+      const last = JSON.parse((await readReaderListing(s.owner, s.binding, { page: 101 })).body);
+      expect(last).toMatchObject({ page: 101, total: 5001 });
+      expect(last.cards).toHaveLength(1);
       expect(await copyCli("rollback", s, mapping)).toEqual({ removed: 2 });
     } finally { await rm(scratch, { recursive: true, force: true }); }
   }, 60_000);

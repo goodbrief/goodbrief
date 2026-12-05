@@ -11,6 +11,7 @@ type Schema = boolean | {
   minProperties?: number; maxProperties?: number; properties?: Record<string, Schema>;
   required?: string[]; additionalProperties?: boolean;
   allOf?: { if: { properties: Record<string, { enum?: unknown[]; const?: unknown }> }; then: Schema }[];
+  anyOf?: Schema[];
   oneOf?: { required: string[] }[];
 };
 
@@ -52,6 +53,13 @@ export function checkJson(root: unknown, pointer: string, maxDepth: number, maxN
 function apply(rule: Schema, value: unknown, path: string): void {
   if (rule === false) invalid(path, "property not allowed here");
   if (rule === true) return;
+  if (rule.anyOf) {
+    const errors: unknown[] = [];
+    for (const alternative of rule.anyOf) {
+      try { apply(alternative, value, path); return; } catch (error) { errors.push(error); }
+    }
+    throw errors[0];
+  }
   if (rule.$ref) apply(schema.$defs[rule.$ref.slice("#/$defs/".length)], value, path);
   if ((Object.prototype.hasOwnProperty.call(rule, "const") && value !== rule.const) || (rule.enum && !rule.enum.includes(value))) {
     invalid(path, "unsupported value");

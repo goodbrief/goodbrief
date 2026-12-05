@@ -457,6 +457,7 @@ const definitionSchema = {
       "additionalProperties": false,
       "properties": {
         "listing": listingSchema,
+        "searchFields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/fieldName"}},
         "fields": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/fieldName"}},
         "statistics": {
           "type": "array",

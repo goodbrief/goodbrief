@@ -1,3 +1,9 @@
+import { allFieldsCompatible, latestIssueRecord, listingRecordParents, recordFields } from "../adapterEngine/listingHistory.js";
+import { bindingParents, recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
+import { recordFilterSql } from "../adapterEngine/recordSearch.js";
+import { searchFilterSchema, type SearchFilter } from "../adapterEngine/recordService.js";
+import type { Definition } from "../adapterEngine/types.js";
+import { array,validateControl } from "./mcpControlSchema.js";
 import { feedTitleSql, mcpFeedDisplay, mcpFeedSettingKeys, mcpFeedSettings } from "./mcpFeedProjection.js";
 import { userTimeZone } from "./scheduleTimeZone.js";
 import { scheduleTimeZone } from "./cloudResources.js";
@@ -10,7 +16,7 @@ import {DEFAULT_PROMPTS} from './prompts.js';
 import { queryOne, queryRows } from "./mcpReadDb.js";
 import { headlineParts, buildSearchMatchesSql, rankedArticleCandidatesSql } from "./articleSearch.js";
 import { attachmentEvidence, attachmentUrl, getAttachmentPreview } from "./attachmentPreview.js";
-import { libraryResources, libraryKinds, searchableLibraryKinds, libraryResource, libraryResourceSql, librarySearchSql, libraryEvidenceSql, canReadResource, requireResourceScope } from "./mcpLibraryResources.js";
+import { libraryResources, libraryKinds, searchableLibraryKinds, libraryResource, libraryResourceSql, librarySearchSql, librarySearchExpression, libraryEvidenceSql, canReadResource, requireResourceScope } from "./mcpLibraryResources.js";
 import type { McpScope } from "./mcpAuth.js";
 import type { ToolDefinition } from "./mcpTools.js";
 import { readSourceHealth } from './mcpHealthTools.js';
@@ -70,6 +76,7 @@ export const readToolDefinitions = [
   def("describe_library", "Discover all supported history collections, scopes, pagination and exclusions. Only collections allowed by this connection are shown.", readScopes, {}),
   def("list_library_records", "Enumerate ALL retained records of one supported collection, newest first. No implicit date cutoff. Follow next_cursor until null. Lists are previews; fetch each returned URI for complete chunked JSON. Use describe_library for coverage. Parent filters are exact; unsupported filters fail.", readScopes, {
     ...pageProperties, collection: { type: "string", enum: libraryKinds }, article_id:id,story_id:id,feed_id:id,entry_id:id,
+    ...(libraryKinds.includes("adapter_record") ? {binding_id:id,filters:array(searchFilterSchema,8),until:articleFilters.before} : {}),
     query:{type:"string",maxLength:500,description:"Optional indexed full-text query on searchable collections; use describe_library to check support."},
     since:articleFilters.since,before:articleFilters.before,
   }, ["collection"]),
@@ -160,7 +167,7 @@ function pageResult(raw:PageRow[],limit:number,fingerprint:string,total:number|n
   const next=hasMore ? Buffer.from(JSON.stringify({v:1,f:fingerprint,p:visible[visible.length-1]._cursor})).toString("base64url") : null;
   return {rows:visible.map(({_cursor,...row})=>row),total_count:total,total_count_exact:total!==null,has_more:hasMore,next_cursor:next};
 }
-export async function readPage(userId: string, scopes: Set<string>, name: string, args: Args, sql: string, params: unknown[], defaultLimit = 25) {
+export async function readPage(userId: string, scopes: Set<string>, name: string, args: Args, sql: string, params: unknown[], defaultLimit = 25, order: "_cursor" | "occurred_at DESC,id" = "_cursor") {
   const limit = int(args.limit, defaultLimit, 100, 1);
   const {fingerprint,after}=cursorState(userId,scopes,name,args);
   const position = bind(params, after === null ? null : JSON.stringify(after));
@@ -170,7 +177,7 @@ export async function readPage(userId: string, scopes: Set<string>, name: string
   // MATERIALIZED would build every article payload even for a one-row request.
   const envelope = await queryOne<{rows:PageRow[];total_count:number | null}>(`WITH items AS NOT MATERIALIZED (${sql}), page AS (
     SELECT * FROM items WHERE (${position}::jsonb IS NULL OR _cursor > ${position}::jsonb)
-    ORDER BY _cursor LIMIT ${size}
+    ORDER BY ${order} LIMIT ${size}
   ) SELECT ${args.include_total ? "(SELECT count(*)::int FROM items)" : "NULL::int"} AS total_count,
     COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY _cursor) FROM page),'[]'::jsonb) AS rows`, params);
   const raw = envelope?.rows || [];
@@ -314,7 +321,7 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
     if (!readScopes.some(s=>scopes.has(s))) throw new Error("Missing OAuth scope");
     return { collections: libraryResources.filter(r=>canReadResource(r,scopes)).map(r=>({
       collection:r.kind,description:r.description,required_scopes:r.scopes,
-      searchable:r.searchable!==false,filters:Object.keys(r.parents||{}),
+      searchable:r.searchable!==false,filters:[...Object.keys(r.parents||{}),...(r.kind === "adapter_record" ? ["binding_id","filters","since","until"] : [])],
     })), existing_readers: ["list_articles","list_tags","list_feeds","list_recaps","list_stories","list_article_chat","list_story_articles","list_story_metrics"],
       pagination:"No date cutoff or total cap. Keep arguments unchanged and follow next_cursor. Counts are live, not a frozen snapshot.",
       fetch:"Follow content_next_offset. JSON content must be concatenated before parsing.",
@@ -422,20 +429,47 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
 }
 
 async function listLibraryRecords(userId: string, scopes: Set<string>, args: Args) {
-  const resource=libraryResource(String(args.collection));
+  let resource=libraryResource(String(args.collection));
   if (!resource) throw new Error("collection must be a supported library collection");
   requireResourceScope(resource,scopes);
   const params: unknown[]=[userId], where: string[]=[];
+  const recordGuards: string[] = [];
+  if (resource.kind === "adapter_record" && (args.query !== undefined || args.filters !== undefined)) {
+    resource = { ...resource, from: listingRecordParents, guard: `${recordArticleGuard} AND ${latestIssueRecord}` };
+  }
   if (args.query !== undefined) {
     if (resource.searchable === false) throw new Error("query is not supported for this collection; use its exact parent/date filters instead");
     params.push(text(args.query,"query",500));
-    where.push(`id IN (SELECT id FROM (${librarySearchSql(resource,false,"collection")}) matches)`);
+    if (resource.kind === "adapter_record") recordGuards.push(`to_tsvector('simple'::regconfig,${librarySearchExpression(resource)}) @@ websearch_to_tsquery('simple',$2)`);
+    else where.push(`id IN (SELECT id FROM (${librarySearchSql(resource,false,"collection")}) matches)`);
+  }
+  if (args.binding_id !== undefined || args.filters !== undefined || args.until !== undefined) {
+    if (resource.kind !== "adapter_record") throw new Error("Adapter record filters require the adapter_record collection");
+    if (args.binding_id !== undefined) recordGuards.push("b.id="+bind(params,uuid(args.binding_id,"binding_id"))+"::uuid");
+    if (args.filters !== undefined) {
+      validateControl(args.filters,array(searchFilterSchema,8));
+      if (!args.binding_id && !args.feed_id) throw new Error("Filters require a feed or binding");
+    }
+  }
+  if (resource.kind === "adapter_record" && (args.binding_id || args.feed_id)) {
+    const pin = await queryOne<{id:string;definition:Definition;publish_mode:string;compatible:boolean}>(`SELECT v.id,v.definition,
+      b.publish_mode,${allFieldsCompatible} AS compatible FROM ${bindingParents}
+      WHERE b.user_id=$1 AND ($2::uuid IS NULL OR b.id=$2) AND ($3::uuid IS NULL OR b.feed_id=$3)`,
+      [userId,args.binding_id && uuid(args.binding_id,"binding_id"),args.feed_id && uuid(args.feed_id,"feed_id")]);
+    if (!pin && args.filters !== undefined) throw new Error("Binding unavailable");
+    if (pin) {
+      recordGuards.push("v.id="+bind(params,pin.id)+"::uuid");
+      if (pin.publish_mode === "item") resource = { ...resource, from: recordParents, guard: recordArticleGuard };
+      for (const filter of (args.filters ?? []) as SearchFilter[]) {
+        recordGuards.push(recordFilterSql(pin.definition, filter, v => bind(params,v), pin.compatible ? "r.fields" : recordFields));
+      }
+    }
   }
   for (const key of ["article_id","story_id","feed_id","entry_id"]) if (args[key] !== undefined) {
     if (!resource.parents?.[key]) throw new Error(`${key} is not supported for this collection`);
     where.push(`${key}=${bind(params,uuid(args[key],key))}::uuid`);
   }
-  for (const key of ["since","before"]) if (args[key] !== undefined) {
+  for (const key of ["since","before","until"]) if (args[key] !== undefined) {
     const value=text(args[key],key,40);
     if (!/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) throw new Error(`${key} must be an ISO-8601 timestamp with timezone`);
     where.push(`occurred_at${key==="since"?">=":"<"}${bind(params,value)}::timestamptz`);
@@ -445,7 +479,7 @@ async function listLibraryRecords(userId: string, scopes: Set<string>, args: Arg
     `SELECT id,title,occurred_at,article_id,story_id,feed_id,entry_id,
       left(payload::text,600) AS preview,length(payload::text)>600 AS preview_truncated,
       jsonb_build_array(-${epoch("occurred_at")},id) AS _cursor
-      FROM (${libraryResourceSql(resource)}) owned ${where.length?`WHERE ${where.join(" AND ")}`:""}`,params);
+      FROM (${libraryResourceSql(resource)} ${recordGuards.map(p=>"AND "+p).join(" ")}) owned ${where.length?`WHERE ${where.join(" AND ")}`:""}`,params,25,resource.kind === "adapter_record" ? "occurred_at DESC,id" : "_cursor");
   return {collection:resource.kind,records:rows.map(row=>({...row,uri:`goodbrief://${resource.kind}/${row.id}`})),
     ...pagination,applied_filters:Object.fromEntries(Object.entries(args).filter(([key])=>!["cursor","limit"].includes(key))),
     content_note:"Previews only. Fetch each URI and follow content_next_offset to retrieve the complete allowlisted record as JSON text."};

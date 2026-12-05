@@ -10,3 +10,14 @@ For a selected URI, call `fetch`. A history record with `content_format: "json"`
 The reader uses typed user operations. MCP exposes scoped operations with ownership checks and allowlisted results. The app’s server-side code resolves the user from authentication. [Read scopes](/mcp/scopes/) · [History recipe](/workflows/cookbook/full-history/)
 
 **Implementation** `src/lib/http.ts`, `api/src/lib/mcpLibraryResources.ts`, `api/src/lib/mcpReadTools.ts`.
+
+## Adapter records
+
+With `articles:read`, use `list_library_records` with `collection: "adapter_record"`.
+An optional `query` searches the definition's indexed text projection. Scope numeric
+`gte`/`lte` and text `eq`/`contains`/`in` filters with `binding_id` or `feed_id`.
+For example, `filters: [{"field":"quantity","op":"gte","value":3}]` requires a
+filterable quantity. Use inclusive `since` and exclusive `until` (or `before`) with
+zoned ISO timestamps. Omit the dates to search full history. Use `include_total: true`
+for the exact count and follow `next_cursor` with a limit up to 100. Global
+`search` honors `include_in_search`. The owner's collection includes opted-out bindings.

@@ -1,5 +1,5 @@
 import { registry } from "./helpers/registry.js";
-import { validateListing } from "./listing/validate.js";
+import { validateListing,validateSearchFields } from "./listing/validate.js";
 import { sourceField } from "./identity.js";
 import { prepareHelpers } from "./helpers/prepare.js";
 import { child, invalid, safeName } from "./limits.js";
@@ -57,6 +57,7 @@ function checkedDefinition(value: unknown): Definition {
   for (const key of ["identity", "diff", "library", "view"] as const) {
     if (def[key]?.fields) references(def[key].fields, "/" + key + "/fields");
   }
+  validateSearchFields(def.view?.searchFields,def.fields,"/view/searchFields");
   if (def.view?.listing) validateListing(def.view.listing, def.fields);
   if (def.notApplicable && Object.values(def.notApplicable).flat().some(s => !s.trim() || /\p{Cc}/u.test(s)))
     invalid("/notApplicable", "expected nonempty literal markers");

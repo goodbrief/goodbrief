@@ -13,6 +13,7 @@ const invalidIdChars = new RegExp(String.raw`[${c0Controls}/]`);
  * Discovery skips tables absent from older or optional schemas.
  */
 export const USER_TABLE_DELETE_ORDER = [
+  "adapter_view_cache",
   "adapter_issue_copy_children",
   "adapter_record_values",
   "adapter_record_observations",

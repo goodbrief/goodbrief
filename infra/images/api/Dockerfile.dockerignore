@@ -8,8 +8,9 @@
 !api/scripts/patch-storage-transport.mjs
 !api/src/**/*.ts
 api/src/**/*.test.ts
-api/src/**/__tests__/
-api/src/test/
-api/src/adapters/personal/
+# Directory-only rules can leave empty .ts files for tsc to compile.
+api/src/**/__tests__/**
+api/src/test/**
+api/src/adapters/personal/**
 !tools/db/roles.sql
 !tools/dev/schema.sql

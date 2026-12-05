@@ -31,10 +31,10 @@ export function validateControl(value:unknown,schema:Schema,path='arguments'): v
       if(!value||typeof value!=='object'||Array.isArray(value))return fail();
       const entries=Object.entries(value);
       if(entries.length>(schema.maxProperties??100))fail();
-      for(const key of schema.required||[])if(!Object.hasOwn(value,key))fail();
+      for(const key of schema.required||[])if(!Object.prototype.hasOwnProperty.call(value,key))fail();
       for(const [key,child] of entries) {
         if(!/^[a-zA-Z0-9_-]{1,160}$/.test(key)||['__proto__','prototype','constructor'].includes(key))fail();
-        const rule=Object.hasOwn(schema.properties||{},key)?schema.properties![key]:schema.additionalProperties;
+        const rule=Object.prototype.hasOwnProperty.call(schema.properties||{},key)?schema.properties![key]:schema.additionalProperties;
         if(!rule)throw new Error(`Unsupported field: ${path}.${key}`);
         validateControl(child,rule,`${path}.${key}`);
       }
@@ -89,7 +89,7 @@ export function projectSettings(value:unknown,schema:Schema=USER_SETTINGS_SCHEMA
     if(!value||typeof value!=='object'||Array.isArray(value))return {};
     return Object.fromEntries(Object.entries(value).flatMap(([key,v])=>{
       if(['__proto__','prototype','constructor'].includes(key))return [];
-      const rule=Object.hasOwn(schema.properties||{},key)?schema.properties![key]:schema.additionalProperties;
+      const rule=Object.prototype.hasOwnProperty.call(schema.properties||{},key)?schema.properties![key]:schema.additionalProperties;
       return rule?[[key,projectSettings(v,rule)]]:[];
     }));
   }

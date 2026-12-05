@@ -680,6 +680,26 @@
       "x-secret": true,
       "description": "Test harness or process environment. Excluded from installation settings."
     },
+    "LISTING_BROWSER": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Enables the local listing browser test."
+    },
+    "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Selects the local Chromium executable for the listing browser test."
+    },
+    "LISTING_BEFORE_MODULE": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Names the temporary baseline reader module used by the listing benchmark."
+    },
+    "LISTING_TIMINGS_PATH": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Selects the temporary results file written by the listing benchmark."
+    },
     "GITHUB_ACTIONS": {
       "x-components": [],
       "x-secret": false,

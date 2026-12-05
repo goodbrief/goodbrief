@@ -516,9 +516,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     const detail = await get(s.token, "/" + binding);
     expect(detail.status).toBe(200);
     const data = await detail.json();
-    expect(data.listing).toEqual(savedDefinition.view.listing);
-    expect(data.records.map(row => row.title).sort()).toEqual(savedAlerts[0].items.map(row => row.title).sort());
-    expect(data.records.every(row => row.$canonicalUrl && !Object.hasOwn(row, "link") && !Object.hasOwn(row, "detailLink"))).toBe(true);
+    expect(data.label).toBe(savedDefinition.view.listing.label);
+    expect(data.cards.map(row => row.title).sort()).toEqual(savedAlerts[0].items.map(row => row.title).sort());
+    expect(data.cards.map(row=>row.link).sort()).toEqual(savedAlerts[0].items.map(row=>"https://listings.example.com/listing?item="+row.listingId).sort());
+    expect(JSON.stringify(data)).not.toContain("detailLink");
   });
 
   it("repairs only pending cards within a fresh bounded pass and serves typed literal search", async () => {

@@ -1,8 +1,21 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRecordService, recordPage, RecordServiceError, type AdapterRecordService, type AdapterRecordStore } from "./recordService.js";
-import { listListingBindings, readReaderListing } from "./recordView.js";
+import { listListingBindings } from "./recordView.js";
 import { uuid, validateControl } from "../lib/mcpControlSchema.js";
+
+import { readReaderListing } from "./listing/service.js";
+import { representation } from "./listing/cache.js";
+import { invalidQuery } from "./listing/query.js";
+
+function cachedResponse(c: Context, data: {body: string; etag: string}) {
+  c.header("Cache-Control","private, no-cache");
+  c.header("Vary","Authorization, Cookie",{append:true});
+  c.header("ETag",data.etag);
+  const tags = c.req.header("If-None-Match")?.split(",").map(s=>s.trim().replace(/^W\//,""));
+  if (tags?.includes(data.etag) || tags?.includes("*")) return c.body(null,304);
+  return c.body(data.body,200,{"Content-Type":"application/json; charset=utf-8"});
+}
 
 interface RouteOptions {
   store: AdapterRecordStore;
@@ -44,7 +57,7 @@ function recordRoutes(requireAuth: MiddlewareHandler, search: AdapterRecordServi
     if (err instanceof RecordServiceError) return c.json({ error: err.message }, err.status);
     throw new Error("Adapter record service unavailable");
   });
-  routes.get("/search", async c => c.json(await search(c.get("userId"), pageInput(c, !service))));
+  routes.get("/search", async c => c.json(await search(c.get("userId"), pageInput(c, true))));
   if (!service) return routes;
   routes.get("/", async c => c.json(await service.listRecords(c.get("userId"), pageInput(c))));
   routes.get("/:id", async c => c.json(await service.getRecord(c.get("userId"), { id: c.req.param("id") })));
@@ -69,15 +82,31 @@ export function recordSearchRoutes(read: AdapterRecordStore["searchRecords"], re
   const routes = recordRoutes(requireAuth, (owner, input) => recordPage(owner, input, "typed", read));
   routes.use("/listings/*", async (c, next) => {
     if (c.get("verifiedSessionOwner") !== c.get("userId")) return c.json({ error: "User session required" }, 401);
-    if (Object.keys(c.req.query()).length) return c.json({ error: "Unexpected listing parameters" }, 400);
     await next();
   });
-  routes.get("/listings", async c => c.json({ bindings: await listListingBindings(c.get("userId")) }));
-  routes.get("/listings/:binding", async c => {
-    const binding = c.req.param("binding");
-    try { validateControl(binding, uuid); } catch { throw new RecordServiceError(400, "Invalid binding"); }
-    return c.json(await readReaderListing(c.get("userId"), binding));
+  routes.get("/listings", async c => {
+    if (Object.keys(c.req.query()).length) invalidQuery();
+    const owner = c.get("userId");
+    return cachedResponse(c,representation({bindings:await listListingBindings(owner)},owner));
   });
+  for (const kind of ["page","statistics"] as const) {
+    const suffix = kind === "page" ? "" : "/statistics";
+    for (const base of ["/listings/:binding", "/listings/feed/:feedId"] as const) {
+      routes.get(base + suffix, async c => {
+        const feedId = c.req.param("feedId");
+        const id = feedId ?? c.req.param("binding");
+        try { validateControl(id, uuid); } catch {
+          if (feedId !== undefined) throw new RecordServiceError(404, "Listing unavailable");
+          invalidQuery();
+        }
+        const params = c.req.queries();
+        if (Object.keys(params).some(k => k !== "state") || params.state?.length > 1) invalidQuery();
+        let state;
+        try { state = JSON.parse(params.state?.[0] ?? "{}"); } catch { invalidQuery(); }
+        return cachedResponse(c, await readReaderListing(c.get("userId"), feedId ? { feedId } : id, state, kind));
+      });
+    }
+  }
   return routes;
 }
 

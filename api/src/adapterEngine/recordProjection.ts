@@ -47,7 +47,8 @@ interface ProjectionOptions {
 export async function projectCurrent(c: ClientBase, owner: string, binding: RecordBinding, keys: string[], options: ProjectionOptions) {
   if (!keys.length) return { inserted: 0, articlesInserted: 0 };
   // In issue mode only imported records use the unscoped listing key.
-  const eligible = `o.user_id=$1 AND o.binding_id=$2 AND ($5 OR o.definition_version_id=$4)
+  const eligible = `o.user_id=$1 AND o.binding_id=$2 AND (o.definition_version_id=$4 OR EXISTS (SELECT FROM feed_adapter_bindings b
+      WHERE b.user_id=$1 AND b.id=$2 AND b.listing_history ? o.definition_version_id::text))
     AND (NOT $5 OR NOT o.copied) AND (NOT $6 OR o.copied)`;
   const order = "o.observed_at DESC,o.copied ASC,o.card_index DESC,o.observation_key DESC";
   // Live deliveries seek one winner per identity in the history index. For bulk
@@ -151,10 +152,11 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     ), records AS (
       INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields,article_id,observed_at,copy_live_head)
       SELECT $1,$2,$3,x.key,x.fields,x.article_id,x.observed_at,
-        CASE WHEN x.displace_live THEN jsonb_build_object('fields',r.fields,'observed_at',r.observed_at,'observation_id',x.previous_id)
+        CASE WHEN x.displace_live THEN jsonb_build_object('fields',r.fields,'observed_at',r.observed_at,'observation_id',x.previous_id,
+          'listing_version_id',r.listing_version_id)
              WHEN x.copied THEN r.copy_live_head END
       FROM input x LEFT JOIN LATERAL (
-        SELECT user_id,feed_id,binding_id,fields,observed_at,copy_live_head FROM adapter_records WHERE id=x.record_id AND x.copied LIMIT 1
+        SELECT user_id,feed_id,binding_id,fields,observed_at,copy_live_head,listing_version_id FROM adapter_records WHERE id=x.record_id AND x.copied LIMIT 1
       ) r ON r.user_id=$1 AND r.feed_id=$2 AND r.binding_id=$3
       ON CONFLICT (feed_id,identity_key) DO UPDATE SET fields=excluded.fields,
         observed_at=excluded.observed_at,article_id=excluded.article_id,copy_live_head=excluded.copy_live_head
