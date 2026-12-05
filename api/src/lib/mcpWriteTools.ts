@@ -1,3 +1,4 @@
+import { feedTitleSql, mcpWrittenFeed } from "./mcpFeedProjection.js";
 import { scheduleTimeZone } from "./cloudResources.js";
 import { AttachmentServiceError, createAttachmentUpload, completeAttachmentUpload, uploadAttachmentBytes, storedAttachmentSha256, MAX_MCP_ATTACHMENT_BYTES, MAX_MCP_ATTACHMENT_BASE64 } from "./articleAttachmentUploads.js";
 import { attachmentUrl } from "./attachmentPreview.js";
@@ -519,7 +520,7 @@ export async function executeMcpWriteTool(userId: string, name: string, args: Re
         args.include_in_scheduled_recaps !== false, args.high_signal_only === true,
         optionalString(args, "recap_focus", 4000), JSON.stringify(config), args.recap_priority ?? "normal", args.recap_placement ?? "topics"],
     );
-    return { feed: row };
+    return { feed: row && mcpWrittenFeed(row) };
   }
 
   if (name === "update_feed") {
@@ -577,17 +578,21 @@ export async function executeMcpWriteTool(userId: string, name: string, args: Re
       values,
     );
     if (!row) throw new Error("Feed not found");
-    return { feed: row };
+    return { feed: mcpWrittenFeed(row) };
   }
 
   if (name === "sync_feed") {
     const feedId = uuid(args, "feed_id");
-    return { feed_id: feedId, result: await syncOwnedFeed(userId, feedId) };
+    const result = await syncOwnedFeed(userId, feedId);
+    const { status } = result;
+    if (status === "success") return { feed_id: feedId, result: { status, fetched: result.fetched, inserted: result.inserted } };
+    if (status === "error") return { feed_id: feedId, result: { status, httpStatus: result.httpStatus, message: "Source sync failed. Check Source Health for details." } };
+    return { feed_id: feedId, result: { status } };
   }
 
   if (name === "delete_feed") {
     requireConfirm(args);
-    const row = await queryOne(`DELETE FROM feeds WHERE id = $1 AND user_id = $2 RETURNING id, title`, [uuid(args, "feed_id"), userId]);
+    const row = await queryOne(`DELETE FROM feeds f WHERE id = $1 AND user_id = $2 RETURNING id, ${feedTitleSql} AS title`, [uuid(args, "feed_id"), userId]);
     if (!row) throw new Error("Feed not found");
     return { deleted: true, feed: row };
   }

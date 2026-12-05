@@ -4,6 +4,7 @@ interface HealthActionRow extends Record<string, unknown> {
  kind: string;
  target_id: string;
  title: string;
+ feed_id: string | null;
  source_title: string;
  result_article_id: string;
  created_at: string | Date;

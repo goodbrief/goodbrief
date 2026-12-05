@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import * as healthReads from "../mcpReadDb.js";
 import type { Pool } from "pg";
 import { adapterLibrary } from '../../adapters/registry.js';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -14,9 +16,13 @@ vi.mock("../llmCredentials.js",async load=>({...await load<typeof import("../llm
 vi.mock("../processingFailures.js",async load=>({...await load<typeof import("../processingFailures.js")>(),reportProcessingFailure:ocrMocks.report,resolveProcessingFailure:ocrMocks.resolved}));
 vi.mock("../db.js", () => ({
   getPool: () => state.pool,
+  query: (sql: string, args: unknown[]) => state.pool.query(sql, args),
   queryRows: async (sql: string, args: unknown[]) => (await state.pool.query(sql, args)).rows,
   queryOne: async (sql: string, args: unknown[]) => (await state.pool.query(sql, args)).rows[0] || null,
 }));
+import { feedsRoutes } from "../../routes/feeds.js";
+import { withInternalUserRequest } from "../internalUserRequest.js";
+import { executeMcpTool } from "../mcpTools.js";
 import { executeReadTool, recapSearchExpression, storySearchExpression } from "../mcpReadTools.js";
 import { libraryResources, librarySearchExpression } from "../mcpLibraryResources.js";
 import { queueOcr,processOcr,cancelOcr,getOcrStatus } from "../attachmentOcr.js";
@@ -371,6 +377,129 @@ describe.skipIf(!databaseUrl)("MCP reads with real PostgreSQL (isolated fixtures
     expect(page.feeds).toHaveLength(1);
     expect(page.feeds[0]).toMatchObject({show_in_all_articles:false,include_in_scheduled_recaps:true,high_signal_only:true,recap_focus:"Only funding",processing_settings:{auto_transcribe:true,custom_prompt:"Brief it"}});
     expect(JSON.stringify(page)).not.toContain("do-not-return");
+  });
+  it("keeps an imported fallback title projected after a URL-only edit", async () => {
+    const user = uid(44);
+    await state.pool.query("INSERT INTO profiles(user_id) VALUES ($1)", [user]);
+    onTestFinished(async () => { await state.pool.query("DELETE FROM feeds WHERE user_id=$1", [user]); });
+    const original = "https://example.com/sample/subscription?format=full";
+    const replacement = "https://example.org/revised/feed";
+    const rights = new Set(["sources"]);
+    const config = { paused: true, internal: "internal setting", x_polling: {frequency: "daily", hours: [8], internal: "internal setting"} };
+    const weekly = await executeMcpTool(user, allScopes, "add_feed", {
+      title: "Weekly", url: "https://example.com/weekly", extraction_config: config,
+    }, rights) as {feed: {id: string}};
+    const edited = await executeMcpTool(user, allScopes, "update_feed", {feed_id: weekly.feed.id, category: "Review"}, rights);
+    const settings = { paused: true, x_polling: {frequency: "daily", hours: [8]} };
+    for (const result of [weekly, edited]) {
+      expect(result).toMatchObject({feed: {title: "Weekly", url: "https://example.com", extraction_config: settings}});
+      expect(JSON.stringify(result)).not.toContain("internal setting");
+    }
+
+    // The OPML reader sends xmlUrl as the title when the outline has no label.
+    const request = new Request("https://example.com/import", {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({feeds: [{title: original, url: original}]}),
+    });
+    const imported = await withInternalUserRequest(user, request, async () => feedsRoutes.fetch(request));
+    expect(await imported.json()).toEqual({inserted: 1});
+    const {rows: [source]} = await state.pool.query("SELECT id,extraction_config FROM feeds WHERE user_id=$1 AND url=$2", [user,original]);
+    const id = source.id;
+    const updated = await executeMcpTool(user, allScopes, "update_feed", {feed_id: id, url: replacement}, rights);
+    const expected = { id, title: "Source", url: "https://example.org" };
+    expect(updated).toMatchObject({feed: expected});
+    const listing = await executeReadTool(user, allScopes, "list_feeds", {});
+    expect(listing.feeds).toContainEqual(expect.objectContaining(expected));
+    expect(JSON.stringify(listing)).not.toContain("internal setting");
+    const first = await executeReadTool(user, allScopes, "list_feeds", {limit: 1});
+    expect(first.feeds[0].id).toBe(id);
+    expect(JSON.parse(Buffer.from(first.next_cursor, "base64url").toString()).p).toEqual(["Source", first.feeds[0].id]);
+    const second = await executeReadTool(user, allScopes, "list_feeds", {limit: 1, cursor: first.next_cursor});
+    expect(second.feeds.map(feed => feed.title)).toEqual(["Weekly"]);
+    await state.pool.query("INSERT INTO articles(user_id,feed_id,title,url) VALUES ($1,$2,'Edition','https://example.com/item')", [user,id]);
+    expect((await executeReadTool(user, allScopes, "list_articles", {feed_id: id})).articles[0]).toMatchObject({title: "Edition", source: "Source"});
+    await state.pool.query("INSERT INTO source_health_events(user_id,target_id,kind,event,actor) VALUES ($1,$2,'feed','keep','user')", [user, id]);
+    onTestFinished(async () => { await state.pool.query("DELETE FROM source_health_events WHERE target_id=$1", [id]); });
+    const health = await executeReadTool(user, allScopes, "get_source_health", {});
+    expect(health.events).toContainEqual(expect.objectContaining({target_id: id, title: expected.title}));
+    expect(health.actions).toContainEqual(expect.objectContaining({feed_id: id, source_title: expected.title}));
+    expect(health.feeds).toContainEqual(expect.objectContaining(expected));
+    expect(JSON.stringify(health)).not.toContain(original);
+    const saved = await state.pool.query("SELECT title,url,extraction_config FROM feeds WHERE id=$1", [id]);
+    expect(saved.rows[0]).toMatchObject({title: original, url: replacement, extraction_config: source.extraction_config});
+  });
+
+  it("requires a fresh feed listing after the ordering revision", async () => {
+    const args = {include_total: true, limit: 1};
+    const fingerprint = createHash("sha256").update(JSON.stringify(
+      [owner, [...allScopes].sort(), "list_feeds", Object.entries(args)],
+    )).digest("hex");
+    const cursor = Buffer.from(JSON.stringify({v: 1, f: fingerprint, p: ["Source", uid(1)]})).toString("base64url");
+    await expect(read("list_feeds", {...args, cursor})).rejects.toThrow("valid continuation");
+    expect((await read("list_feeds", args)).feeds[0].id).toBe(uid(1));
+  });
+
+  it("reads only scalar health settings from legacy source configurations", async () => {
+    const keys = ["frequency","expected_interval_days","hydrate_content","hydration_policy_reason"];
+    const id = uid(45);
+    const config = {frequency: ["daily"], x_polling: {frequency: {value: "daily"}}, expected_interval_days: [7],
+      hydrate_content: {mode: "auto"}, hydration_policy_reason: ["sample"]};
+    await state.pool.query("INSERT INTO feeds(id,user_id,title,url,extraction_config) VALUES ($1,$2,'Review','https://example.com/review',$3)", [id,owner,config]);
+    onTestFinished(async () => { await state.pool.query("DELETE FROM feeds WHERE id=$1", [id]); });
+    const row = async () => (await executeReadTool(owner, allScopes, "get_source_health", {})).feeds.find(f => f.id === id);
+    expect(await row()).toMatchObject(Object.fromEntries([...keys,"x_polling_frequency"].map(k => [k,null])));
+    await state.pool.query("UPDATE feeds SET extraction_config=$2 WHERE id=$1", [id,{
+      frequency:"daily", x_polling:{frequency:"hourly"}, expected_interval_days:7, hydrate_content:true, hydration_policy_reason:"summary",
+    }]);
+    expect(await row()).toMatchObject({frequency:"daily", x_polling_frequency:"hourly", expected_interval_days:"7", hydrate_content:"true", hydration_policy_reason:"summary"});
+  });
+
+  it("uses a neutral source label when history is newer than the feed list", async () => {
+    const id = uid(20); // Feed and story IDs are independent across tables.
+    const title = "https://example.com/review";
+    await state.pool.query("INSERT INTO feeds(id,user_id,title,url) VALUES ($1,$2,$3,$3)", [id,owner,title]);
+    await state.pool.query("INSERT INTO source_health_events(user_id,target_id,kind,event,actor) VALUES ($1,$2,'feed','keep','user'),($1,$3,'story','keep','user')", [owner,id,uid(20)]);
+    onTestFinished(async () => {
+      await state.pool.query("DELETE FROM source_health_events WHERE target_id=$1", [id]);
+      await state.pool.query("DELETE FROM feeds WHERE id=$1", [id]);
+    });
+    // Model the earlier read seeing an empty feed list and the later reads seeing the saved events.
+    const earlier = vi.spyOn(healthReads, "queryRows").mockResolvedValueOnce([]);
+    onTestFinished(() => earlier.mockRestore());
+    const health = await executeReadTool(owner, allScopes, "get_source_health", {});
+    expect(health.feeds).toEqual([]);
+    expect(health.events).toContainEqual(expect.objectContaining({target_id:id,title:"Source"}));
+    expect(health.actions).toContainEqual(expect.objectContaining({target_id:id,title:"Source",source_title:"Source"}));
+    expect(health.events).toContainEqual(expect.objectContaining({kind:"story", target_id:id, title:"Funding"}));
+    expect(health.actions).toContainEqual(expect.objectContaining({kind:"story", target_id:id, title:"Funding", source_title:"Funding"}));
+  });
+
+  it("projects notes and newsletter creation responses and keeps the new receiving address", async () => {
+    const user = uid(47);
+    await state.pool.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,$2)", [user, {
+      newsletter_config: {inbound_email_domain: "inbound.example.com", resend_api_key: "fixture"},
+    }]);
+    const previousDomain = process.env.INBOUND_EMAIL_DOMAIN;
+    process.env.INBOUND_EMAIL_DOMAIN = "example.com";
+    onTestFinished(() => {
+      if (previousDomain === undefined) delete process.env.INBOUND_EMAIL_DOMAIN;
+      else process.env.INBOUND_EMAIL_DOMAIN = previousDomain;
+    });
+    for (const name of ["create_notes_source", "create_newsletter_source"]) {
+      const row = await executeMcpTool(user, allScopes, name, {title: "Sample"}, new Set(["sources"])) as Record<string, unknown>;
+      onTestFinished(async () => { await state.pool.query("DELETE FROM feeds WHERE id=$1", [row.id]); });
+      expect(row).not.toHaveProperty("user_id");
+      expect(row).not.toHaveProperty("recap_config");
+      expect(row).toMatchObject({ title: "Sample", url: name === "create_notes_source" ? "notes://local" : null, extraction_config: {} });
+      if (name === "create_newsletter_source") {
+        const saved = await state.pool.query("SELECT url,newsletter_address FROM feeds WHERE id=$1 AND user_id=$2", [row.id,user]);
+        expect(saved.rows).toHaveLength(1);
+        const { url, newsletter_address } = saved.rows[0];
+        expect(url).toMatch(/^newsletter:\/\/[0-9a-f-]{36}$/);
+        expect(newsletter_address).toBe("newsletter-" + url.slice("newsletter://".length) + "@inbound.example.com");
+        expect(row.newsletter_address).toBe(newsletter_address);
+      }
+    }
   });
   it("paginates story links and keeps article access separate from story access", async () => {
     const story=await read("fetch",{uri:`goodbrief://story/${uid(20)}`});

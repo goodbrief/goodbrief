@@ -1,3 +1,4 @@
+import { feedTitleSql } from "./mcpFeedProjection.js";
 import { randomUUID } from "node:crypto";
 import { query, queryOne, queryRows } from "./db.js";
 
@@ -88,7 +89,7 @@ export async function withXWork<T>(userId: string, workKey: string, work: (lease
 
 export async function readXUsage(userId: string, days = 30, feedId?: string, read = queryRows) {
   if (![7, 30, 90].includes(days)) throw new Error("Choose 7, 30 or 90 days.");
-  const rows = await read(`SELECT u.source_key,u.feed_id,f.title,u.operation,
+  const rows = await read(`SELECT u.source_key,u.feed_id,${feedTitleSql} AS title,u.operation,
     sum(u.requests)::int AS requests,sum(u.failures)::int AS failures,sum(u.news)::int AS news,
     sum(u.posts)::int AS posts,sum(u.users)::int AS users,sum(u.media)::int AS media,
     sum(u.new_articles)::int AS new_articles,sum(u.updated_articles)::int AS updated_articles,
@@ -96,6 +97,6 @@ export async function readXUsage(userId: string, days = 30, feedId?: string, rea
     FROM x_api_usage_daily u LEFT JOIN feeds f ON f.id=u.feed_id AND f.user_id=u.user_id
     WHERE u.user_id=$1 AND u.day>=(now() AT TIME ZONE 'UTC')::date-($2::int-1)
     AND ($3::uuid IS NULL OR u.feed_id=$3::uuid)
-    GROUP BY u.source_key,u.feed_id,f.title,u.operation ORDER BY f.title NULLS LAST,u.operation`, [userId, days, feedId || null]);
+    GROUP BY u.source_key,u.feed_id,${feedTitleSql},u.operation ORDER BY title NULLS LAST,u.operation`, [userId, days, feedId || null]);
   return { days, rows, accounting: "Observed objects returned, including repeat reads; not unique billable units or an invoice. Requests are started attempts, not proof X received them. UTC days. No historical backfill." };
 }

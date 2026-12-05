@@ -1,3 +1,4 @@
+import { feedTitleSql } from "./mcpFeedProjection.js";
 import { recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
 import { adapterEngineMode } from "./cloudResources.js";
 import { adapterLibrary } from "../adapters/registry.js";
@@ -21,7 +22,7 @@ const entryParent = "JOIN dataset_entries e ON e.id=r.entry_id AND e.user_id::te
 const adapterRecord: LibraryResource = {
   kind: "adapter_record", description: "Structured observations from your bound feeds, searchable by title and description.",
   scopes: ["articles:read"], from: recordParents, guard: recordArticleGuard, date: "r.observed_at",
-  fields: "r.feed_id,r.article_id,r.fields,r.observed_at", title: "COALESCE(r.fields->>'title',f.title)",
+  fields: "r.feed_id,r.article_id,r.fields,r.observed_at", title: `COALESCE(r.fields->>'title',${feedTitleSql})`,
   parents: {feed_id: "r.feed_id", article_id: "r.article_id"},
 };
 
@@ -44,7 +45,7 @@ export const libraryResources: readonly LibraryResource[] = [
     from:`story_metric_values r ${storyParent}`, fields:"r.story_id,r.dataset_key,r.value,r.recorded_at,r.source_label,r.source_url,r.notes,r.is_ai_sourced,r.dimension,r.created_at,r.observation_status,r.revision_history",
     title:"s.name",date:"r.recorded_at", parents:{story_id:"r.story_id"} },
   { kind:"source_snapshot", description:"Retained crawler and prediction-market data with schema at collection time", scopes:["articles:read"],
-    from:`crawler_data_points r ${feedParent}`, fields:"r.feed_id,r.extracted_at,r.data,r.schema_snapshot,r.created_at", title:"f.title", date:"r.extracted_at", parents:{feed_id:"r.feed_id"} },
+    from:`crawler_data_points r ${feedParent}`, fields:"r.feed_id,r.extracted_at,r.data,r.schema_snapshot,r.created_at", title:feedTitleSql, date:"r.extracted_at", parents:{feed_id:"r.feed_id"} },
   { kind:"publication_issue", description:"PDF issue metadata and complete structured analysis (sections, tables and chart interpretations), not PDF binary", scopes:["articles:read"],
     from:`publication_issues r ${articleParent}`, id:"r.article_id", guard:"r.feed_id=a.feed_id",
     fields:"r.article_id,r.feed_id,r.source_url,r.file_name,r.mime_type,r.size_bytes,r.page_count,r.issue_number,r.cover_image_url,r.status,r.summary_json,r.processed_at,r.created_at,r.updated_at",

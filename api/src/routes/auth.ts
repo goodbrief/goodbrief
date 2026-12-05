@@ -708,7 +708,6 @@ authRoutes.get("/api-keys", requireAuth, async (c) => {
 
 authRoutes.post("/profile", requireAuthUnverified, async (c) => {
   const userId = c.get("userId");
-  const userEmail = c.get("userEmail");
   const { display_name } = await c.req.json();
 
   // Only create if it doesn't exist yet
@@ -719,12 +718,13 @@ authRoutes.post("/profile", requireAuthUnverified, async (c) => {
 
   if (!existing) {
     const signupAt=new Date((await getAuth().getUser(userId)).metadata.creationTime).toISOString();
-    console.log(`profile-create: userId=${userId} email=${userEmail}`);
-    await query(
+    const created = await query(
       `INSERT INTO profiles (user_id, display_name, approved, created_at, approval_expires_at) VALUES ($1, $2, false, $3::timestamptz, $3::timestamptz + interval '24 hours')
        ON CONFLICT (user_id) DO NOTHING`,
       [userId, display_name || "User", signupAt],
     );
+
+    if (created.rowCount === 1) console.log("profile-create", { audit_id: deletionAuditId(userId) });
 
     // Admin approval email is sent later, after the user verifies their email
     // (see approval-status endpoint)
@@ -752,11 +752,12 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
   // admin email still fires.
   if (!profile) {
     const signupAt=new Date((await getAuth().getUser(userId)).metadata.creationTime).toISOString();
-    await query(
+    const created = await query(
       `INSERT INTO profiles (user_id, display_name, approved, created_at, approval_expires_at) VALUES ($1, $2, false, $3::timestamptz, $3::timestamptz + interval '24 hours')
        ON CONFLICT (user_id) DO NOTHING`,
       [userId, (userEmail ? userEmail.split("@")[0] : "User"), signupAt],
     );
+    if (created.rowCount === 1) console.log("profile-create", { audit_id: deletionAuditId(userId) });
     profile = await queryOne(
       `SELECT approved, approval_expires_at, approval_email_sent, display_name, created_at,
               NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL AS has_gemini_key,

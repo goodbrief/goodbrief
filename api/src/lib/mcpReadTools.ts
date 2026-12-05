@@ -1,3 +1,4 @@
+import { feedTitleSql, mcpFeedDisplay, mcpFeedSettingKeys, mcpFeedSettings } from "./mcpFeedProjection.js";
 import { userTimeZone } from "./scheduleTimeZone.js";
 import { scheduleTimeZone } from "./cloudResources.js";
 import { newsletters } from "../adapters/registry.js";
@@ -126,7 +127,7 @@ export const articleTagsSql = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id
   FROM article_tags at JOIN tags t ON t.id=at.tag_id AND t.user_id=a.user_id
   WHERE at.article_id=a.id),'[]'::jsonb)`;
 const articleFields = `a.id,a.title,a.excerpt,a.url,a.published_at,a.created_at AS saved_at,a.feed_id,
-  a.is_read,a.is_starred,a.content_source,f.title AS source,f.feed_type,COALESCE(f.feed_type,'rss') AS source_type,
+  a.is_read,a.is_starred,a.content_source,${feedTitleSql} AS source,f.feed_type,COALESCE(f.feed_type,'rss') AS source_type,
   ${articleTagsSql} AS tags`;
 
 // Keyset cursors carry only ordering positions. The fingerprint prevents accidental
@@ -364,11 +365,11 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
       COALESCE(f.include_in_recaps,true) AS include_in_scheduled_recaps,
       COALESCE(f.recap_signal_only,false) AS high_signal_only,f.recap_prompt AS recap_focus,
       f.recap_priority,f.recap_placement,
-      (SELECT COALESCE(jsonb_object_agg(k,v),'{}'::jsonb) FROM jsonb_each(COALESCE(f.extraction_config,'{}'::jsonb)) e(k,v)
-        WHERE k IN ('auto_transcribe','auto_process','ai_summary_enabled','custom_prompt','speaker_names','language','publication_adapter','publication_prompt','publication_model','paused','schedule','fetch_via','hydrate_content','hydration_policy_auto','hydration_policy_mode','hydration_policy_reason','apple_show_id','x_polling','news_freshness','max_results','news_posts_per_story','recap_section')) AS processing_settings,
+      (SELECT COALESCE(jsonb_object_agg(k,v),'{}'::jsonb) FROM jsonb_each(CASE WHEN jsonb_typeof(f.extraction_config)='object' THEN f.extraction_config ELSE '{}'::jsonb END) e(k,v)
+        WHERE k = ANY(${bind(params, mcpFeedSettingKeys)}::text[])) AS processing_settings,
       jsonb_build_object('last_success_at',s.last_success_at,'last_attempt_at',s.last_attempt_at,
         'last_error_at',s.last_error_at,'consecutive_errors',s.consecutive_errors) AS sync_status,
-      jsonb_build_array(f.title,f.id) AS _cursor
+      jsonb_build_array(${feedTitleSql},f.id) AS _cursor
       FROM feeds f LEFT JOIN feed_sync_status s ON s.feed_id=f.id WHERE f.user_id=$1`;
     key = "feeds";
     extra.settings_note = "Per-source recap controls are also subject to the user's global recap filters. processing_settings contains stored overrides; omitted fields use application/user defaults.";
@@ -403,8 +404,10 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
     extra = { story_id: story.id, metric_config: story.metric_config,
       note: "dataset_key identifies the chart. Read its unit and definition in metric_config; never aggregate different datasets." };
   } else throw new Error(`Unknown tool: ${name}`);
-  const { rows, ...pagination } = await readPage(userId, scopes, name, args, sql, params);
+  const cursorName = name === "list_feeds" ? "list_feeds:display-v2" : name;
+  const { rows, ...pagination } = await readPage(userId, scopes, cursorName, args, sql, params);
   const result = rows.map(row => {
+    if (key === "feeds") return { ...row, ...mcpFeedDisplay(row), processing_settings: mcpFeedSettings(row.processing_settings) };
     if (key === "articles") return article(row);
     if (key === "recaps") return { ...row, uri: `goodbrief://recap/${row.id}` };
     if (key === "stories") return { ...row, uri: `goodbrief://story/${row.id}` };

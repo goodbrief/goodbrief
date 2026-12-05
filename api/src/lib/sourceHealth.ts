@@ -49,6 +49,12 @@ export async function automaticWorkAllowed(userId:string,key:string):Promise<boo
  return !row || (row.state!=='suspended' && (!row.next_retry_at||new Date(row.next_retry_at)<=new Date()));
 }
 
+// Preserve the text representation used by health clients for legacy scalar settings.
+function scalarSetting(path: string) {
+ const value = `f.extraction_config#>'{${path}}'`;
+ return `CASE WHEN jsonb_typeof(${value}) IN ('string','number','boolean') THEN f.extraction_config#>>'{${path}}' END`;
+}
+
 export async function healthSnapshot(userId:string, days=90, reads:Pick<typeof healthReads,'queryOne'|'queryRows'>=healthReads) {
  const {queryOne,queryRows}=reads;
  const since=new Date(Date.now()-days*86400000).toISOString();
@@ -56,15 +62,15 @@ export async function healthSnapshot(userId:string, days=90, reads:Pick<typeof h
  const feeds=await queryRows<HealthFeed & {id:string;total_items:number;summarized_items:number}>(`SELECT f.id,f.title,f.url,f.feed_type,f.feed_subtype,f.created_at,
    coalesce(f.extraction_config->>'manual','false')='true' AS manual,
    coalesce(f.extraction_config->>'paused','false')='true' AS paused,
-   f.extraction_config->>'frequency' AS frequency,
-   f.extraction_config#>>'{x_polling,frequency}' AS x_polling_frequency,
+   ${scalarSetting('frequency')} AS frequency,
+   ${scalarSetting('x_polling,frequency')} AS x_polling_frequency,
    coalesce(f.extraction_config->>'auto_transcribe','false')='true' AS auto_transcribe,
    coalesce(f.extraction_config->>'ai_summary_enabled','false')='true' AS ai_summary_enabled,
    coalesce(f.extraction_config->>'auto_process','false')='true' AS auto_process,
    coalesce(f.extraction_config->>'fetch_via','')<>'' OR coalesce(f.extraction_config->>'fetch_via_firecrawl','false')='true' AS paid_fetch,
-   f.extraction_config->>'expected_interval_days' AS expected_interval_days,
-   f.extraction_config->>'hydrate_content' AS hydrate_content,
-   f.extraction_config->>'hydration_policy_reason' AS hydration_policy_reason,
+   ${scalarSetting('expected_interval_days')} AS expected_interval_days,
+   ${scalarSetting('hydrate_content')} AS hydrate_content,
+   ${scalarSetting('hydration_policy_reason')} AS hydration_policy_reason,
    s.last_success_at,s.last_error_at,s.consecutive_errors,
    h.work_key,h.state,h.reason,h.failures,h.version,h.next_retry_at,h.suspended_at,h.keep_until,
    h.probe_at,h.probe_result,h.probe_requested,h.auto_apply_at,h.auto_applied_at,
@@ -122,7 +128,7 @@ export async function healthSnapshot(userId:string, days=90, reads:Pick<typeof h
    ...w,diagnostic:private_error?processingFailureReason(new Error(private_error)):null
  },feedById.get(w.feed_id),profile?.podcast_enabled!==false));
  const events=await queryRows(`SELECT e.id,e.kind,e.event,e.actor,e.reason,e.created_at,e.target_id,coalesce(f.title,a.title,s.name,n.subject,'Removed item') title
-   FROM source_health_events e LEFT JOIN feeds f ON f.id=e.target_id AND f.user_id=e.user_id
+   FROM source_health_events e LEFT JOIN feeds f ON e.kind='feed' AND f.id=e.target_id AND f.user_id=e.user_id
    LEFT JOIN articles a ON a.id=e.target_id AND a.user_id=e.user_id LEFT JOIN stories s ON s.id=e.target_id AND s.user_id=e.user_id
    LEFT JOIN newsletter_raw_emails n ON e.kind='newsletter' AND n.id=e.target_id AND n.user_id=e.user_id
    WHERE e.user_id=$1 AND e.created_at >= $2 ORDER BY e.created_at DESC,e.id DESC LIMIT 200`,[userId,since]);

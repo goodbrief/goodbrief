@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
+import * as db from "../../lib/db.js";
+import { deletionAuditId } from "../../lib/userDeletion.js";
 import { authRoutes } from "../auth.js";
 import { adminRoutes } from "../admin.js";
 
@@ -248,6 +250,34 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("signup mail and manual appr
     expect(await (await request("/auth/me")).json()).toMatchObject({ is_admin: false });
     expect((await approve()).status).toBe(409);
     expect(send).not.toHaveBeenCalled();
+  });
+  it("records a successful profile creation once using its audit reference", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const uid = "new-reader";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await request("/auth/profile", uid, { display_name: "Sample" })).status).toBe(200);
+    }
+    expect(log.mock.calls).toEqual([["profile-create", { audit_id: deletionAuditId(uid) }]]);
+  });
+
+  it.each(["profile", "approval-status"])("records one creation for overlapping %s requests", async route => {
+    const uid = "parallel-reader";
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let release: () => void;
+    const bothInserts = new Promise<void>(resolve => { release = resolve; });
+    let attempts = 0;
+    vi.spyOn(db, "query").mockImplementation(async (sql, args) => {
+      if (sql.includes("INSERT INTO profiles")) {
+        if (++attempts === 2) release();
+        await bothInserts;
+      }
+      return fixture.pool.query(sql, args);
+    });
+    const create = () => request("/auth/" + route, uid, route === "profile" ? {display_name:"Sample"} : undefined);
+    const responses = await Promise.all([create(), create()]);
+    expect(responses.map(r => r.status)).toEqual([200,200]);
+    expect((await fixture.pool.query("SELECT user_id FROM profiles WHERE user_id=$1", [uid])).rows).toHaveLength(1);
+    expect(log.mock.calls).toEqual([["profile-create", { audit_id: deletionAuditId(uid) }]]);
   });
   it("permits manual review with an empty approval recipient and still sends the user confirmation", async () => {
     vi.stubEnv("SIGNUP_APPROVAL_EMAIL", "");

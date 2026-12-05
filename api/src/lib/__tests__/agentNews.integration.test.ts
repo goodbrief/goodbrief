@@ -32,7 +32,7 @@ vi.mock("../attachmentOcr.js", async original => ({
   ...await original<typeof import("../attachmentOcr.js")>(), ocrSettings:state.ocrSettings,
 }));
 import { deliverAgentNews } from "../agentNews.js";
-type FeedResult = { feed: { id: string; url: string } };
+type FeedResult = { feed: { id: string; url: string | null } };
 type UploadResult = { upload_id: string; headers: Record<string, string>; inline_upload?: boolean };
 type CompletionResult = { status: string; attachment: { indexing_status: string; ocr_status: string; size_bytes: number; sha256: string; sha256_source: string; preview_url: string } };
 
@@ -91,8 +91,10 @@ describe.skipIf(!databaseUrl)("Agent News PostgreSQL delivery", () => {
     const scopes=new Set(["articles:read"]), rights=new Set(["sources"]);
     const created=await executeMcpTool("alice",scopes,"add_feed",{title:"Weekly",feed_type:"agent_news",recap_priority:"high",recap_placement:"research"},rights) as FeedResult;
     expect(created.feed).toMatchObject({recap_priority:"high",recap_placement:"research"});
-    expect(created.feed.url).toMatch(/^agent-news:\/\//);
+    expect(created.feed.url).toBeNull();
     const id=created.feed.id;
+    const stored=await state.pool.query("SELECT url FROM feeds WHERE id=$1",[id]);
+    expect(stored.rows[0].url).toMatch(/^agent-news:\/\//);
     await expect(executeMcpTool("bob",scopes,"update_feed",{feed_id:id,recap_priority:"normal"},rights)).rejects.toThrow("Feed not found");
     await expect(executeMcpTool("alice",scopes,"update_feed",{feed_id:id,recap_priority:"urgent"},rights)).rejects.toThrow();
     const updated=await executeMcpTool("alice",scopes,"update_feed",{feed_id:id,recap_placement:"topics"},rights) as FeedResult;

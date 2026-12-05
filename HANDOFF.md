@@ -1,11 +1,14 @@
 # Handoff
 
-PR #103 on security/mcp-credential-lifecycle includes #104 at bc3bfb1. The
-stack starts from main 8b9f533.
+PR #105 on security/projection-log-export-hygiene includes #103 at 8f63405.
+The stack starts from main 8b9f533.
 
 The docs site sets a framing policy. Self-hosting guides use example resource
 names. The reader serves /.well-known/security.txt with the reporting form and
 policy. Renew it before 1 December 2027.
+
+The integrated signup, expiry, migration and first-admin suites passed 60
+tests on PostgreSQL 17.
 
 Signup decisions use a digest with a 24-hour deadline. Follow
 tools/db/migrations/signup-decision-tokens.md. Bind the dedicated mail signing
@@ -21,6 +24,5 @@ MCP and private podcast reads check owner eligibility. Disabling AI
 Connections retires outstanding grants. Drain old instances and repeat
 disablement on the updated API for owners who must stay disconnected.
 
-Exchange and refresh check Firebase afresh. Bearer and private podcast reads
-may reuse a positive result for 30 seconds per instance. An inconclusive
-lookup returns 503.
+MCP limits feed and health projections. Both admin CSV exports write literal
+cells. Both signup paths audit only newly inserted profiles.

@@ -1,3 +1,4 @@
+import { mcpFeedDisplay } from "./mcpFeedProjection.js";
 import { healthSnapshot, applyHealthDecision, saveHealthSettings, validateHealthDecisions } from './sourceHealth.js';
 import { queryOne, queryRows } from './mcpReadDb.js';
 import type { ToolDefinition } from './mcpTools.js';
@@ -21,11 +22,16 @@ export async function readSourceHealth(userId:string,scopes:Set<string>,args:Rec
  // The same owner-bound projection as the UI, using the MCP read-only SQL
  // deadline. No lazy INSERTs and no transport errors, credentials or raw config.
  const snapshot=await healthSnapshot(userId,days,{queryOne,queryRows});
+ const feeds=snapshot.feeds.map(feed=>({...feed,...mcpFeedDisplay(feed)}));
+ const titles=new Map(feeds.map(feed=>[feed.id,feed.title]));
  const allowStories=scopes.has('stories:read'),allowSettings=scopes.has('settings:read');
- return {...snapshot,
+ return {...snapshot,feeds,
   work:snapshot.work.filter(w=>w.kind!=='story'||allowStories),
-  actions:snapshot.actions.filter(w=>w.kind!=='story'||allowStories),
-  events:snapshot.events.filter(e=>e.kind!=='story'||allowStories),
+  actions:snapshot.actions.filter(w=>w.kind!=='story'||allowStories).map(action=>({...action,
+   title:action.kind==='feed'?titles.get(action.target_id)??'Source':action.title,
+   source_title:action.feed_id ? titles.get(action.feed_id)??'Source' : action.source_title})),
+  events:snapshot.events.filter(e=>e.kind!=='story'||allowStories).map(event=>({...event,
+   title:event.kind==='feed'?titles.get(event.target_id)??'Source':event.title})),
   stories:allowStories?snapshot.stories:[],
   usage:allowSettings?snapshot.usage.map(({key_id:_key,...safe})=>safe):[],
   stats:{...snapshot.stats,recaps:scopes.has('recaps:read')?snapshot.stats.recaps:null},

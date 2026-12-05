@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../db.js", () => ({ getPool: vi.fn(), query: vi.fn(), queryOne: vi.fn(), queryRows: vi.fn() }));
 vi.mock("../mcpReadDb.js", async () => {const db=await import("../db.js");return {queryOne:db.queryOne,queryRows:db.queryRows};});
 
+import * as registry from "../../feeds/registry.js";
+import * as status from "../../feeds/status.js";
 import { queryOne, queryRows } from "../db.js";
 import { executeMcpTool, listMcpTools, parseGoodBriefUri } from "../mcpTools.js";
 
@@ -138,6 +140,33 @@ describe("MCP tools", () => {
       "firebase-user-a",
     ]);
     expect(mockedQueryRows).not.toHaveBeenCalled();
+  });
+
+  it("returns sync counters and status separately from adapter diagnostics", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const feed = { id, feed_type: "x", feed_subtype: null, url: "x://@sample" };
+    const adapter = registry.resolveFeedAdapter(feed)!;
+    const resolve = vi.spyOn(registry, "resolveFeedAdapter").mockReturnValue(adapter);
+    const sync = vi.spyOn(adapter, "sync");
+    const record = vi.spyOn(status, "recordSyncOutcome").mockResolvedValue(undefined);
+    try {
+      for (const [outcome, expected] of [
+        [{status: "success", fetched: 3, inserted: 1, extra: {detail: "adapter detail"}}, {status: "success", fetched: 3, inserted: 1}],
+        [{status: "skipped", reason: "adapter detail"}, {status: "skipped"}],
+        [{status: "error", message: "adapter detail", httpStatus: 400}, {status: "error", httpStatus: 400, message: expect.any(String)}],
+      ] as const) {
+        sync.mockResolvedValueOnce(outcome);
+        mockedQueryOne.mockResolvedValueOnce(feed).mockResolvedValueOnce(null);
+        const result = await executeMcpTool("reader", new Set(), "sync_feed", {feed_id: id}, new Set(["sources"]));
+        expect(result).toEqual({feed_id: id, result: expected});
+        expect(JSON.stringify(result)).not.toContain("adapter detail");
+        expect(record).toHaveBeenLastCalledWith(id, outcome);
+      }
+    } finally {
+      resolve.mockRestore();
+      sync.mockRestore();
+      record.mockRestore();
+    }
   });
 
   it("normalizes a normal YouTube channel URL before creating a source", async () => {

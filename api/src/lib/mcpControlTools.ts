@@ -1,3 +1,4 @@
+import { mcpWrittenFeed } from "./mcpFeedProjection.js";
 import { scheduleTimeZone } from "./cloudResources.js";
 import { newsletters } from "../adapters/registry.js";
 import type { ToolDefinition } from './mcpTools.js';
@@ -83,5 +84,8 @@ export async function executeControl(userId:string,name:string,args:Record<strin
   // Do not leak provider response bodies/credentials from UI errors into MCP.
   if(!response.ok)throw new Error(`User operation failed (HTTP ${response.status}). Check your Source Health, notifications or settings; do not retry blindly.`);
   if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Unexpected operation response');
-  return response.json();
+  const result = await response.json();
+  if (name === 'create_notes_source') return mcpWrittenFeed(result);
+  if (name === 'create_newsletter_source') return {...mcpWrittenFeed(result), newsletter_address: result.newsletter_address};
+  return result;
 }

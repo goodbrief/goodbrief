@@ -1,3 +1,4 @@
+import { writeCsv } from "@/lib/csv";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
@@ -11,6 +12,15 @@ import { useToast } from "@/hooks/use-toast";
 import LlmUsagePanel from "./LlmUsagePanel";
 import AdminHealthReport from './AdminHealthReport';
 import AdminIncidents from './AdminIncidents';
+
+function downloadCsv(name: string, csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 interface ErrorLog {
   id: string;
@@ -294,37 +304,15 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
     );
   });
 
-  const exportLogs = () => {
-    const csv = [
-      "id,created_at,level,source,function_name,user_id,is_read,message",
-      ...filteredLogs.map(l =>
-        [l.id, l.created_at, l.level, l.source, l.function_name || "", l.user_id || "", l.is_read, `"${l.message.replace(/"/g, '""')}"`].join(",")
-      ),
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `error-logs-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const exportLogs = () => downloadCsv("error-logs", writeCsv([
+    ["id", "created_at", "level", "source", "function_name", "user_id", "is_read", "message"],
+    ...filteredLogs.map(l => [l.id, l.created_at, l.level, l.source, l.function_name, l.user_id, l.is_read, l.message]),
+  ]));
 
-  const exportUsers = () => {
-    const csv = [
-      "id,email,display_name,created_at,last_sign_in_at,feeds,articles,roles",
-      ...filteredUsers.map(u =>
-        [u.id, u.email, u.display_name || "", u.created_at, u.last_sign_in_at || "", u.feed_count, u.article_count, u.roles.join("|")].join(",")
-      ),
-    ].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `users-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const exportUsers = () => downloadCsv("users", writeCsv([
+    ["id", "email", "display_name", "created_at", "last_sign_in_at", "feeds", "articles", "roles"],
+    ...filteredUsers.map(u => [u.id, u.email, u.display_name, u.created_at, u.last_sign_in_at, u.feed_count, u.article_count, u.roles.join("|")]),
+  ]));
 
   // Derive total error count from stats (stable across tab switches) rather than the filtered logs array
   const totalErrors = stats
