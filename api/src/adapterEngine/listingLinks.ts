@@ -1,4 +1,5 @@
 import { coerce } from "./coerce.js";
+import { listingLinkField } from "./embeddedDestination.js";
 import { attemptCap, RunFailure } from "./failures.js";
 import { compileResolver, type LinkResult, type ResolverLimiter } from "./helpers/resolveRedirects.js";
 import { prepareHelpers } from "./helpers/prepare.js";
@@ -33,9 +34,7 @@ export async function resolveListingCards(def: Definition, preview: PreviewResul
   const resolve = compileResolver(def.resolveLinks.params, "/resolveLinks/params", def.network, "ingestion");
   const cards: CardResolutions = {};
   const pending: { index: number; link: string }[] = [];
-  // Use the detail anchor when declared, otherwise the card's primary link. Never fetch images.
-  const linkField = def.fields.some(f => f.name === "detailLink" && f.type === "url") ? "detailLink" : "link";
-  const hasUrl = def.fields.some(f => f.name === linkField && f.type === "url");
+  const linkField = listingLinkField(def);
   for (const [i, fields] of preview.items.entries()) {
     const index = preview.cardIndices[i];
     const old = previous[index];
@@ -43,8 +42,8 @@ export async function resolveListingCards(def: Definition, preview: PreviewResul
       cards[index] = attempt === 1 ? { value: old.value, canonicalUrl: old.canonicalUrl } : old;
       continue;
     }
-    const url = fields[linkField];
-    if (hasUrl && typeof url === "string") pending.push({ index, link: url });
+    const url = linkField && fields[linkField];
+    if (typeof url === "string") pending.push({ index, link: url });
     else cards[index] = { failure: "policy" };
   }
   const results = await resolve(pending.map(row => row.link), { ownerId, definitionId, limiter });

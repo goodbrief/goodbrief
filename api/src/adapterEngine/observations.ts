@@ -22,6 +22,7 @@ export async function lockRecordBinding(c: ClientBase, owner: string, binding: s
 
 export interface Observation {
   fields: RecordFields; identityKey: string | null; observedAt: string; inputId: string; cardIndex: number;
+  copiedCanonicalUrl?: string;
 }
 
 // Called with the owned binding locked for the entire transaction. Only a new delivery can add values.
@@ -37,15 +38,16 @@ export async function saveObservations(c: ClientBase, owner: string, binding: Re
     if (expected !== o.identityKey || (!complete && !def.identity.source)) throw new Error("Invalid record identity");
     const observation_key = observationKey(binding.feed_id, o.inputId, o.cardIndex, copied);
     return { observation_key, input_id: o.inputId, card_index: o.cardIndex, fields: o.fields,
-      identity_key: o.identityKey, observed_at: o.observedAt, slots: values(o.fields) };
+      identity_key: o.identityKey, observed_at: o.observedAt, slots: values(o.fields),
+      resolution: copied && o.copiedCanonicalUrl ? { listingId: o.fields.listingId, $canonicalUrl: o.copiedCanonicalUrl } : undefined };
   });
   const result = await c.query<{ count: number; keys: string[] }>(`WITH input AS MATERIALIZED (
     SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,input_id text,card_index int,identity_key text,
-      fields jsonb,observed_at timestamptz,slots jsonb)
+      fields jsonb,observed_at timestamptz,slots jsonb,resolution jsonb)
   ), saved AS (
     INSERT INTO adapter_record_observations(user_id,binding_id,definition_version_id,observation_key,input_id,card_index,
-      identity_key,observed_at,fields,copied)
-    SELECT b.user_id,b.id,source.id,x.observation_key,x.input_id,x.card_index,x.identity_key,x.observed_at,x.fields,$5
+      identity_key,observed_at,fields,copied,resolution)
+    SELECT b.user_id,b.id,source.id,x.observation_key,x.input_id,x.card_index,x.identity_key,x.observed_at,x.fields,$5,x.resolution
     FROM ${bindingParents} JOIN adapter_definition_versions source ON source.user_id=b.user_id
       AND source.definition_id=d.id AND source.version<=v.version AND source.id=$3
     CROSS JOIN input x WHERE b.user_id=$1 AND b.id=$2 AND (NOT $5 OR source.id=v.id)

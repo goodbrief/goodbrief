@@ -92,8 +92,8 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     if (!old) inserted++;
     const fields = winner.fields;
     // Owner-attached identities and pre-canonical snapshots can win a later projection.
-    // Retain a verified link for the same record when the winning card has none.
-    if (old?.canonical_url && !fields.$canonicalUrl) fields.$canonicalUrl = old.canonical_url;
+    // Live links can survive later live cards. A copy's verification belongs to its own observation.
+    if (old?.canonical_url && !old.copied && !winner.copied && !fields.$canonicalUrl) fields.$canonicalUrl = old.canonical_url;
     rows.push({ key, fields, article_id: articleId, observed_at: winner.observed_at, observation_id: winner.id,
       identity_key: winner.identity_key, record_only: !publishArticles && !articleId });
     if (!publishArticles || !articleId) continue;

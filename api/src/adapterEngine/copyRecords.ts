@@ -1,20 +1,38 @@
 // Operator-only entry point. Never called by the API, worker or deployment.
 import { Client, type ClientBase } from "pg";
 import { limits } from "./limits.js";
-import { trackerField } from "./embeddedDestination.js";
+import { listingLinkField, trackerField } from "./embeddedDestination.js";
+import { redirectPolicy } from "./helpers/redirectPolicy.js";
 import { coerce } from "./coerce.js";
 import { normalizeNetwork } from "./network.js";
 import { checkCopyTargets, lockRecordBinding, saveObservations, type Observation, type RecordBinding } from "./observations.js";
 import { projectCurrent } from "./recordProjection.js";
 import { checkJson } from "./schema.js";
-import { identity, sourceField } from "./identity.js";
-import type { Value } from "./types.js";
+import { identity, sourceField, usesListingResolver } from "./identity.js";
+import type { Definition, Value } from "./types.js";
 
 interface CopyMapping {
   table: string; ownerColumn: string; feedColumn: string; idColumn: string; dateColumn: string;
   columns: Record<string, string>; // source column -> declared field
 }
 type CopyMode = "dry-run" | "apply" | "rollback";
+
+export function copyCanonicalMatcher(def: Definition) {
+  if (!usesListingResolver(def)) return;
+  const linkField = listingLinkField(def);
+  const resolver = redirectPolicy(def.resolveLinks.params, "/resolveLinks/params", def.network);
+  if (!linkField || resolver.mode !== "chain" || !resolver.requireCanonical) return;
+  return (fields: Record<string, Value>) => {
+    const link = fields[linkField], id = fields.listingId;
+    if (typeof link !== "string" || (typeof id !== "string" && typeof id !== "number")) return;
+    if (resolver.embeddedPrefix && link.startsWith(resolver.embeddedPrefix)) return;
+    const destination = resolver.destination(link);
+    if (!(destination instanceof URL)) return;
+    const match = resolver.canonical(destination);
+    // The mapped URL was normalized by coerce. Compare the full value, including any query or fragment.
+    if (match?.id === String(id) && match.canonicalUrl === link) return match.canonicalUrl;
+  };
+}
 
 function identifier(value: unknown) {
   if (typeof value !== "string" || !/^[a-z_][a-z0-9_]{0,62}$/.test(value)) throw new Error("Invalid mapping identifier");
@@ -62,6 +80,7 @@ async function copy(c: ClientBase, owner: string, binding: RecordBinding, raw: u
     ${identifier(m.dateColumn)}::timestamptz::text AS observed_at,${projection}
     FROM ONLY ${table} WHERE ${identifier(m.ownerColumn)}=$1 AND ${identifier(m.feedColumn)}=$2 LIMIT 5001`, [owner,binding.feed_id]);
   const tracker = trackerField(def);
+  const canonical = copyCanonicalMatcher(def);
   const policy = def.network && normalizeNetwork(def.network);
   const keys = def.identity.fields ?? [sourceField(def)];
   const seen = new Set<string>();
@@ -90,7 +109,8 @@ async function copy(c: ClientBase, owner: string, binding: RecordBinding, raw: u
       }
       const complete = keys.every(k => Object.hasOwn(values, k));
       if (!complete && !def.identity.source) throw new Error("Missing identity fields");
-      return { fields: values, identityKey: complete ? identity(keys, values) : null, inputId, cardIndex: 0, observedAt: row.observed_at };
+      return { fields: values, identityKey: complete ? identity(keys, values) : null, inputId, cardIndex: 0,
+        observedAt: row.observed_at, copiedCanonicalUrl: canonical?.(values) };
     });
     const saved = await saveObservations(c, owner, binding, batch, true);
     await checkCopyTargets(c, owner, binding.binding_id, saved.keys);

@@ -592,8 +592,17 @@ From the repository root, use the installed API toolchain and ordinary PostgreSQ
 connection settings. Each command uses one transaction. Dry-run validates the
 same writes as apply, reports matched and newly inserted counts, and rolls back.
 An import supports 5,000 source rows and 5,000 copied observations per binding.
-Reapplying the same row IDs is idempotent. A collision with a live current
-record aborts the transaction. Copy and rollback leave the source table intact.
+For a `resolved.listingId` definition with canonical path templates, map both the
+listing ID and the resolver's URL field (`detailLink` when declared as a URL,
+otherwise `link`). Copy makes the reader link clickable only when the full
+normalized URL matches an allowed canonical path for that row's exact ID.
+Tracker URLs, mismatched IDs, and extra query strings or fragments stay unlinked.
+Verification runs offline and is stored with the copied observation.
+
+Reapplying the same row IDs is idempotent and preserves their original
+verification. To refresh an earlier import, use rollback and apply again.
+A collision with a live current record aborts the transaction. Copy and rollback
+leave the source table intact.
 Rollback removes the binding's imported observations, restores any surviving
 live current values and preserves published articles.
 

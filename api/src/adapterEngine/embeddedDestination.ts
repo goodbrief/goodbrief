@@ -35,10 +35,15 @@ export function unpackDestination(value: string, prefix: string): string | undef
   } catch { /* Invalid percent encoding is an input mismatch. */ }
 }
 
+// Prefer the declared detail anchor over the primary link for listing resolution.
+export function listingLinkField(def: Definition) {
+  return (def.fields.find(f => f.type === "url" && f.name === "detailLink") ??
+    def.fields.find(f => f.type === "url" && f.name === "link"))?.name;
+}
+
 export function trackerField(def: Definition) {
   const params = def.resolveLinks?.params;
   if (!params || !("embeddedDestination" in params) || !params.embeddedDestination) return;
   const { origin, pathPrefix } = params.embeddedDestination;
-  const name = def.fields.some(f => f.type === "url" && f.name === "detailLink") ? "detailLink" : "link";
-  return { name, prefix: new URL(origin).origin + pathPrefix };
+  return { name: listingLinkField(def) ?? "link", prefix: new URL(origin).origin + pathPrefix };
 }

@@ -15,7 +15,8 @@ import { runDefinitionPreview } from "../preview.js";
 import { readReaderListing, type ViewQuery } from "../recordView.js";
 import { computeListingView } from "../listing/compute.js";
 import { identity } from "../identity.js";
-import { copyAdapterRecords } from "../copyRecords.js";
+import { copyAdapterRecords, copyCanonicalMatcher } from "../copyRecords.js";
+import listingAlert from "../examples/listing-alert.definition.json" with { type: "json" };
 import { bindFeed, createDefinition, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../store.js";
 import { processNextRun, routeMail } from "../worker.js";
 import { validateDefinition } from "../validate.js";
@@ -56,6 +57,33 @@ async function deliver(s: Awaited<ReturnType<typeof setup>>, inputId: string, ob
   return processNextRun();
 }
 const early = "2026-03-01T00:00:00Z", late = "2026-03-02T00:00:00Z";
+
+it("verifies only the resolver's mapped URL and exact listing ID within its destination policy", () => {
+  const def = validateDefinition(listingAlert);
+  const match = copyCanonicalMatcher(def);
+  const origin = "https://example.com";
+  const buy = origin + "/buy/001";
+  expect(match({ listingId: "001", detailLink: buy })).toBe(buy);
+  expect(match({ listingId: 1, detailLink: origin + "/buy/1" })).toBe(origin + "/buy/1");
+  expect(match({ listingId: 1, detailLink: buy })).toBeUndefined();
+  expect(match({ listingId: "001", link: buy })).toBeUndefined();
+  for (const link of [buy + "?ref=test", buy + "#", buy + "?", buy + "#info", buy + "/", "https://example.org/buy/001",
+    "https://other.example.com/buy/001", origin + "/go/001", origin + "/buy/002"])
+    expect(match({ listingId: "001", detailLink: link })).toBeUndefined();
+  for (const id of ["a_b", "manage", "x".repeat(65)])
+    expect(match({ listingId: id, detailLink: origin + "/buy/" + id })).toBeUndefined();
+  expect(match({ detailLink: buy })).toBeUndefined();
+  const limited = { ...def, network: { ...def.network, pathPrefixes: ["/CL0/", "/rent"] } };
+  expect(copyCanonicalMatcher(limited)({ listingId: "001", detailLink: buy })).toBeUndefined();
+  const primary = { ...def, fields: def.fields.map(f => f.name === "detailLink" ? { ...f, name: "link" } : f) };
+  expect(copyCanonicalMatcher(primary)({ listingId: "001", link: buy })).toBe(buy);
+  expect(copyCanonicalMatcher({ ...def, resolveLinks: undefined })).toBeUndefined();
+  expect(copyCanonicalMatcher({ ...def, identity: { fields: ["title"] } })).toBeUndefined();
+  const params = listingAlert.resolveLinks.params;
+  const overlap = validateDefinition({ ...listingAlert, resolveLinks: { ...listingAlert.resolveLinks,
+    params: { ...params, canonical: { origin: params.embeddedDestination.origin, path: "/CL0/{id}" } } } });
+  expect(copyCanonicalMatcher(overlap)({ listingId: "001", detailLink: "https://example.org/CL0/001" })).toBeUndefined();
+});
 
 it("bounds declared indexes, scalar identity paths and observation keys", () => {
   expect(validateDefinition(definition)).toBe(definition);
@@ -470,6 +498,62 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       expect(await readListingPopulation(s.owner, s.binding, options)).toMatchObject([{ inputId: "next", fields: { price: { amount: 9 } } }]);
       expect(await readListingPopulation(s.owner, s.binding, history)).toHaveLength(2);
       expect((await client.query("SELECT id FROM articles WHERE user_id=$1 AND feed_id=$2", [s.owner, s.feed])).rowCount).toBe(2);
+    } finally { client.release(); }
+  });
+
+  it("projects only verified copy links and removes their verification when restoring a live record", async () => {
+    const def = validateDefinition({ ...listingAlert, publish: { mode: "items", titleField: "title" } });
+    const s = await setup(false, undefined, def);
+    const client = await pool.connect();
+    const mapping = { table: "legacy_cards", ownerColumn: "owner_key", feedColumn: "feed", idColumn: "entry",
+      dateColumn: "seen", columns: { listing: "listingId", caption: "title", target: "detailLink" } };
+    const copy = (mode: "dry-run" | "apply" | "rollback") => copyAdapterRecords(client, s.owner, s.binding, mode, mapping);
+    async function links() {
+      const { listing, network, records } = await readReaderListing(s.owner, s.binding);
+      const { cards } = computeListingView(listing, records, {}, { network, now: 0, timeZone: "UTC" });
+      return Object.fromEntries(cards.map(card => [card.title, card.link]));
+    }
+    const buy = "https://example.com/buy/001", rent = "https://example.com/rent/R-4";
+    try {
+      await client.query("CREATE TABLE legacy_cards(owner_key text,feed uuid,entry int,seen date,listing text,caption text,target text)");
+      await client.query(`INSERT INTO legacy_cards VALUES
+        ($1,$2,1,$3,'001','Buy','https://EXAMPLE.com:443/buy/001'),
+        ($1,$2,2,$3,'002','Tracker',$4),($1,$2,3,$3,'003','Mismatch',$5),($1,$2,4,$3,'R-4','Rent',$6)`,
+        [s.owner, s.feed, late, "https://example.org/CL0/" + encodeURIComponent("https://example.com/buy/002"), buy, rent]);
+      expect(await copy("dry-run")).toEqual({ matched: 4, inserted: 4 });
+      expect(await readListingPopulation(s.owner, s.binding, history)).toEqual([]);
+      expect(await copy("apply")).toEqual({ matched: 4, inserted: 4 });
+      const expected = { Buy: buy, Tracker: null, Mismatch: null, Rent: rent };
+      expect(await links()).toEqual(expected);
+      const observations = () => client.query(`SELECT id,resolution FROM adapter_record_observations
+        WHERE user_id=$1 AND binding_id=$2 AND copied ORDER BY input_id`, [s.owner, s.binding]);
+      const { rows } = await observations();
+      expect(rows.map(row => row.resolution)).toEqual([
+        { listingId: "001", $canonicalUrl: buy }, null, null, { listingId: "R-4", $canonicalUrl: rent },
+      ]);
+      await client.query("UPDATE legacy_cards SET target='https://example.com/buy/002' WHERE entry=2");
+      expect(await copy("apply")).toEqual({ matched: 4, inserted: 0 });
+      expect((await observations()).rows).toEqual(rows);
+      expect(await links()).toEqual(expected);
+
+      await client.query(`INSERT INTO legacy_cards VALUES
+        ($1,$2,5,'2026-03-03','R-4','Later mismatch',$3)`, [s.owner, s.feed, buy]);
+      expect(await copy("apply")).toEqual({ matched: 5, inserted: 1 });
+      expect(await links()).toEqual({ Buy: buy, Tracker: null, Mismatch: null, "Later mismatch": null });
+
+      // An older live observation with an owner-attached ID has no verified URL of its own.
+      const mail = { observedAt: early, messageId: "live", sender: "sample@example.com", subject: "1 listing", text: "",
+        html: '<article><h2>Live</h2><a href="https://example.org/go/manage">Details</a></article>' };
+      expect(await routeMail(s.owner, s.feed, mail)).toBe("queued");
+      expect(await processNextRun()).toEqual({ processed: true });
+      const pending = (await readListingPopulation(s.owner, s.binding, history)).find(row => row.identityKey === null);
+      await resolveObservation(s.owner, s.binding, pending.id, "001");
+      expect(await copy("rollback")).toEqual({ removed: 5 });
+      expect((await observations()).rows).toEqual([]);
+      expect(await links()).toEqual({ Live: null });
+      await expect(copy("apply")).rejects.toThrow("conflicts");
+      expect((await observations()).rows).toEqual([]);
+      expect(await links()).toEqual({ Live: null });
     } finally { client.release(); }
   });
 
