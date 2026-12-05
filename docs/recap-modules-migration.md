@@ -14,6 +14,8 @@ sed -n '/^-- Recap module migration (additive)\./,/^-- End recap module migratio
 
 Use an authenticated owner session to preview the import with `POST /api/recap-modules/import-legacy` and `{"dry_run":true}`. Review the edition plans and prompt diffs before applying the same request with `dry_run` set to `false`. Repeated imports preserve editions that already exist, including later edits. An optional `seed` supplies local section wording and edition defaults. Keep real seed files and prompt diffs outside public history.
 
+For morning and evening editions, an enabled legacy extra becomes an enabled widget only when its selection matches saved weather locations or watchlist tickers. If the legacy watchlist is absent or empty, the markets module starts disabled. Its configuration uses the first nonempty list from saved `market_tickers`, seed tickers, and adapter defaults, so the owner can enable it later. Other editions keep imported widgets disabled because legacy generation only included these extras in daily recaps.
+
 ## Compatibility and down
 
 Set `RECAP_MODULES=off` on both the API and the background recap worker to resume generation from legacy preferences. This switch preserves the edition, module and revision records.

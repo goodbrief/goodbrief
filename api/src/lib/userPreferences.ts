@@ -54,5 +54,6 @@ export interface UserPreferences extends Record<string, unknown> {
   }>;
   weather?: { locations?: WeatherLocation[] };
   market_watchlist?: { tickers?: TickerItem[] };
+  market_tickers?: TickerItem[];
   tts?: { provider?: string; voice?: string; model?: string; style?: string };
 }

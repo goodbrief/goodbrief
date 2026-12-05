@@ -251,7 +251,7 @@ test('render keeps the exact hosted OIDC audience and the existing production ed
 });
 
 test('invalid settings fail together, identify each setting and produce no partial output', () => {
-  const bad = { ADAPTER_ENGINE: 'invalid', GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
+  const bad = { ADAPTER_ENGINE: 'invalid', RECAP_MODULES: 'shadow', GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
     SCHEDULER_SERVICE_ACCOUNT: 'bad', BACKUP_API_ENABLED: 'enabled', STORAGE_BUCKET_AUDIO: '127.0.0.1',
     STORAGE_BUCKET_PARSER_INPUTS: 'goog-example', GCS_BUCKET: 'bad-g00gle-name', API_BASE_URL: 'https://api.example.com/a/..',
     ADDITIONAL_READER_ORIGINS: 'https://reader.example.com,', PROVIDER_KEYS_KMS_KEY: '/key', LLM_DAILY_TOKEN_CAP: 'NaN',
@@ -442,4 +442,14 @@ test('adapter ingestion resolves only the reviewed modes', () => {
     assert.equal(JSON.parse(stdout(['print'], raw)).settings.ADAPTER_ENGINE, mode || 'off');
   }
   assert.throws(() => withRuntime({ ADAPTER_ENGINE: 'invalid' }, cloud.adapterEngineMode), /ADAPTER_ENGINE/);
+});
+
+test('recap modules default on and render the rollback switch for both generation workloads', () => {
+  assert.equal(JSON.parse(stdout(['print'], {})).settings.RECAP_MODULES, 'on');
+  for (const component of ['api', 'recap-job']) {
+    for (const mode of ['on', 'off']) {
+      const rendered = parseEnv(stdout(['render', '--component', component], { RECAP_MODULES: mode }));
+      assert.equal(rendered.RECAP_MODULES, mode);
+    }
+  }
 });

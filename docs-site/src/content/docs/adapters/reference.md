@@ -15,6 +15,7 @@ answer: "The API accepts a readonly array of FeatureAdapter objects. The reader 
 `api/src/adapters/types.ts`
 
 ```ts
+import type { CustomRecapModule } from "../recapModules/types.js";
 import type { Hono, MiddlewareHandler } from "hono";
 import type { LibraryResource } from "../lib/mcpLibraryResources.js";
 
@@ -36,7 +37,10 @@ interface RouteGuards {
 export interface FeatureAdapter {
   tickers?: Array<{ symbol: string; label: string; type: string }>;
   recap?: { id: string; title: string; emoji: string; prompt(episodeRules: string): string };
+  recapModules?: CustomRecapModule[];
+  /** @deprecated Legacy recap compatibility and import only. */
   suppliedPhotos?: { section: string; fallbackTitle: string };
+  /** @deprecated Legacy recap compatibility and import only. */
   recapRules?: RecapRule[];
   newsletter?: { subtype: string; icon: string; sourceLabel: string; libraryLabel: string; toolHelp: string };
   prompts?: Record<string, string>;

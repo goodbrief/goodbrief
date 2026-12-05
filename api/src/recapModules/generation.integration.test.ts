@@ -20,13 +20,22 @@ const post=(path:string,data:unknown)=>recapModulesRoutes.request(path,{method:"
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("HTTP editing through preview, import and generation",()=>{
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL,db=>{state.db=db;});
   beforeAll(async()=>{
-    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ('fixture-owner',$1)",[{recaps:{morning:{enabled:true,customPrompt:"Legacy body"}}}]);
+    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ('fixture-owner',$1)",[{
+      recaps:{morning:{enabled:true,customPrompt:"Legacy body"}},
+      recap_extras:{morning:{stocks:{enabled:true,tickers:"all"}}},
+      market_tickers:[{symbol:"SMP",label:"Sample"}],
+    }]);
     await state.db.query("INSERT INTO feeds(user_id,feed_type,title,url) VALUES('fixture-owner','rss','Sample','https://example.test/sample')");
     await state.db.query(`INSERT INTO articles(user_id,feed_id,title,url,created_at,published_at,excerpt)
       SELECT user_id,id,'Sample update','https://example.test/story',now()-interval '12 hours',now()-interval '12 hours','A finding' FROM feeds`);
   });
   it("dry-runs, imports idempotently, previews without side effects and publishes an atomic snapshot",async()=>{
-    expect((await post("/import-legacy",{dry_run:true})).status).toBe(200);
+    const dryRun = await post("/import-legacy",{dry_run:true});
+    expect(dryRun.status).toBe(200);
+    expect((await dryRun.json()).modules).toContainEqual(expect.objectContaining({
+      edition_key:"morning", key:"markets", enabled:false,
+      widget_config:expect.objectContaining({tickers:[{symbol:"SMP",label:"Sample"}]}),
+    }));
     const count=async(table:"recap_editions"|"recap_module_revisions"|"digests")=>(await state.db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
     expect(await count("recap_editions")).toBe(0);
     expect((await post("/import-legacy",{dry_run:false})).status).toBe(200);
@@ -46,6 +55,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("HTTP editing through previe
     expect((await generate()).status).toBe(200);
     const saved=await state.db.query("SELECT modules_snapshot FROM digests WHERE user_id='fixture-owner'");
     expect(saved.rows[0]?.modules_snapshot).toContainEqual({id:module.id,version:2,key:"main"});
+    expect(saved.rows[0]?.modules_snapshot).not.toContainEqual(expect.objectContaining({key:"markets"}));
     vi.stubEnv("RECAP_MODULES","off");
     try {
       await generate();

@@ -12,7 +12,7 @@ import { extraCandidates } from "./pool.js";
 import { insertEdition,insertModule } from "./service.js";
 
 async function preferences(store:RecapStore):Promise<UserPreferences> {
-  const fields=["recaps","recap_extras","weather","market_watchlist","model_preferences","recap_output_language","recap_source_filters"];
+  const fields=["recaps","recap_extras","weather","market_watchlist","market_tickers","model_preferences","recap_output_language","recap_source_filters"];
   const {rows}=await store.db.query(`SELECT ${fields.map(k=>`preferences->'${k}' AS ${k}`)} FROM profiles WHERE user_id=$1`,[store.uid]);
   return rows[0]??{};
 }

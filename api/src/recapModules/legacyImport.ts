@@ -3,6 +3,7 @@ import { DEFAULT_PROMPTS, PODCAST_RULE, PREDICTION_RULE, YOUTUBE_RULE } from "..
 import { defaultTickers, recapRules, suppliedPhotosFor } from "../adapters/registry.js";
 import { buildRecapPresentationPolicy } from "../lib/feedRecapPolicy.js";
 import type { UserPreferences } from "../lib/userPreferences.js";
+import type { StockTimeframe } from "../lib/weather-stocks.js";
 import { finishPrompt, type PromptContext } from "./contracts.js";
 import type { EditionDraft, LegacySeed, ModuleInput, RecapItem } from "./types.js";
 import { check,validateEdition, validateModule } from "./validate.js";
@@ -24,7 +25,7 @@ export function legacyPrompt(key:string,prefs:UserPreferences,pool:RecapItem[],c
   return legacySystemPrompt(base,pool,{language:prefs.recap_output_language,...ctx});
 }
 function select<T>(items:T[],selection:string[]|"all"|undefined,key:keyof T) {
-  return selection==="all"||selection===undefined?items:items.filter(t=>selection.includes(String(t[key])));
+  return selection === "all" ? items : items.filter(item => selection?.includes(String(item[key])));
 }
 function validateSeed(seed:LegacySeed){
   if(!seed||typeof seed!=="object"||Array.isArray(seed)||Object.keys(seed).some(k=>!["sectionSnippets","editions","tickers"].includes(k)))invalid("Invalid legacy seed");
@@ -88,10 +89,29 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
         inputs:{sources:{placement:"research"},claim:"shared"},prompt_snippet:rule});
     }
     const extras=prefs.recap_extras?.[key];
-    if(extras?.weather?.enabled) modules.push({key:"weather",title:"Weather",kind:"data_widget",renderer:"weather",placement:"header",always_include:true,
-      widget_config:{locations:select(prefs.weather?.locations??[],extras.weather.locations,"id"),forecastDays:extras.weather.forecastDays??3,metrics:extras.weather.metrics??[]}});
-    if(extras?.stocks?.enabled)modules.push({key:"markets",title:"Markets",kind:"data_widget",renderer:"markets",placement:"header",always_include:true,
-      widget_config:{tickers:select(prefs.market_watchlist?.tickers??seed.tickers??defaultTickers,extras.stocks.tickers,"symbol"),timeframe:extras.stocks.timeframe as "1d"||"1d",timeframe2:extras.stocks.timeframe2 as "1d"??null}});
+    if (extras?.weather?.enabled) {
+      const locations = select(prefs.weather?.locations ?? [], extras.weather.locations, "id");
+      modules.push({
+        key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "header",
+        always_include: true, enabled: daily && locations.length > 0,
+        widget_config: { locations, forecastDays: extras.weather.forecastDays ?? 3, metrics: extras.weather.metrics ?? [] },
+      });
+    }
+    if (extras?.stocks?.enabled) {
+      const watchlist = prefs.market_watchlist?.tickers ?? [];
+      const selected = select(watchlist, extras.stocks.tickers, "symbol");
+      // Only the canonical watchlist fed legacy recaps. Other lists prefill a disabled module.
+      const tickers = watchlist.length ? selected :
+        [prefs.market_tickers, seed.tickers, defaultTickers].find(list => list?.length) ?? [];
+      modules.push({
+        key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "header",
+        always_include: true, enabled: daily && selected.length > 0,
+        widget_config: {
+          tickers, timeframe: (extras.stocks.timeframe || "1d") as StockTimeframe,
+          timeframe2: (extras.stocks.timeframe2 ?? null) as StockTimeframe | null,
+        },
+      });
+    }
     if(modules.length>40)invalid("Too many legacy modules");
     return {edition,modules:modules.map((m,position)=>validateModule({...m,position}))};
   });

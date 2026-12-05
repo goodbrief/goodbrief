@@ -1,11 +1,11 @@
 # Handoff
 
-Milestone 1 is verified in the feat/recap-modules-core worktree at base 6835587. Changes are uncommitted. Remote CI is pending.
+Branch feat/recap-modules-core is at 224eee2. The pass 3 fixes are uncommitted. Remote CI has only tested the earlier commit.
 
-The API stores owner-bound editions, ordered modules and revision history. Import supports a dry run and preserves subsequent edits. Preview and generation share prompt composition. Publication writes module versions in the lease-fenced digest insert. Account erasure deletes revisions, modules and editions in child-first order.
+The install contract defaults RECAP_MODULES to on for the API and recap job. Setting it to off restores generation from legacy preferences. The adapter reference was regenerated from the interfaces.
 
-On disposable PostgreSQL 17.12, all 216 API suites passed (2,587 tests passed, one skipped). The 162 focused tests include account erasure under runtime grants and preservation of another owner's records. The reader suite passed 427 tests and skipped five. Lint returned zero errors and 44 warnings. Both typechecks, both builds, the custom-module contract check, synthetic prompt diff and schema up/down passed.
+Legacy import enables daily weather and markets modules only for selections that matched saved locations or watchlist symbols. An absent or empty watchlist yields a disabled markets module prefilled from saved market_tickers, seed tickers or adapter defaults, in that order. Existing imports preserve later edits.
 
-Apply the additive schema before upgrading. RECAP_MODULES=off on the API and worker restores legacy generation while preserving module settings. The downgrade procedure is in docs/recap-modules-migration.md.
+Disposable PostgreSQL 17.12 passed all 24 focused recap tests. The full API suite passed 2,596 tests and skipped one. The reader passed 427 and skipped five. All 17 install-config tests passed. Lint finished with zero errors and 44 warnings. Both typechecks and both builds passed. The docs reference, build and link checks passed across 187 HTML files.
 
-The service is ready for MCP and Settings integration. The reader still needs ordered widget placement and authenticated attachment image delivery. Email currently groups widgets before or after the prose.
+Apply the additive schema before upgrading the API and worker. The reversible procedure is in docs/recap-modules-migration.md. Remote CI for these edits is pending. Reader widget placement and authenticated attachment image delivery remain open.
