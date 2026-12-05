@@ -65,6 +65,8 @@ function checkedDefinition(value: unknown): Definition {
   if (def.extract.expectedCount && (def.kind !== "newsletter" || !html)) {
     invalid("/extract/expectedCount", "expected an HTML newsletter");
   }
+  if (def.extract.expectedCount?.zeroIsFailure === "whenLinksPresent" && !def.network)
+    invalid("/network", "link evidence requires a network policy");
   if (html) validateHtml(html, extracted, listingField);
   else {
     const path = "/extract/" + (json ? "json" : "lines") + "/columns";

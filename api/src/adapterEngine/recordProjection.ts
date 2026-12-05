@@ -55,7 +55,7 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
   const { feed_id, definition } = binding;
   const keys = winners.map(o => issue ? digestParts(issue.id, o.identity_key) : o.identity_key);
   const { rows: existing } = await c.query(`SELECT r.id,r.identity_key,r.article_id,r.observed_at>k.date AS newer,
-    prev.copied,prev.record_only,${recordArticleGuard} AS owned_article
+    r.fields->>'$canonicalUrl' AS canonical_url,prev.copied,prev.record_only,${recordArticleGuard} AS owned_article
     FROM unnest($4::text[],$5::timestamptz[]) k(key,date) JOIN adapter_records r ON r.identity_key=k.key
     LEFT JOIN adapter_record_observations prev ON prev.user_id=r.user_id AND prev.binding_id=r.binding_id AND prev.current_record_id=r.id
     WHERE r.user_id=$1 AND r.feed_id=$2 AND r.binding_id=$3 FOR UPDATE OF r`,
@@ -83,6 +83,9 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     const articleId = old?.article_id ?? (create ? (issue ? issueId : randomUUID()) : null);
     if (!old) inserted++;
     const fields = winner.fields;
+    // Owner-attached identities and pre-canonical snapshots can win a later projection.
+    // Retain a verified link for the same record when the winning card has none.
+    if (old?.canonical_url && !fields.$canonicalUrl) fields.$canonicalUrl = old.canonical_url;
     rows.push({ key, fields, article_id: articleId, observed_at: winner.observed_at, observation_id: winner.id,
       identity_key: winner.identity_key, record_only: !publishArticles && !articleId });
     if (!publishArticles || !articleId) continue;

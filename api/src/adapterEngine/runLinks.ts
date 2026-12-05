@@ -5,6 +5,19 @@ import { resolveListingCards, type CardResolutions } from "./listingLinks.js";
 import { transaction } from "./persistence.js";
 import type { PreviewResult } from "./types.js";
 
+// A repair reads only the original, still-pending snapshots selected by the terminal generation.
+export function pendingCards(lease: Claimed): Promise<PreviewResult> {
+  return transaction(async c => {
+    const b = await lockedLease(c, lease.user_id, lease);
+    const keys = lease.repairIndices.map(index => observationKey(b.feed_id, b.input_id, index));
+    const { rows } = await c.query(`SELECT card_index,fields FROM adapter_record_observations
+      WHERE user_id=$1 AND binding_id=$2 AND definition_version_id=$3 AND observation_key=ANY($4::text[])
+        AND identity_key IS NULL AND NOT copied ORDER BY card_index`, [lease.user_id, b.binding_id, b.definition_version_id, keys]);
+    return { items: rows.map(r => r.fields), cardIndices: rows.map(r => r.card_index),
+      identityKeys: rows.map(() => null), rejected: [], warnings: [] };
+  });
+}
+
 export async function resolveRunLinks(lease: Claimed, result: PreviewResult) {
   const owner = lease.user_id;
   const { definitionId, previous, attempt } = await transaction(async c => {
@@ -14,10 +27,10 @@ export async function resolveRunLinks(lease: Claimed, result: PreviewResult) {
     const previous: CardResolutions = run.links ?? {};
     const keys = (result.cardIndices ?? []).map(index => observationKey(b.feed_id, b.input_id, index));
     // Owners may also have attached an ID to an older pending observation before replay.
-    const known = await c.query(`SELECT card_index,resolution->'listingId' AS value FROM adapter_record_observations
+    const known = await c.query(`SELECT card_index,resolution->'listingId' AS value,resolution->>'$canonicalUrl' AS canonical_url FROM adapter_record_observations
       WHERE user_id=$1 AND binding_id=$2 AND definition_version_id=$3 AND observation_key=ANY($4::text[])
       AND resolution ? 'listingId' AND identity_key IS NOT NULL`, [owner, b.binding_id, b.definition_version_id, keys]);
-    for (const row of known.rows) previous[row.card_index] = { value: row.value };
+    for (const row of known.rows) previous[row.card_index] = { value: row.value, canonicalUrl: row.canonical_url ?? undefined };
     return { definitionId: b.definition_id, previous, attempt: b.counts.attempts };
   });
   async function charge(origin: string, http: boolean) {
@@ -36,7 +49,7 @@ export async function resolveRunLinks(lease: Claimed, result: PreviewResult) {
   });
   await transaction(async c => {
     await lockedLease(c, owner, lease);
-    await c.query(`UPDATE adapter_runs SET checkpoint=jsonb_set(checkpoint,'{listingLinks}',$3::jsonb),
+    await c.query(`UPDATE adapter_runs SET checkpoint=jsonb_set(checkpoint,'{listingLinks}',coalesce(checkpoint->'listingLinks','{}') || $3::jsonb),
       counts=counts || $4::jsonb WHERE user_id=$1 AND id=$2`,
       [owner, lease.id, JSON.stringify(resolution.cards), JSON.stringify(resolution.counts)]);
   });

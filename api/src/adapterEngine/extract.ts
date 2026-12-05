@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 const tooLong = Symbol("field length exceeded");
 const exceeded = () => { throw new PreviewLimit("Extraction limit exceeded"); };
 
-function htmlRows(body: string, spec: Extract["html"], marker?: string) {
+function htmlRows(body: string, spec: Extract["html"], marker?: string, linkAllowed?: (href: string) => boolean) {
   // Bound markup before parsing. DOMParser builds an inert document without a
   // browsing context. Do not set innerHTML or move subtrees before checking depth:
   // jsdom recurses when detaching a deeply nested document fragment.
@@ -34,7 +34,7 @@ function htmlRows(body: string, spec: Extract["html"], marker?: string) {
     }
     boundTree(doc, 0);
     const root = doc.body;
-    if (!(root instanceof dom.window.HTMLBodyElement)) return { rows: [], matched: 0, markerFound: false };
+    if (!(root instanceof dom.window.HTMLBodyElement)) return { rows: [], matched: 0, markerFound: false, linksPresent: false };
     createDOMPurify(dom.window as unknown as Parameters<typeof createDOMPurify>[0]).sanitize(root, {
       IN_PLACE: true, USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "script", "iframe", "object", "embed", "form", "base", "meta", "link", "template"],
@@ -53,7 +53,11 @@ function htmlRows(body: string, spec: Extract["html"], marker?: string) {
       return text;
     }
     const rows = projectHtml(root, spec, visit, readText);
-    return { rows, matched: rows.length, markerFound: !rows.length && !!marker && root.textContent.includes(marker) };
+    const linksPresent = !!linkAllowed && Array.from(root.querySelectorAll("a[href]")).some(anchor => {
+      visit();
+      return linkAllowed(anchor.getAttribute("href"));
+    });
+    return { rows, linksPresent, matched: rows.length, markerFound: !rows.length && !!marker && root.textContent.includes(marker) };
   } finally { dom.window.close(); }
 }
 
@@ -109,10 +113,10 @@ function lineRows(body: string, spec: Extract["lines"]): Row[] {
   });
 }
 
-export function extractRows(body: string, spec: Extract, marker?: string) {
-  if (spec.html) return htmlRows(body, spec.html, marker);
+export function extractRows(body: string, spec: Extract, marker?: string, linkAllowed?: (href: string) => boolean) {
+  if (spec.html) return htmlRows(body, spec.html, marker, linkAllowed);
   const rows = spec.json ? jsonRows(body, spec.json) : lineRows(body, spec.lines);
   // The lines extractor retains malformed lines as empty rows for A1 rejection diagnostics.
   const matched = spec.lines ? rows.filter(row => Object.keys(row).length > 0).length : rows.length;
-  return { rows, matched, markerFound: !matched && !!marker && body.includes(marker) };
+  return { rows, matched, linksPresent: false, markerFound: !matched && !!marker && body.includes(marker) };
 }

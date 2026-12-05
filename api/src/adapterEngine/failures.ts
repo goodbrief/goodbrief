@@ -4,7 +4,7 @@ import { bindingParents } from "./persistence.js";
 
 export const attemptCap = 3;
 const attempts = {
-  transport: attemptCap, rate_limit: attemptCap, database: attemptCap, expired: attemptCap,
+  unexpected_zero: attemptCap, transport: attemptCap, rate_limit: attemptCap, database: attemptCap, expired: attemptCap,
   pending: 1, source_http: 1, missing_html: 1, unrecognized_template: 1, input: 1, policy: 1, internal: 1,
 } as const;
 export type FailureClass = keyof typeof attempts;

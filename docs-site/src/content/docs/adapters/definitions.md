@@ -25,6 +25,8 @@ For a uniform issue, use `extract.html.items` and `columns`. When a daily digest
 
 A `requiredAnchor` can identify a detail button. A column can read from the item, that anchor or the document. An `all` projection collects a bounded list, for example gallery image URLs. URL fields require allowed origins and paths. With `expectedCount`, a leading integer in the subject is compared to structurally recognized cards **before** field validation. An explicit `emptyResult` marker can recognize a genuine empty issue. Missing HTML and an unrecognized template have distinct outcomes. [Multi-layout definition and replay fixtures](https://github.com/goodbrief/goodbrief/tree/main/api/src/adapterEngine/examples/saved-search-alerts)
 
+Set `extract.expectedCount.zeroIsFailure` to `whenExpected` to retry a bulletin that promises listings and yields zero accepted cards. Choose `whenLinksPresent` to also treat an allowed HTML anchor as evidence. A genuine empty bulletin can still publish when it meets the empty rule. Active runs retry after one and two minutes, with three claims total. Shadow runs record the failure immediately and ordinary delivery continues. [Listing alert with price, area, rooms and city](https://github.com/goodbrief/goodbrief/blob/main/api/src/adapterEngine/examples/listing-alert.definition.json)
+
 ## Deployment gate and publication
 
 Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. To create a version and optionally bind a feed, test a proposal and confirm the exact reviewed content in an owner session. [Owner-reviewed authoring](/adapters/authoring/)
@@ -47,6 +49,8 @@ With `resolveLinks` and `resolved.listingId`, the worker sends bounded GETs for 
 
 Each observation keeps its pinned version and typed snapshot. Redelivery reuses it. `observations` includes unresolved cards and repeated sightings. `latestPerListing` selects a current row per resolved identity, ordered by observed time, card index and observation-key digest to break ties. An older sighting can resolve after a newer one without replacing it. Up to eight fields may declare `filterable: true` for typed filtering and sorting. Money retains amount, currency and optional qualifier. A null amount has no numeric comparison value. Each `adapter_records` row also has an immutable `created_at` set at insert, which record pages use with `id` for stable keyset paging. [Record storage and population reads](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#typed-records-and-listing-observations)
 
+The observation retains its tracking link. Verified resolutions supply a canonical listing URL for the article and listing card. Owner replay repairs pending snapshots with a fresh bounded allowance. A cron can request the same repair by passing `repairRun` and the terminal `generation` to `process-next`.
+
 ## Listing view
 
 `view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. The reader component is available for integration. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
@@ -57,7 +61,9 @@ With the engine in `shadow` or `on`, the normal feed-sync cron can service the q
 
 An MCP connection with `articles:read` can discover the `adapter_record` collection with `describe_library`. Use `list_library_records` with `collection: "adapter_record"` and an optional `feed_id` or `article_id` (the issue parent). Page with the returned `next_cursor` as `cursor`, then pass a returned `uri` to `fetch` for the full projection. Global search honors the binding’s search choice. Shadow previews are stored on the run. [MCP library reads](/reference/api-and-records/)
 
-The standalone record router requires an explicitly mounted store and `gate: true`. Main does not mount it. Its interfaces below describe the integration contract:
+In shadow and on modes, `GET /api/adapter-records/search` searches the signed-in owner's records. Supply literal `q` or up to eight typed `filters` as a JSON query parameter. Scope filters with `binding_id` or `feed_id`. Price, area and rooms accept numeric bounds, and city supports literal `contains` when the definition marks these fields filterable. Results include typed facts and the verified `canonical_url`. Continue with `next_cursor` to page by creation time and record ID. [HTTP search parameters](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#adapter-record-access)
+
+The full standalone router supports the following integration contract when explicitly mounted with a store and `gate: true`.
 
 | HTTP under `/api/adapter-records` | MCP tool with `articles:read` | Inputs |
 | --- | --- | --- |

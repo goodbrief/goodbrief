@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { adapterEngineMode } from "../lib/cloudResources.js";
 import { attemptCap, recordIncident, recordShadowIncident, retryDelay, storedFailure, type FailureClass } from "./failures.js";
-import { bindingParents, runnable, transaction } from "./persistence.js";
+import { bindingParents, requireEngine, runnable, transaction } from "./persistence.js";
 import type { Definition, PreviewInput } from "./types.js";
 
 export { RunFailure } from "./failures.js";
@@ -11,7 +11,7 @@ export interface Lease {
   id: string; lease_owner: string; generation: number;
 }
 export interface Claimed extends Lease {
-  user_id: string; checkpoint: WorkInput; definition: Definition; started_at: Date;
+  repairIndices?: number[]; user_id: string; checkpoint: WorkInput; definition: Definition; started_at: Date;
 }
 export const runParents = `${bindingParents} JOIN adapter_runs j ON j.binding_id=b.id AND j.user_id=b.user_id`;
 const due = `j.status IN ('pending','running') AND j.available_at<=now()
@@ -23,7 +23,7 @@ async function takeLease(client: PoolClient, owner?: string, runId?: string): Pr
   // Targeted crawls and the cron queue use the same lock/eligibility predicate.
   const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,v.id AS version_id,v.definition,
       coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${runParents}
-    WHERE ${ready} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
+    WHERE ${ready} ${requireEngine() === "shadow" ? "AND NOT (j.checkpoint ? 'repairIndices')" : ""} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF b,j SKIP LOCKED`, runId ? [owner, runId] : []);
   if (!row) return null;
   if (row.attempts >= attemptCap) {
@@ -38,7 +38,7 @@ async function takeLease(client: PoolClient, owner?: string, runId?: string): Pr
     lease_owner=$3,lease_expires_at=clock_timestamp()+interval '60 seconds'
     WHERE user_id=$1 AND id=$2 RETURNING user_id,id,lease_owner,generation,checkpoint,started_at`,
     [row.user_id, row.id, randomUUID(), row.attempts + 1, row.version_id]);
-  return { ...lease, checkpoint: lease.checkpoint.input, definition: row.definition } as Claimed;
+  return { ...lease, repairIndices: lease.checkpoint.repairIndices, checkpoint: lease.checkpoint.input, definition: row.definition } as Claimed;
 }
 
 export function claim(owner: string, id: string) {
@@ -51,7 +51,7 @@ export function claimNext() {
 }
 
 export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
-  const { rows: [row] } = await c.query(`SELECT j.shadow,j.started_at::text,j.counts,
+  const { rows: [row] } = await c.query(`SELECT j.shadow,j.started_at::text,j.counts,j.checkpoint ? 'repairIndices' AS repairing,
     j.checkpoint #>> '{input,subject}' AS subject,j.checkpoint ? 'issueArticleId' AS issue_published,
     COALESCE(j.checkpoint #>> '{input,receivedAt}',j.checkpoint #>> '{input,observedAt}',j.started_at::text) AS observed_at,
     COALESCE(j.checkpoint->>'inputId',j.checkpoint #>> '{input,inputId}',j.idempotency_key) AS input_id,

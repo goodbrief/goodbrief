@@ -30,20 +30,25 @@ export function upsertRecords(owner: string, lease: Lease, result: PreviewResult
           const { listingId: _unverified, ...snapshot } = card.fields;
           card.fields = snapshot;
           card.identityKey = null;
-          const value = links[card.cardIndex].value;
+          const { value, canonicalUrl } = links[card.cardIndex];
           if (value !== undefined) verified.push({ observation_key: observationKey(pinned.feed_id, card.inputId, card.cardIndex),
-            identity_key: identity(["listingId"], { listingId: value }), value });
+            identity_key: identity(["listingId"], { listingId: value }), value, canonical_url: canonicalUrl });
         }
       }
-      const saved = await saveObservations(c, owner, pinned, cards);
+      const saved = binding.repairing ? { keys: [] as string[] } : await saveObservations(c, owner, pinned, cards);
       if (verified.length) {
         const attached = await attachIdentities(c, owner, pinned, "listingId", verified);
         saved.keys = [...new Set([...saved.keys, ...attached])];
       }
-      published = binding.publish_mode === "issue"
-        ? await projectIssue(c, owner, pinned, { id: lease.id, inputId: binding.input_id, published: binding.issue_published,
-            startedAt: binding.started_at, subject: binding.subject }, cards.map(card => card.cardIndex))
-        : await projectCurrent(c, owner, pinned, saved.keys, { publishArticles: true, inputId: binding.input_id });
+      if (binding.publish_mode === "issue") {
+        if (!binding.repairing || saved.keys.length) {
+          const issue = { id: lease.id, inputId: binding.input_id, published: binding.issue_published,
+            startedAt: binding.started_at, subject: binding.subject };
+          published = await projectIssue(c, owner, pinned, issue, binding.repairing ? undefined : cards.map(card => card.cardIndex));
+        }
+      } else {
+        published = await projectCurrent(c, owner, pinned, saved.keys, { publishArticles: true, inputId: binding.input_id });
+      }
     }
     const counts = { extracted, items: result.items.length, rejected: result.rejected.length,
       warnings: result.warnings.length, empty: result.outcome === "matchedEmpty", ...published };

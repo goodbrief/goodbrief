@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "name": "Listing alert",
+  "kind": "newsletter",
+  "match": { "senderDomain": "example.com" },
+  "network": {
+    "allowedOrigins": ["https://example.org", "https://example.com"],
+    "pathPrefixes": ["/go", "/listing"],
+    "maxRequestsPerRun": 4,
+    "maxRedirects": 1
+  },
+  "resolveLinks": {
+    "helper": "resolveRedirects",
+    "params": {
+      "allowedHosts": ["example.org", "example.com"],
+      "forbiddenPathPatterns": [],
+      "canonical": { "origin": "https://example.com", "path": "/listing/{id}" }
+    }
+  },
+  "fields": [
+    { "name": "listingId", "type": "text" },
+    { "name": "title", "type": "text", "required": true },
+    { "name": "detailLink", "type": "url", "required": true },
+    { "name": "price", "type": "money", "currency": "EUR", "filterable": true },
+    { "name": "priceAmount", "type": "number", "derive": { "helper": "moneyAmount", "params": { "field": "price", "currency": "EUR" } } },
+    { "name": "area", "type": "number", "filterable": true },
+    { "name": "rooms", "type": "number", "filterable": true },
+    { "name": "city", "type": "text", "filterable": true }
+  ],
+  "extract": {
+    "expectedCount": {
+      "source": "subject", "grammar": "leadingInteger", "whenPresent": true,
+      "compare": "recognizedCards", "onMismatch": "warn", "zeroIsFailure": "whenExpected"
+    },
+    "html": { "items": "article", "columns": [
+      { "field": "title", "selector": "h2" },
+      { "field": "detailLink", "selector": "a", "attribute": "href" },
+      { "field": "price", "selector": ".price" },
+      { "field": "area", "selector": ".area" },
+      { "field": "rooms", "selector": ".rooms" },
+      { "field": "city", "selector": ".city" }
+    ] }
+  },
+  "identity": { "source": "resolved.listingId", "scope": ["owner", "source"] },
+  "observationKey": ["source", "messageId", "cardIndex"],
+  "emptyResult": { "when": "marker", "marker": "No listings today" },
+  "publish": { "mode": "issue", "titleField": "title" },
+  "view": { "listing": {
+    "version": 1, "label": "Listings", "card": { "title": "title", "price": "price", "link": "detailLink", "subtitle": "city" },
+    "filters": [
+      { "kind": "range", "name": "price", "label": "Price", "step": { "helper": "plausibleRange", "params": { "field": "priceAmount" } } },
+      { "kind": "range", "name": "area", "label": "Area", "step": { "helper": "plausibleRange", "params": { "field": "area" } } },
+      { "kind": "range", "name": "rooms", "label": "Rooms", "step": { "helper": "plausibleRange", "params": { "field": "rooms" } } },
+      { "kind": "contains", "name": "city", "label": "City", "step": { "helper": "normalizeText", "params": { "field": "city" } } }
+    ]
+  } }
+}

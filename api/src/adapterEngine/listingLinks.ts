@@ -3,22 +3,19 @@ import { attemptCap, RunFailure } from "./failures.js";
 import { compileResolver, type LinkResult, type ResolverLimiter } from "./helpers/resolveRedirects.js";
 import { prepareHelpers } from "./helpers/prepare.js";
 import { projectRows } from "./preview.js";
-import { sourceField } from "./identity.js";
+export { usesListingResolver } from "./identity.js";
 import { normalizeNetwork } from "./network.js";
 import type { Definition, PreviewResult } from "./types.js";
 
 type LinkFailure = "policy" | "transport" | "rate_limit";
 interface CardResolution {
   value?: string | number;
+  canonicalUrl?: string;
   failure?: LinkFailure;
   retried?: boolean;
 }
 // The run pins both the input body and the definition. Original card indices survive selection.
 export type CardResolutions = Record<number, CardResolution>;
-
-export function usesListingResolver(def: Definition) {
-  return !!def.resolveLinks && def.identity?.source === "resolved.listingId" && sourceField(def) === "listingId";
-}
 
 function classify(result: LinkResult): LinkFailure {
   switch (result.reason) {
@@ -43,7 +40,7 @@ export async function resolveListingCards(def: Definition, preview: PreviewResul
     const index = preview.cardIndices[i];
     const old = previous[index];
     if (old?.value !== undefined || (attempt > 1 && old?.failure === "policy")) {
-      cards[index] = attempt === 1 ? { value: old.value } : old;
+      cards[index] = attempt === 1 ? { value: old.value, canonicalUrl: old.canonicalUrl } : old;
       continue;
     }
     const url = fields[linkField];
@@ -59,8 +56,10 @@ export async function resolveListingCards(def: Definition, preview: PreviewResul
     const old = previous[index];
     const card: CardResolution = {};
     if (attempt > 1 && old?.retried) card.retried = true;
-    if (typeof value === "string" || typeof value === "number") card.value = value;
-    else {
+    if (typeof value === "string" || typeof value === "number") {
+      card.value = value;
+      card.canonicalUrl = result.canonicalUrl;
+    } else {
       card.failure = classify(result);
       // A spent run budget survives retries. Retain the failure that consumed the last GET.
       if (attempt > 1 && (result.reason === "budget" || result.reason === "request-limit") && old?.failure)

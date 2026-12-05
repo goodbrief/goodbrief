@@ -1,13 +1,14 @@
+import { usesListingResolver } from "./identity.js";
 import { limits } from "./limits.js";
 import { normalizeNetwork } from "./network.js";
 import { bindingParents, observationRecordJoin, recordArticleGuard, transaction } from "./persistence.js";
 import { checkedValue, slotValue, valueColumns, type RecordFields } from "./recordValues.js";
 import type { Definition, Value } from "./types.js";
+import { comparisons, containsSql, literalText, type FilterOperator } from "./recordFilters.js";
 
-const operators = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" } as const;
 export interface ViewQuery {
   population: "latestPerListing" | "observations";
-  filters?: { field: string; op: keyof typeof operators; value: Value }[];
+  filters?: { field: string; op: FilterOperator; value: Value }[];
   sort?: { field: string; direction: "asc" | "desc" };
   limit?: number;
   after?: { value: Value | null; id: string };
@@ -69,9 +70,14 @@ export function readListingPopulation(owner: string, bindingId: string, options:
       return param(slot);
     }
     for (const filter of options.filters ?? []) {
-      if (!Object.hasOwn(operators, filter.op)) throw new Error("Invalid record filter");
       const { expr, text } = joinValue(filter.field, false);
-      const bound = operand(filter.field, filter.value), op = operators[filter.op];
+      if (filter.op === "contains") {
+        if (!["text", "enum"].includes(declared(filter.field).type) || !literalText(filter.value)) throw new Error("Invalid record filter");
+        predicates.push(containsSql(expr, param(filter.value)));
+        continue;
+      }
+      if (!Object.hasOwn(comparisons, filter.op)) throw new Error("Invalid record filter");
+      const bound = operand(filter.field, filter.value), op = comparisons[filter.op];
       if (text) {
         const prefixOp = op === "<" ? "<=" : op === ">" ? ">=" : op;
         predicates.push(`left(${expr},256) ${prefixOp} left(${bound},256) COLLATE "C"`);
@@ -114,7 +120,9 @@ export function readListingPopulation(owner: string, bindingId: string, options:
       o.input_id AS "inputId",o.card_index AS "cardIndex",v.id AS "definitionVersionId" FROM ${bindingParents} ${population} ${joins.join(" ")}
       WHERE ${predicates.join(" AND ")}`;
     function page(rows: DatabaseRow[], missing = false): ViewRow[] {
-      return rows.map(({ exactDate, ...row }) => ({ ...row, fields: listingFields(row.fields), cursor: {
+      const resolver = usesListingResolver(pin.definition);
+      return rows.map(({ exactDate, ...row }) => ({ ...row, fields: listingFields(resolver
+        ? { $canonicalUrl: "", ...row.fields } : row.fields), cursor: {
         id: row.id, value: missing ? null : sort ? row.fields[sort.field] : exactDate,
       } }));
     }

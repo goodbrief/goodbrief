@@ -92,6 +92,9 @@ app.route("/api/publications", publicationRoutes);
 app.route("/api/mcp", mcpUserRoutes);
 if (adapterEngineMode() !== "off") {
   const { mountAuthoringRoutes } = await import("./adapterEngine/authoring/routes.js");
+  const { recordSearchRoutes } = await import("./adapterEngine/routes.js");
+  const { searchRecords } = await import("./adapterEngine/recordSearch.js");
+  app.route("/api/adapter-records", recordSearchRoutes(searchRecords, requireAuth));
   mountAuthoringRoutes(app, { gate: true, requireAuth });
 }
 // Standards-based remote MCP + OAuth discovery live at the API origin root so

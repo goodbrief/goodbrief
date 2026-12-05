@@ -52,12 +52,18 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
   if (!matchesEnvelope(def, input)) return extraction;
   // A1.1 projects a fetched crawler layout even when the response is blank.
   const layoutCrawl = input.kind === "crawler" && def.extract.html?.layouts && !publicationRules;
+  const expected = def.extract.expectedCount && input.kind === "newsletter" ? expectedCards(input.subject) : undefined;
+  const zeroRule = def.extract.expectedCount?.zeroIsFailure;
+  const promised = !!zeroRule && typeof expected === "number" && expected > 0;
   if (classifyHtml && !layoutCrawl && !input.body?.trim()) {
-    result.outcome = "missingHtml";
+    result.outcome = promised ? "unexpectedZero" : "missingHtml";
+    if (promised) result.warnings.push(`Expected ${expected} cards, recognized 0`);
     return extraction;
   }
-  if (def.match.bodyContains && !input.body.includes(def.match.bodyContains)) {
-    if (classify) result.outcome = "unrecognizedTemplate";
+  const bodyMismatch = def.match.bodyContains && !input.body.includes(def.match.bodyContains);
+  if (bodyMismatch && zeroRule !== "whenLinksPresent") {
+    if (classify) result.outcome = promised ? "unexpectedZero" : "unrecognizedTemplate";
+    if (promised) result.warnings.push(`Expected ${expected} cards, recognized 0`);
     return extraction;
   }
   const policy = def.network && normalizeNetwork(def.network);
@@ -67,8 +73,14 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
     return extraction;
   }
   const rule = def.emptyResult;
-  const { rows, matched, markerFound } = extractRows(input.body, def.extract, rule?.when === "marker" ? rule.marker : undefined);
-  const expected = def.extract.expectedCount && input.kind === "newsletter" ? expectedCards(input.subject) : undefined;
+  const { rows, matched, markerFound, linksPresent } = extractRows(input.body, def.extract,
+    rule?.when === "marker" ? rule.marker : undefined,
+    zeroRule === "whenLinksPresent" ? href => !!allowedUrl(policy, href, base) : undefined);
+  if (bodyMismatch) {
+    result.outcome = promised || linksPresent ? "unexpectedZero" : "unrecognizedTemplate";
+    if (result.outcome === "unexpectedZero") result.warnings.push("No items extracted from expected bulletin");
+    return extraction;
+  }
   if (classify) {
     if (matched) result.outcome = "matched";
     else if (expected === 0 || markerFound || rule?.when === "noItems") result.outcome = "matchedEmpty";
@@ -133,6 +145,12 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
     accepted = op.kind === "select" ? op.run(accepted) : accepted.filter(row => op.run(row, now));
   }
   projectRows(def, statistics, result, accepted, originalIndices, now);
+  if (zeroRule && typeof expected === "number" && expected !== result.items.length && matched !== result.items.length)
+    result.warnings.push(`Expected ${expected} cards, accepted ${result.items.length}`);
+  if (zeroRule && !result.items.length && (promised || linksPresent)) {
+    result.outcome = "unexpectedZero";
+    result.warnings.push("No items extracted from expected bulletin");
+  }
   return { result, extracted: matched };
 }
 

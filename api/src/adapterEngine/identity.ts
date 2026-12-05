@@ -21,6 +21,10 @@ export function sourceField(def: Definition) {
   invalid("/identity/source", "expected a declared field or a unique mapped JSON path");
 }
 
+export function usesListingResolver(def: Definition) {
+  return !!def.resolveLinks && def.identity?.source === "resolved.listingId" && sourceField(def) === "listingId";
+}
+
 export function identity(fields: string[], item: Record<string, Value>) {
   // Typed tuples preserve field boundaries, embedded delimiters and money values.
   const parts = fields.map(name => {

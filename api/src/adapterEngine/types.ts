@@ -54,7 +54,7 @@ export interface Layout {
   columns: HtmlColumn[];
 }
 export interface Extract {
-  expectedCount?: { source: "subject"; grammar: "leadingInteger"; whenPresent: true; compare: "recognizedCards"; onMismatch: "warn" };
+  expectedCount?: { source: "subject"; grammar: "leadingInteger"; whenPresent: true; compare: "recognizedCards"; onMismatch: "warn"; zeroIsFailure?: "whenExpected" | "whenLinksPresent" };
   validate?: Ref<Predicate>[];
   select?: Ref<Selection>[];
   html?: { items?: string; columns?: HtmlColumn[]; layouts?: Layout[] };
@@ -101,6 +101,6 @@ export interface PreviewResult {
   identityKeys: (string | null)[];
   cardIndices?: number[];
   warnings: string[];
-  outcome?: "matched" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml";
+  outcome?: "matched" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml" | "unexpectedZero";
   statistics?: Record<string, Statistic>;
 }

@@ -18,6 +18,7 @@ import { recordedRedirect } from "./savedSearchRedirects.js";
 import { reader } from "./e2eReader.js";
 import { classifieds, crawlDefinition, crawlFixture, mailCorpora, savedAlerts, savedDefinition,
   typedAlert, type MailFixture } from "./e2eFixtures.js";
+import listingAlert from "../../examples/listing-alert.definition.json" with { type: "json" };
 import classifiedsDefinition from "../../examples/classifieds.definition.json" with { type: "json" };
 import { validateDefinition } from "../../validate.js";
 import { issueDefinition, typedDefinition } from "./newsletterFixtures.js";
@@ -431,6 +432,137 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       counts: { requests: 1, attempts: 3, unresolved: 1, linkFailures: { transport: 1 } } });
     expect(hop).toHaveBeenCalledTimes(1);
     expect(await listRecords(s.owner)).toEqual([]);
+  });
+
+  it("retains a verified canonical link when the newer winner has only an owner-attached ID", async () => {
+    const s = await source();
+    const binding = await bind(s, savedDefinition, "active", "item");
+    const first = savedAlerts[0];
+    hop.mockImplementation(recordedRedirect);
+    await deliver(s, first);
+    await processNextRun();
+    const [original] = await listRecords(s.owner);
+    const canonical = original.fields.$canonicalUrl;
+    expect(canonical).toBe("https://listings.example.com/listing?item=" + first.items[0].listingId);
+    hop.mockResolvedValue(new Response(null, { status: 404 }));
+    await deliver(s, { ...first, name: "second", date: "2041-03-01T12:00:00Z" });
+    await processNextRun();
+    const pending = (await readListingPopulation(s.owner, binding, { population: "observations" })).find(o => !o.identityKey);
+    await resolveObservation(s.owner, binding, pending.id, first.items[0].listingId);
+    expect(await listRecords(s.owner)).toMatchObject([{ id: original.id, article_id: original.article_id, fields: { $canonicalUrl: canonical } }]);
+    expect((await articles(s))[0].content.match(/href="[^"]+"/g)).toEqual([`href="${canonical}"`]);
+  });
+
+  it.each(["on", "shadow"] as const)("records unexpected zero in %s without publishing an adapter issue", async mode => {
+    const s = await source();
+    await bind(s, validateDefinition(listingAlert), "active", "issue");
+    gate(mode);
+    const mail = { name: "empty", from: "mail@" + listingAlert.match.senderDomain, subject: "2 listings",
+      html: "No listings today", date: "2040-03-01T00:00:00.000Z" };
+    if (mode === "shadow") {
+      expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
+      expect(await runs(s)).toMatchObject([{ shadow: true, status: "failed", error_class: "unexpected_zero", counts: { attempts: 1 } }]);
+      expect(await processNextRun()).toEqual({ processed: false });
+      expect(await articles(s)).toMatchObject([{ content_source: "newsletter", title: mail.subject }]);
+      expect(await listRecords(s.owner)).toEqual([]);
+      expect(hop).not.toHaveBeenCalled();
+      return;
+    }
+    expect(await deliver(s, mail)).toEqual({ success: true, queued: true });
+    for (const attempt of [1, 2, 3]) {
+      await expect(processNextRun()).rejects.toThrow("unexpected_zero");
+      const [run] = await runs(s);
+      expect(run).toMatchObject({ status: attempt < 3 ? "pending" : "failed", error_class: "unexpected_zero", counts: { attempts: attempt } });
+      if (attempt < 3) {
+        const { rows: [row] } = await pool.query("SELECT extract(epoch FROM available_at-now()) AS delay FROM adapter_runs WHERE id=$1", [run.id]);
+        expect(Number(row.delay)).toBeGreaterThan(attempt * 60 - 5);
+        await pool.query("UPDATE adapter_runs SET available_at=now() WHERE id=$1", [run.id]);
+      }
+    }
+    expect(await articles(s)).toEqual([]);
+    expect(await listRecords(s.owner)).toEqual([]);
+    expect(hop).not.toHaveBeenCalled();
+  });
+
+  it("repairs only pending cards within a fresh bounded pass and serves typed literal search", async () => {
+    const s = await source(), other = await source();
+    const def = validateDefinition(listingAlert);
+    const binding = await bind(s, def, "active", "issue");
+    function card(i: number) {
+      return `<article><h2>Sample_% &lt;room&gt;</h2><a href="https://example.org/go/${i}">Details</a>
+        <span class="price">${10 + i}</span><span class="rooms">2.5</span><span class="area">40</span><span class="city">Port_%</span></article>`;
+    }
+    const mail = { name: "alert", from: "mail@" + listingAlert.match.senderDomain, subject: "3 listings", html: [1, 2, 3].map(card).join(""), date: new Date().toISOString() };
+    const respond = (url: string) => url.startsWith("https://example.org/go/")
+      ? new Response(null, { status: 302, headers: { location: "https://example.com/listing/" + url.at(-1) + "?ignore=tracking" } })
+      : new Response("ok");
+    hop.mockImplementation(respond);
+    await deliver(s, mail);
+    await processNextRun();
+    const [original] = await runs(s);
+    expect(original.counts).toMatchObject({ requests: 4, resolved: 2, unresolved: 1 });
+    const observations = () => readListingPopulation(s.owner, binding, { population: "observations" });
+    const originalIds = (await observations()).map(o => o.id);
+    const cards = (await observations()).map(o => o.fields);
+    const view = { now: 0, timeZone: "UTC", network: def.network };
+    expect(computeListingView(def.view.listing, cards, {}, view).cards.map(c => c.link).sort())
+      .toEqual(["https://example.com/listing/1", "https://example.com/listing/2", null].sort());
+    expect((await replay(other, original)).status).toBe(409);
+    const { contentRoutes } = await import("../../../routes/content.js");
+    const repair = () => contentRoutes.request(`/adapter-engine/process-next?repairRun=${original.id}&generation=${original.generation}`,
+      { method: "POST", headers: { Authorization: "Bearer " + cronKey } });
+    // A repair is driven by the saved observation, even after the original message body is gone.
+    await pool.query("UPDATE adapter_runs SET checkpoint=checkpoint #- '{input,body}' WHERE user_id=$1 AND id=$2",
+      [s.owner, original.id]);
+    hop.mockClear();
+    const replies = await Promise.all([repair(), repair()]);
+    expect((await Promise.all(replies.map(r => r.json()))).map(r => r.processed).sort()).toEqual([false, true]);
+    expect(hop.mock.calls.map(([url]) => url)).toEqual(["https://example.org/go/3", "https://example.com/listing/3?ignore=tracking"]);
+    expect((await observations()).map(o => o.id)).toEqual(originalIds);
+    expect((await runs(s))[0].checkpoint.deliveryCounts).toEqual(original.counts);
+    expect((await readListingPopulation(s.owner, binding, { population: "latestPerListing",
+      filters: [{ field: "city", op: "contains", value: "rt_%" }] })).length).toBe(3);
+    const [issue] = await articles(s);
+    expect(issue.content.match(/href="[^"]+"/g)).toEqual([1, 2, 3].map(i => `href="https://example.com/listing/${i}"`));
+    expect(issue.content).toContain("&lt;room&gt;");
+    expect(issue.content).not.toContain("<room>");
+    const records = await listRecords(s.owner);
+    expect(records).toHaveLength(3);
+    expect(records.every(r => r.fields.$canonicalUrl.endsWith("/" + r.fields.listingId))).toBe(true);
+    expect(records.every(r => r.fields.detailLink.startsWith("https://example.org/go/"))).toBe(true);
+    const { app } = await import("../../../app.js");
+    const search = (params: URLSearchParams, token = s.token) => app.request("/api/adapter-records/search?" + params,
+      { headers: { Authorization: "Bearer " + token } });
+    const filters = [{ field: "price", op: "gte", value: 12 }, { field: "rooms", op: "lte", value: 2.5 },
+      { field: "area", op: "gte", value: 40 }, { field: "city", op: "contains", value: "RT_%" }];
+    const params = new URLSearchParams({ binding_id: binding, filters: JSON.stringify(filters), q: "e_%", limit: "1" });
+    const page = await (await search(params)).json();
+    expect(page).toMatchObject({ has_more: true, records: [{ feed_id: s.feed, binding_id: binding,
+      fields: { area: 40, rooms: 2.5, city: "Port_%", price: { currency: "EUR" } } }] });
+    expect(page.records[0].canonical_url).toMatch(/^https:\/\/example\.com\/listing\/[23]$/);
+    expect(page.records[0].fields).not.toHaveProperty("detailLink");
+    params.set("cursor", page.next_cursor);
+    const next = await (await search(params)).json();
+    expect(next).toMatchObject({ has_more: false, records: [{ feed_id: s.feed }] });
+    expect(page.records[0].id).not.toBe(next.records[0].id);
+    params.set("filters", "[]");
+    expect((await search(params)).status).toBe(400);
+    params.delete("cursor");
+    expect((await search(params, other.token)).status).toBe(404);
+    params.set("q", "ample%");
+    expect(await (await search(params)).json()).toMatchObject({ records: [] });
+    params.delete("q");
+    params.delete("binding_id");
+    params.set("feed_id", s.feed);
+    params.set("filters", JSON.stringify([{ field: "price", op: "eq", value: 12 }]));
+    expect(await (await search(params)).json()).toMatchObject({ has_more: false, records: [{ fields: { price: { amount: 12 } } }] });
+    params.set("filters", JSON.stringify([{ field: "detailLink", op: "contains", value: "go" }]));
+    expect((await search(params)).status).toBe(400);
+    // With the gate disabled the production search mount and the targeted repair route vanish.
+    gate("off");
+    const off = (await import("../../../app.js")).app;
+    expect((await off.request("/api/adapter-records/search?q=test")).status).toBe(404);
+    expect((await off.request("/api/content/adapter-engine/process-next?repairRun=" + original.id, { method: "POST" })).status).toBe(404);
   });
 
   it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {

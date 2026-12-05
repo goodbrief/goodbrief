@@ -78,13 +78,14 @@ export async function checkCopyTargets(c: ClientBase, owner: string, binding: st
 // The caller holds the binding lock. Keep the extracted snapshot and index the verified
 // scalar separately. Replays attach only observations which still lack an identity.
 export async function attachIdentities(c: ClientBase, owner: string, binding: RecordBinding, name: string,
-  values: { observation_key: string; identity_key: string; value: Value }[]) {
+  values: { observation_key: string; identity_key: string; value: Value; canonical_url?: string }[]) {
   if (!values.length) return [];
   const field = binding.definition.fields.find(f => f.name === name);
   const result = await c.query<{ identity_key: string }>(`WITH input AS (
-    SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,identity_key text,value jsonb)
+    SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,identity_key text,value jsonb,canonical_url text)
   ), attached AS (
-    UPDATE adapter_record_observations o SET identity_key=x.identity_key,resolution=jsonb_build_object($5::text,x.value)
+    UPDATE adapter_record_observations o SET identity_key=x.identity_key,resolution=jsonb_strip_nulls(
+      jsonb_build_object($5::text,x.value,'$canonicalUrl',x.canonical_url))
     FROM input x WHERE o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3
       AND o.observation_key=x.observation_key AND o.identity_key IS NULL
     RETURNING o.user_id,o.binding_id,o.id,x.value,x.identity_key

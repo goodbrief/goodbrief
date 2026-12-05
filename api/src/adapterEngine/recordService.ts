@@ -1,5 +1,7 @@
+import { comparisons, literalText, type FilterOperator } from "./recordFilters.js";
+import type { Value } from "./types.js";
 import { createHash } from "node:crypto";
-import { integer, object, string, uuid, validateControl, type Schema } from "../lib/mcpControlSchema.js";
+import { array, choice, integer, object, string, uuid, validateControl, type Schema } from "../lib/mcpControlSchema.js";
 
 const pageFields = { feed_id: uuid, cursor: string(512), limit: integer(1, 100) };
 export const recordInputs = {
@@ -8,6 +10,16 @@ export const recordInputs = {
   fetch: object({ id: uuid }, ["id"]),
   reprocess: object({ feed_id: uuid, binding_id: uuid, request_id: uuid }, ["feed_id", "binding_id", "request_id"]),
 };
+
+const searchFilterSchema = object({
+  field: { ...string(48), pattern: "^[A-Za-z][A-Za-z0-9_]*$" },
+  op: choice("contains", ...Object.keys(comparisons)),
+  value: { anyOf: [string(256), { type: "number", minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }] },
+}, ["field", "op", "value"]);
+const typedSearch = object({ ...pageFields, q: string(256), binding_id: uuid, filters: array(searchFilterSchema, 8) });
+export interface SearchFilter {
+  field: string; op: FilterOperator; value: string | number;
+}
 
 export interface RecordPosition {
   // Immutable UTC creation time with all six PostgreSQL fractional digits.
@@ -23,10 +35,14 @@ export interface StoredAdapterRecord extends RecordPosition {
   binding_owner_id: string;
   title: string;
   summary: string;
+  fields?: Record<string, Value>;
+  canonical_url?: string | null;
 }
 
 export interface RecordPageQuery {
   feedId?: string;
+  bindingId?: string;
+  filters?: SearchFilter[];
   after?: RecordPosition;
   take: number;
 }
@@ -94,35 +110,44 @@ function project(row: StoredAdapterRecord, ownerId: string) {
   };
 }
 
-type PageInput = { feed_id?: string; cursor?: string; limit?: number; q?: string };
+type PageInput = { feed_id?: string; cursor?: string; limit?: number; q?: string; binding_id?: string; filters?: SearchFilter[] };
+
+type PageRead = AdapterRecordStore["searchRecords"];
+export async function recordPage(ownerId: string, input: PageInput, kind: "list" | "search" | "typed", read: PageRead) {
+  checkInput(ownerId, kind === "typed" ? typedSearch : kind === "search" ? recordInputs.search : recordInputs.list, input);
+  const q = input.q?.trim();
+  const bindingId = input.binding_id?.toLowerCase();
+  const filters = input.filters;
+  if (filters?.length && !(input.feed_id || bindingId)) throw new RecordServiceError(400, "Filters require a feed or binding");
+  if ((input.q !== undefined && !literalText(input.q)) || (kind !== "list" && !q && !filters?.length))
+    throw new RecordServiceError(400, "Invalid search text");
+  if (filters?.some(filter => typeof filter.value === "string" && !literalText(filter.value)))
+    throw new RecordServiceError(400, "Invalid typed record filter");
+  const feedId = input.feed_id?.toLowerCase();
+  const limit = input.limit ?? 25;
+  // The fingerprint binds a position to its owner and filters. Each read still checks ownership.
+  const scopeParts = bindingId || filters ? ["typed-v1", ownerId, feedId, bindingId, q, filters] : ["records-v1", ownerId, feedId, q];
+  const scope = createHash("sha256").update(JSON.stringify(scopeParts)).digest("hex");
+  const query = { feedId, bindingId, filters, take: limit + 1, after: input.cursor === undefined ? undefined : readCursor(input.cursor, scope) };
+  const rows = await read(ownerId, query, q);
+  if (rows === null) throw new RecordServiceError(404, "Feed not found");
+  if (rows.length > query.take) throw new Error("Adapter record store exceeded its page limit");
+  const projected = rows.map(row => {
+    if ((feedId && row.feed_id !== feedId) || (bindingId && row.binding_id !== bindingId)) throw new RecordServiceError(404, "Record not found");
+    const record = project(row, ownerId);
+    return kind === "typed" ? { ...record, fields: row.fields, canonical_url: row.canonical_url } : record;
+  });
+  const has_more = rows.length > limit;
+  const records = projected.slice(0, limit);
+  const last = records.at(-1);
+  const next_cursor = has_more ? Buffer.from(JSON.stringify({ scope, id: last.id, created_at: last.created_at })).toString("base64url") : null;
+  return { records, has_more, next_cursor };
+}
 
 export function createRecordService(store: AdapterRecordStore) {
-  async function page(ownerId: string, input: PageInput, search: boolean) {
-    checkInput(ownerId, search ? recordInputs.search : recordInputs.list, input);
-    const q = input.q?.trim();
-    if (search && (!q || q.includes("\0"))) throw new RecordServiceError(400, "Invalid search text");
-    const feedId = input.feed_id?.toLowerCase();
-    const limit = input.limit ?? 25;
-    // The fingerprint binds a position to its owner and filters. Each read still checks ownership.
-    const scope = createHash("sha256").update(JSON.stringify(["records-v1", ownerId, feedId, q])).digest("hex");
-    const query = { feedId, take: limit + 1, after: input.cursor === undefined ? undefined : readCursor(input.cursor, scope) };
-    const rows = search ? await store.searchRecords(ownerId, query, q) : await store.listRecords(ownerId, query);
-    if (rows === null) throw new RecordServiceError(404, "Feed not found");
-    if (rows.length > query.take) throw new Error("Adapter record store exceeded its page limit");
-    const projected = rows.map(row => {
-      if (feedId && row.feed_id !== feedId) throw new RecordServiceError(404, "Record not found");
-      return project(row, ownerId);
-    });
-    const has_more = rows.length > limit;
-    const records = projected.slice(0, limit);
-    const last = records.at(-1);
-    const next_cursor = has_more ? Buffer.from(JSON.stringify({ scope, id: last.id, created_at: last.created_at })).toString("base64url") : null;
-    return { records, has_more, next_cursor };
-  }
-
   return {
-    listRecords: (ownerId: string, input: PageInput) => page(ownerId, input, false),
-    searchRecords: (ownerId: string, input: PageInput) => page(ownerId, input, true),
+    listRecords: (ownerId: string, input: PageInput) => recordPage(ownerId, input, "list", (owner, query) => store.listRecords(owner, query)),
+    searchRecords: (ownerId: string, input: PageInput) => recordPage(ownerId, input, "search", (owner, query, q) => store.searchRecords(owner, query, q)),
     async getRecord(ownerId: string, input: { id?: unknown }) {
       checkInput(ownerId, recordInputs.fetch, input);
       const id = (input.id as string).toLowerCase();

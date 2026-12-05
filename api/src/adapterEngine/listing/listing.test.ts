@@ -183,3 +183,13 @@ it("omits a policy URL embedded in a card caption", () => {
   const model = compute({}, [{ ...rows[0], title: "View https://EXAMPLE.com:443/outside-prefix?entry=sample" }]);
   expect(model.cards[0].title).toBe("");
 });
+
+it("keeps the canonical link clickable while hiding transport URLs in card text", () => {
+  const tracking = "https://example.com/list?entry=sample";
+  const row = { ...rows[0], title: "View " + tracking, link: tracking };
+  const canonical = "https://example.com/list/1";
+  const card = (url: string) => computeListingView(view, [{ ...row, $canonicalUrl: url }], {}, deps).cards[0];
+  expect(card(canonical)).toMatchObject({ title: "", link: canonical });
+  for (const url of ["", "http://example.com/list/1", "https://example.org/list/1", "https://example.com/other"])
+    expect(card(url).link).toBeNull();
+});

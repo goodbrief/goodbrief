@@ -97,7 +97,8 @@ for public-address checks and pinned DNS.
 The record handlers require an `AdapterRecordStore`. When wiring a store, call
 `mountAdapterRecordRoutes(app, { store, requireAuth, gate })` before mounting the MCP router.
 Pass the resolved deployment gate explicitly. The factory mounts the handlers only when `gate === true`.
-The public app currently has no store wired.
+The public app mounts the PostgreSQL search handler in shadow and on modes.
+The full router and its dedicated MCP tools remain an integration contract.
 
 Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
 List and search accept `feed_id`, `limit` (1–100, default 25) and `cursor`. Pass the returned
@@ -106,7 +107,18 @@ Each record exposes its ID, feed ID, binding ID, creation time, title and summar
 The MCP tools `list_adapter_records`, `search_adapter_records` and `fetch_adapter_record`
 use the same service and require `articles:read`. Render record strings as untrusted text.
 
-POST `/reprocess` with JSON UUID fields `feed_id`, `binding_id` and `request_id`.
+The mounted HTTP search accepts a literal `q` (up to 256 characters) or typed filters.
+Pass `feed_id` or `binding_id` for filters. Encode `filters` as a JSON array in the
+query string, for example
+`[{"field":"price","op":"lte","value":1200},{"field":"city","op":"contains","value":"Port"}]`.
+Up to eight filters are ANDed. Numeric and money fields accept numeric `eq`, `lt`, `lte`,
+`gt` and `gte` bounds in the declared unit or currency. Text and enum fields accept
+exact `eq` and case-insensitive literal `contains`. Only pinned, filterable fields
+qualify. The reply adds scalar filterable facts in `fields` (including typed money) and
+a nullable `canonical_url`. The cursor continues in descending immutable
+`(created_at, id)` order and is scoped to the owner and query.
+
+In the full router, POST `/reprocess` with JSON UUID fields `feed_id`, `binding_id` and `request_id`.
 An accepted request returns HTTP 202. Reuse the request ID for retries against the same
 owned binding. Reusing it for another owned target returns 409. Inaccessible targets return 404.
 
@@ -243,6 +255,16 @@ literal gives `unrecognizedTemplate`. When the body matches but no cards qualify
 either an expected count of zero or a satisfied `emptyResult` rule gives `matchedEmpty`.
 Otherwise the zero-card outcome is `unrecognizedTemplate`.
 
+To retry a broken HTML alert, add `"zeroIsFailure":"whenExpected"` inside
+`extract.expectedCount`. A positive leading subject integer and zero accepted items
+produce `unexpectedZero`, including missing HTML or rows rejected during validation.
+`whenLinksPresent` also accepts a sanitized anchor matching the declared network
+origins and paths as evidence. Use the subject-only form for empty bulletins with
+allowed navigation links. Evidence takes precedence over an empty marker. An active
+run records `unexpected_zero` and retries after one and two minutes, up to three
+claims. A shadow run records the failure on its first attempt and ordinary delivery continues. Count disagreements are preview warnings. Existing definitions keep the
+warning-only count comparison.
+
 | Derivation | Output |
 | --- | --- |
 | `parseMoney`, `moneyAmount` | Parse a locale-specific amount with a declared currency, literal symbols and optional qualifiers. A qualifier alone retains its label and has a null amount. `moneyAmount` projects unqualified amounts in the requested currency. A range predicate followed by `count` gives the coverage of numeric prices. |
@@ -344,7 +366,7 @@ When the item boundary matches nothing, the worker looks for the case-sensitive
 literal (1–256 characters) in the sanitized HTML body text, or the input text for
 other formats. An explicit `{"when": "noItems"}` accepts zero matches without a marker.
 A recognized empty issue has preview outcome `matchedEmpty` and publishes one article
-with zero children. A conflicting subject count still produces a warning. A matching
+with zero children. With warning-only reconciliation, a conflicting subject count produces a warning. A matching
 envelope with missing HTML gives `missingHtml`, which the worker records as
 `missing_html`. An envelope mismatch leaves the preview outcome absent. The worker
 records envelope mismatches and `unrecognizedTemplate` as `unrecognized_template`.
@@ -361,7 +383,7 @@ A successful empty rule sets `empty` to true.
 
 A signed-in owner can queue a finished or failed run with
 `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N`, using the run's
-terminal generation. Replay requires a runnable binding and a recorded body. Mail
+terminal generation. Full input replay requires a runnable binding and a recorded body. Mail
 retains the selected input and crawls checkpoint the first successful GET body.
 The consumer uses that snapshot, the original clock and version pin under a fresh
 lease. Replay preserves record and article IDs. Older terminal runs that discarded
@@ -448,6 +470,25 @@ pending cards. Existing `identity.fields` definitions retain their preview dedup
 
 When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. In active mode, transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three the worker publishes verified cards and keeps the rest as observations only. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
 
+The resolver stores the canonical URL alongside its verified listing ID in observation
+resolution and record fields under the server-owned key `$canonicalUrl`. Definitions
+cannot declare a field with that name. The verified ID from that URL keeps the existing
+owner/feed identity across rotating tracking links. The extracted link stays in the
+original snapshot. Each resolved article card has one escaped canonical anchor.
+The listing reader uses the same URL and omits the link for pending or older ID-only
+observations.
+
+Owner replay of a terminal active run with pending listing cards repairs those saved
+snapshots, even if the original mail body is unavailable. A cron can target the same operation with
+`POST /api/content/adapter-engine/process-next?repairRun=RUN_UUID&generation=N`.
+The server derives ownership from the locked run. A fresh repair pass gets the
+pinned request budget and uses the usual quotas, deadline and three-claim ceiling.
+During repair, run counts describe the current pass. The first repair preserves
+the original delivery counts in `checkpoint.deliveryCounts`. Repeated requests
+for the same terminal generation cannot start another pass.
+The worker reuses the original issue, observation and record IDs. Untargeted cron
+continues to consume queued work. [Complete listing alert definition](../api/src/adapterEngine/examples/listing-alert.definition.json)
+
 `readListingPopulation(owner, bindingId, options)` in the engine store returns
 plain rows with `fields`, `id`, `identityKey`, `observedAt` (UTC ISO timestamp), `inputId`,
 `cardIndex`, `definitionVersionId` and `cursor`. Set `population` to `latestPerListing`
@@ -465,6 +506,7 @@ carries its typed operand, or null in the missing-value part of the page.
 
 The default page orders by newest date and ID. Supply up to eight
 `filters: [{field, op, value}]` with `eq`, `lt`, `lte`, `gt` or `gte`,
+or literal case-insensitive `contains` for text and enum fields,
 and an optional `sort: {field, direction}` using `asc` or `desc`. Operands
 use canonical field values, including `{"amount":12,"currency":"EUR"}`.
 Missing sort values come last. To continue, pass the last row’s `cursor` as

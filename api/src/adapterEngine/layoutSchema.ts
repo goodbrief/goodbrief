@@ -35,6 +35,7 @@ export const htmlSchema = {
 export const expectedCountSchema = {
   ...closed, properties: {
     source: { const: "subject" }, grammar: { const: "leadingInteger" }, whenPresent: { const: true },
+    zeroIsFailure: { enum: ["whenExpected", "whenLinksPresent"] },
     compare: { const: "recognizedCards" }, onMismatch: { const: "warn" },
   }, required: ["source", "grammar", "whenPresent", "compare", "onMismatch"],
 };

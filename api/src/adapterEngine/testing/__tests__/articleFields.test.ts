@@ -50,3 +50,16 @@ it("suppresses a policy URL copied into text, lists or a title without matching 
     expect(renderArticleItem(pin, { note: text })).toEqual({ title: text, content: `<dl><dt>note</dt><dd>${text}</dd></dl>` });
   }
 });
+
+it("renders one escaped, policy-checked canonical anchor alongside visible fields", () => {
+  const pin: Definition = { ...def, network, fields: [
+    { name: "link", type: "url" }, { name: "caption", type: "text" }, { name: "internal", type: "text", display: false },
+  ] };
+  const row = { link: tracking, caption: "Workshop", internal: "Hidden" };
+  const caption = "<dt>caption</dt><dd>Workshop</dd>";
+  const canonical = "https://track.example.com/open/1?entry=1&part=2";
+  expect(renderArticleItem(pin, { ...row, $canonicalUrl: canonical }).content).toBe(
+    '<dl><dt>Listing</dt><dd><a href="https://track.example.com/open/1?entry=1&amp;part=2" rel="noopener noreferrer">View listing</a></dd>' + caption + "</dl>");
+  for (const url of ["", "https://example.org/open", "https://track.example.com/other", "http://track.example.com/open"])
+    expect(renderArticleItem(pin, { ...row, $canonicalUrl: url }).content).toBe("<dl>" + caption + "</dl>");
+});

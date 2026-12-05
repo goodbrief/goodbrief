@@ -233,14 +233,17 @@ contentRoutes.post("/newsletter", async (c) => {
 });
 
 if (adapterEngineMode() !== "off") {
+  function validRun(id: string, generation: number) {
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+      Number.isInteger(generation) && generation >= 1 && generation <= 2147483647;
+  }
   contentRoutes.post("/adapter-engine/runs/:id/reprocess", requireAuth, async c => {
     const owner = c.get("userId");
     if (!owner || c.get("isCron") || internalRequestOwner(c.req.raw))
       return c.json({ error: "An authenticated owner session is required" }, 403);
     const id = c.req.param("id");
     const generation = Number(c.req.query("generation"));
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
-        !Number.isInteger(generation) || generation < 1 || generation > 2147483647)
+    if (!validRun(id, generation))
       return c.json({ error: "Invalid run or generation" }, 400);
     const { reprocessRun } = await import("../adapterEngine/reprocess.js");
     try {
@@ -255,7 +258,11 @@ if (adapterEngineMode() !== "off") {
 
   contentRoutes.post("/adapter-engine/process-next", requireCron, async c => {
     const { processNextRun } = await import("../adapterEngine/worker.js");
-    try { return c.json(await processNextRun()); }
+    const id = c.req.query("repairRun");
+    const generation = Number(c.req.query("generation"));
+    if ((id !== undefined || c.req.query("generation") !== undefined) && !validRun(id ?? "", generation))
+      return c.json({ error: "Invalid run or generation" }, 400);
+    try { return c.json(await processNextRun(id ? { id, generation } : undefined)); }
     catch { return c.json({ error: "Adapter queue processing failed" }, 500); }
   });
 }

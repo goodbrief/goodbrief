@@ -6,7 +6,8 @@ import { claim, claimNext, failLease, failShadowDelivery, lockedLease, runParent
 import { queueDelivery, type DeliveryJob } from "./deliveryQueue.js";
 import { logShadowFailure, storedFailure, type FailureClass } from "./failures.js";
 import { usesListingResolver } from "./listingLinks.js";
-import { resolveRunLinks } from "./runLinks.js";
+import { queueCronRepair } from "./reprocess.js";
+import { pendingCards, resolveRunLinks } from "./runLinks.js";
 import { limits } from "./limits.js";
 import { transaction } from "./persistence.js";
 import { extractDefinitionInput } from "./preview.js";
@@ -33,11 +34,17 @@ async function processRun(lease: Claimed | null) {
   try {
     const definition = validateDefinition(lease.definition);
     stage = "database"; // Budget storage must succeed before any network request.
+    if (lease.repairIndices) {
+      const result = await pendingCards(lease);
+      const links = await resolveRunLinks(lease, result);
+      return await upsertRecords(owner, lease, result, result.items.length, links);
+    }
     const input = await recordedInput(lease, definition);
     stage = "internal";
     const extraction = extractDefinitionInput(definition, input, { includeCardIndices: true, clock: { now: () => lease.started_at.valueOf() } });
     const { result } = extraction;
     extracted = extraction.extracted;
+    if (result.outcome === "unexpectedZero") throw new RunFailure("unexpected_zero");
     if (result.outcome === "missingHtml") throw new RunFailure("missing_html");
     if (result.outcome === "unrecognizedTemplate") throw new RunFailure("unrecognized_template");
     if (result.outcome !== "matchedEmpty" && !result.items.length && result.warnings.length) throw new RunFailure("input");
@@ -54,8 +61,12 @@ async function processRun(lease: Claimed | null) {
 
 // Trusted cron discovery takes no tenant input. Claim and every subsequent write
 // recheck the owner from the existing feed and its pinned binding.
-export async function processNextRun() {
+export async function processNextRun(repair?: { id: string; generation: number }) {
   if (adapterEngineMode() === "off") return { processed: false };
+  if (repair) {
+    const owner = await queueCronRepair(repair.id, repair.generation);
+    return { processed: !!owner && !!await processRun(await claim(owner, repair.id)) };
+  }
   return { processed: !!await processRun(await claimNext()) };
 }
 

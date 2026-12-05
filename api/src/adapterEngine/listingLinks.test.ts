@@ -118,7 +118,7 @@ it("checks a canonical path ID with GET and the run budget", async () => {
   expect(run.counts.linkFailures.policy).toBe(2);
   hop.mockResolvedValueOnce(new Response(null, { status: 200 }));
   const verified = await resolveListingCards(chain, preview(origin + "/listing/41"), {}, 1, "owner", "definition", limiter);
-  expect(verified.cards).toEqual({ 2: { value: "41" } });
+  expect(verified.cards).toEqual({ 2: { value: "41", canonicalUrl: origin + "/listing/41" } });
 });
 
 it("leaves other identity definitions and the disabled worker offline", async () => {
