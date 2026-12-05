@@ -7,6 +7,1208 @@ description: "Input schemas and discovery grants for GoodBrief tools that edit p
 
 These tools appear when the connection has the listed grants. Some arguments trigger additional checks at execution time. See [permissions](/mcp/scopes/).
 
+## bind_recap_module_inputs
+
+Replace the input binding with owned sources, filters and a claim policy.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "module_id",
+    "inputs"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: c5ae06ce18ddf1496eccfa7dd752541147671721cd31769f0144cbb4040e875b -->
+
+## create_recap_edition
+
+Create an edition with a unique key and optional schedule and delivery settings.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "maxItems": 7,
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "hour",
+            "days"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "email_enabled": {
+      "type": "boolean"
+    },
+    "period_mode": {
+      "enum": [
+        "default",
+        "since_last_run"
+      ]
+    },
+    "deduplicate": {
+      "type": "boolean"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "label"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 307762153c317400db699bdeecd69eda0ee1603ad1013f67b628d9d74065f89c -->
+
+## create_recap_module
+
+Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "emoji": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "enum": [
+        "prose",
+        "images",
+        "data_widget",
+        "custom"
+      ]
+    },
+    "renderer": {
+      "enum": [
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails",
+        "weather",
+        "markets",
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "position": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "placement": {
+      "enum": [
+        "body",
+        "after_body",
+        "end",
+        "header"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_include": {
+      "type": "boolean"
+    },
+    "image_selector": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "content_images",
+                  "article_image",
+                  "og_image",
+                  "attachments",
+                  "record_field",
+                  "supplied_photo_urls"
+                ]
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "record_field": {
+              "enum": [
+                "title",
+                "url",
+                "category",
+                "image",
+                "images",
+                "image_url",
+                "image_urls",
+                "media.url",
+                "media.images",
+                "price",
+                "status",
+                "description"
+              ]
+            },
+            "host_allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+              },
+              "maxItems": 50,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "filter": {
+              "$ref": "#/$defs/predicate"
+            },
+            "max_per_item": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "max_total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            },
+            "dedupe": {
+              "enum": [
+                "url",
+                "none"
+              ]
+            },
+            "caption_template": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1000
+            },
+            "mode": {
+              "enum": [
+                "gallery",
+                "thumbnails"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "max_per_item",
+            "max_total",
+            "dedupe",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "widget_config": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "city": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "waterTemp": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "marine",
+                              "alplakes"
+                            ]
+                          },
+                          "lake": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "city",
+                      "lat",
+                      "lon"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "forecastDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "metrics": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "sunshine",
+                      "precipitation",
+                      "wind",
+                      "uv",
+                      "waterTemp"
+                    ]
+                  },
+                  "maxItems": 5,
+                  "minItems": 0,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "locations"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tickers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 120
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      },
+                      "offHoursMode": {
+                        "enum": [
+                          "auto",
+                          "off",
+                          "custom"
+                        ]
+                      },
+                      "futuresSymbol": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "symbol",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "timeframe": {
+                  "enum": [
+                    "1d",
+                    "1w",
+                    "ytd",
+                    "5y"
+                  ]
+                },
+                "timeframe2": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "tickers"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "custom_ref": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "registry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "registry_id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "declarative": {
+                  "type": "object",
+                  "properties": {
+                    "filter": {
+                      "$ref": "#/$defs/predicate"
+                    },
+                    "selector": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "array",
+                          "items": {
+                            "enum": [
+                              "content_images",
+                              "article_image",
+                              "og_image",
+                              "attachments",
+                              "record_field",
+                              "supplied_photo_urls"
+                            ]
+                          },
+                          "maxItems": 6,
+                          "minItems": 1,
+                          "uniqueItems": true
+                        },
+                        "record_field": {
+                          "enum": [
+                            "title",
+                            "url",
+                            "category",
+                            "image",
+                            "images",
+                            "image_url",
+                            "image_urls",
+                            "media.url",
+                            "media.images",
+                            "price",
+                            "status",
+                            "description"
+                          ]
+                        },
+                        "host_allow": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253,
+                            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+                          },
+                          "maxItems": 50,
+                          "minItems": 0,
+                          "uniqueItems": true
+                        },
+                        "filter": {
+                          "$ref": "#/$defs/predicate"
+                        },
+                        "max_per_item": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "max_total": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 48
+                        },
+                        "dedupe": {
+                          "enum": [
+                            "url",
+                            "none"
+                          ]
+                        },
+                        "caption_template": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1000
+                        },
+                        "mode": {
+                          "enum": [
+                            "gallery",
+                            "thumbnails"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "max_per_item",
+                        "max_total",
+                        "dedupe",
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "template": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    },
+                    "prompt_snippet": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "declarative"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "edition_id",
+    "key",
+    "title",
+    "kind",
+    "renderer"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 5666e09fa0f53450d2bbb4da70fa09d1eb4b3c72f49239b4d359f8679b4e2c2a -->
+
+## delete_recap_edition
+
+Remove an edition and its modules. The returned revision can restore them.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    }
+  },
+  "required": [
+    "edition_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 6bc9304dd298393177f1f4716ee0de2d6931e5949f5961fce1eeb8d1b4f888de -->
+
+## delete_recap_module
+
+Remove a module. The returned revision can restore it.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    }
+  },
+  "required": [
+    "module_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 536cec4e029828e3c365cb8147c07dbe1f331b5767852e3a9fcda00757554b3f -->
+
 ## list_audio_voices
 
 Search the same Gemini voice catalog used in AI Settings, using the account saved key. No speech is generated. Follow page_token for more results. Requires Personal settings permission.
@@ -47,6 +1249,2938 @@ Search the same Gemini voice catalog used in AI Settings, using the account save
 </details>
 
 <!-- Discovery fingerprint: 80f967d9518db9e738961509e2b6748ca8825f5c519fb7f2d36166eb302ffe64 -->
+
+## recap_bind_module_inputs
+
+Replace the input binding with owned sources, filters and a claim policy.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "module_id",
+    "inputs"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: ae782d14414af1a61a4f55dfcddc3255a6760f6b1778af6cd8c5a616fb872608 -->
+
+## recap_create_edition
+
+Create an edition with a unique key and optional schedule and delivery settings.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "maxItems": 7,
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "hour",
+            "days"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "email_enabled": {
+      "type": "boolean"
+    },
+    "period_mode": {
+      "enum": [
+        "default",
+        "since_last_run"
+      ]
+    },
+    "deduplicate": {
+      "type": "boolean"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "label"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 1c89b50377782304286c8eac567974e50acd02ab821ef776c88287ef38aa0ac3 -->
+
+## recap_create_module
+
+Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "emoji": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "enum": [
+        "prose",
+        "images",
+        "data_widget",
+        "custom"
+      ]
+    },
+    "renderer": {
+      "enum": [
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails",
+        "weather",
+        "markets",
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "position": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "placement": {
+      "enum": [
+        "body",
+        "after_body",
+        "end",
+        "header"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_include": {
+      "type": "boolean"
+    },
+    "image_selector": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "content_images",
+                  "article_image",
+                  "og_image",
+                  "attachments",
+                  "record_field",
+                  "supplied_photo_urls"
+                ]
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "record_field": {
+              "enum": [
+                "title",
+                "url",
+                "category",
+                "image",
+                "images",
+                "image_url",
+                "image_urls",
+                "media.url",
+                "media.images",
+                "price",
+                "status",
+                "description"
+              ]
+            },
+            "host_allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+              },
+              "maxItems": 50,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "filter": {
+              "$ref": "#/$defs/predicate"
+            },
+            "max_per_item": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "max_total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            },
+            "dedupe": {
+              "enum": [
+                "url",
+                "none"
+              ]
+            },
+            "caption_template": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1000
+            },
+            "mode": {
+              "enum": [
+                "gallery",
+                "thumbnails"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "max_per_item",
+            "max_total",
+            "dedupe",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "widget_config": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "city": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "waterTemp": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "marine",
+                              "alplakes"
+                            ]
+                          },
+                          "lake": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "city",
+                      "lat",
+                      "lon"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "forecastDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "metrics": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "sunshine",
+                      "precipitation",
+                      "wind",
+                      "uv",
+                      "waterTemp"
+                    ]
+                  },
+                  "maxItems": 5,
+                  "minItems": 0,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "locations"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tickers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 120
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      },
+                      "offHoursMode": {
+                        "enum": [
+                          "auto",
+                          "off",
+                          "custom"
+                        ]
+                      },
+                      "futuresSymbol": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "symbol",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "timeframe": {
+                  "enum": [
+                    "1d",
+                    "1w",
+                    "ytd",
+                    "5y"
+                  ]
+                },
+                "timeframe2": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "tickers"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "custom_ref": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "registry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "registry_id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "declarative": {
+                  "type": "object",
+                  "properties": {
+                    "filter": {
+                      "$ref": "#/$defs/predicate"
+                    },
+                    "selector": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "array",
+                          "items": {
+                            "enum": [
+                              "content_images",
+                              "article_image",
+                              "og_image",
+                              "attachments",
+                              "record_field",
+                              "supplied_photo_urls"
+                            ]
+                          },
+                          "maxItems": 6,
+                          "minItems": 1,
+                          "uniqueItems": true
+                        },
+                        "record_field": {
+                          "enum": [
+                            "title",
+                            "url",
+                            "category",
+                            "image",
+                            "images",
+                            "image_url",
+                            "image_urls",
+                            "media.url",
+                            "media.images",
+                            "price",
+                            "status",
+                            "description"
+                          ]
+                        },
+                        "host_allow": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253,
+                            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+                          },
+                          "maxItems": 50,
+                          "minItems": 0,
+                          "uniqueItems": true
+                        },
+                        "filter": {
+                          "$ref": "#/$defs/predicate"
+                        },
+                        "max_per_item": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "max_total": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 48
+                        },
+                        "dedupe": {
+                          "enum": [
+                            "url",
+                            "none"
+                          ]
+                        },
+                        "caption_template": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1000
+                        },
+                        "mode": {
+                          "enum": [
+                            "gallery",
+                            "thumbnails"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "max_per_item",
+                        "max_total",
+                        "dedupe",
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "template": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    },
+                    "prompt_snippet": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "declarative"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "edition_id",
+    "key",
+    "title",
+    "kind",
+    "renderer"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: a0d41ddd09f416a06e165a326ba28b3a1a8b1f8108143909eb6dfde32ae8bed8 -->
+
+## recap_delete_edition
+
+Remove an edition and its modules. The returned revision can restore them.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    }
+  },
+  "required": [
+    "edition_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 730fc01888b91d9b925facc874718840bd458434aa5245b69985f3fd80cd931c -->
+
+## recap_delete_module
+
+Remove a module. The returned revision can restore it.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    }
+  },
+  "required": [
+    "module_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: d7babaf9311f5bd4f9e555fbc839ff096782d473cc841e30147e56a85e5f18e4 -->
+
+## recap_reorder_modules
+
+Save the complete ordered list of module IDs for one edition.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "ordered_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        "maxLength": 36
+      },
+      "maxItems": 40,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "edition_id",
+    "ordered_ids"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: c80a541b4bd18d7e2a2f7a9c34bda475bac9e5c120bbd962d7b6affa626f1239 -->
+
+## recap_rollback_revision
+
+Restore the before state of a revision and record a new revision.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "revision_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    }
+  },
+  "required": [
+    "revision_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 842efb50021b88c93329bf8c0246cfcc7834ef4dec8de4f8d217568d5b4797f7 -->
+
+## recap_set_module_enabled
+
+Enable or disable one module and keep its configuration.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "module_id",
+    "enabled"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: a8aceea22862521b7217bd7f4d59a668536a4052d26d0531975672ad8f29b55d -->
+
+## recap_set_module_image_selector
+
+Replace the image selector on an images module. The mode must match the renderer.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "image_selector": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "content_images",
+              "article_image",
+              "og_image",
+              "attachments",
+              "record_field",
+              "supplied_photo_urls"
+            ]
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "record_field": {
+          "enum": [
+            "title",
+            "url",
+            "category",
+            "image",
+            "images",
+            "image_url",
+            "image_urls",
+            "media.url",
+            "media.images",
+            "price",
+            "status",
+            "description"
+          ]
+        },
+        "host_allow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "max_per_item": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "max_total": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 48
+        },
+        "dedupe": {
+          "enum": [
+            "url",
+            "none"
+          ]
+        },
+        "caption_template": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "mode": {
+          "enum": [
+            "gallery",
+            "thumbnails"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "max_per_item",
+        "max_total",
+        "dedupe",
+        "mode"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "module_id",
+    "image_selector"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 3017707d034f91eafbe3ee81fa849742da83f00f9f6bde490da8f88f3a04038a -->
+
+## recap_set_module_prompt
+
+Set a module's prompt snippet, or pass null to clear it.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "module_id",
+    "prompt_snippet"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 77868dbf4df85c508a2f3e82334915ff5fef7b11197377fb1be6f7167d14766e -->
+
+## recap_update_edition
+
+Patch supplied edition fields at the version returned by get_recap_edition.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "maxItems": 7,
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "hour",
+            "days"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "email_enabled": {
+      "type": "boolean"
+    },
+    "period_mode": {
+      "enum": [
+        "default",
+        "since_last_run"
+      ]
+    },
+    "deduplicate": {
+      "type": "boolean"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "edition_id",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: ff9e33a9b31ba5396603c3fbd466f6b31baed15f11efb3d50c1fc3432b996f09 -->
+
+## recap_update_module
+
+Patch supplied module fields, including widget_config, at the version returned by get_recap_module.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "emoji": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "enum": [
+        "prose",
+        "images",
+        "data_widget",
+        "custom"
+      ]
+    },
+    "renderer": {
+      "enum": [
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails",
+        "weather",
+        "markets",
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "position": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "placement": {
+      "enum": [
+        "body",
+        "after_body",
+        "end",
+        "header"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_include": {
+      "type": "boolean"
+    },
+    "image_selector": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "content_images",
+                  "article_image",
+                  "og_image",
+                  "attachments",
+                  "record_field",
+                  "supplied_photo_urls"
+                ]
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "record_field": {
+              "enum": [
+                "title",
+                "url",
+                "category",
+                "image",
+                "images",
+                "image_url",
+                "image_urls",
+                "media.url",
+                "media.images",
+                "price",
+                "status",
+                "description"
+              ]
+            },
+            "host_allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+              },
+              "maxItems": 50,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "filter": {
+              "$ref": "#/$defs/predicate"
+            },
+            "max_per_item": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "max_total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            },
+            "dedupe": {
+              "enum": [
+                "url",
+                "none"
+              ]
+            },
+            "caption_template": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1000
+            },
+            "mode": {
+              "enum": [
+                "gallery",
+                "thumbnails"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "max_per_item",
+            "max_total",
+            "dedupe",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "widget_config": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "city": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "waterTemp": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "marine",
+                              "alplakes"
+                            ]
+                          },
+                          "lake": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "city",
+                      "lat",
+                      "lon"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "forecastDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "metrics": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "sunshine",
+                      "precipitation",
+                      "wind",
+                      "uv",
+                      "waterTemp"
+                    ]
+                  },
+                  "maxItems": 5,
+                  "minItems": 0,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "locations"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tickers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 120
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      },
+                      "offHoursMode": {
+                        "enum": [
+                          "auto",
+                          "off",
+                          "custom"
+                        ]
+                      },
+                      "futuresSymbol": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "symbol",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "timeframe": {
+                  "enum": [
+                    "1d",
+                    "1w",
+                    "ytd",
+                    "5y"
+                  ]
+                },
+                "timeframe2": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "tickers"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "custom_ref": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "registry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "registry_id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "declarative": {
+                  "type": "object",
+                  "properties": {
+                    "filter": {
+                      "$ref": "#/$defs/predicate"
+                    },
+                    "selector": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "array",
+                          "items": {
+                            "enum": [
+                              "content_images",
+                              "article_image",
+                              "og_image",
+                              "attachments",
+                              "record_field",
+                              "supplied_photo_urls"
+                            ]
+                          },
+                          "maxItems": 6,
+                          "minItems": 1,
+                          "uniqueItems": true
+                        },
+                        "record_field": {
+                          "enum": [
+                            "title",
+                            "url",
+                            "category",
+                            "image",
+                            "images",
+                            "image_url",
+                            "image_urls",
+                            "media.url",
+                            "media.images",
+                            "price",
+                            "status",
+                            "description"
+                          ]
+                        },
+                        "host_allow": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253,
+                            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+                          },
+                          "maxItems": 50,
+                          "minItems": 0,
+                          "uniqueItems": true
+                        },
+                        "filter": {
+                          "$ref": "#/$defs/predicate"
+                        },
+                        "max_per_item": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "max_total": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 48
+                        },
+                        "dedupe": {
+                          "enum": [
+                            "url",
+                            "none"
+                          ]
+                        },
+                        "caption_template": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1000
+                        },
+                        "mode": {
+                          "enum": [
+                            "gallery",
+                            "thumbnails"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "max_per_item",
+                        "max_total",
+                        "dedupe",
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "template": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    },
+                    "prompt_snippet": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "declarative"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "module_id",
+    "expected_version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 21b1ee2d87f4c99a268aa1793568413f2044ce63e20d7fc449cb111dfef41d42 -->
+
+## reorder_recap_modules
+
+Save the complete ordered list of module IDs for one edition.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "ordered_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        "maxLength": 36
+      },
+      "maxItems": 40,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "edition_id",
+    "ordered_ids"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 321f7440bf9fd22a1d88158cb54023051264191140cb9face50950842e7e9f91 -->
+
+## rollback_recap_revision
+
+Restore the before state of a revision and record a new revision.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "revision_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    }
+  },
+  "required": [
+    "revision_id"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: b487b11cf4eccd752b344ba4acfb64a525c4679b82fdb48826b57733a5a9c33c -->
+
+## set_recap_module_enabled
+
+Enable or disable one module and keep its configuration.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "module_id",
+    "enabled"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: fcb868e79f790da224a815d466099964b3f088a49ca4c26c390447013d94ef71 -->
+
+## set_recap_module_image_selector
+
+Replace the image selector on an images module. The mode must match the renderer.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "image_selector": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "content_images",
+              "article_image",
+              "og_image",
+              "attachments",
+              "record_field",
+              "supplied_photo_urls"
+            ]
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "record_field": {
+          "enum": [
+            "title",
+            "url",
+            "category",
+            "image",
+            "images",
+            "image_url",
+            "image_urls",
+            "media.url",
+            "media.images",
+            "price",
+            "status",
+            "description"
+          ]
+        },
+        "host_allow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "max_per_item": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "max_total": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 48
+        },
+        "dedupe": {
+          "enum": [
+            "url",
+            "none"
+          ]
+        },
+        "caption_template": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "mode": {
+          "enum": [
+            "gallery",
+            "thumbnails"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "max_per_item",
+        "max_total",
+        "dedupe",
+        "mode"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "module_id",
+    "image_selector"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 993a86b9abf8f31a220d08f02a9b2a0ea501725b12019c7ca6e398b1629f9719 -->
+
+## set_recap_module_prompt
+
+Set a module's prompt snippet, or pass null to clear it.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "module_id",
+    "prompt_snippet"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 379e67256d7d84c7667db4348c02d1de7db9456beedde611c762abc0a0d12661 -->
 
 ## update_appearance
 
@@ -120,6 +4254,878 @@ Change only your display name. Does not change email, login, approval, roles or 
 </details>
 
 <!-- Discovery fingerprint: 6ae9d6b576b53ecf6aa5df8be85c30757004533dda2043ccc7fcff7ad89529bc -->
+
+## update_recap_edition
+
+Patch supplied edition fields at the version returned by get_recap_edition.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "maxItems": 7,
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "hour",
+            "days"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "email_enabled": {
+      "type": "boolean"
+    },
+    "period_mode": {
+      "enum": [
+        "default",
+        "since_last_run"
+      ]
+    },
+    "deduplicate": {
+      "type": "boolean"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "edition_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "edition_id",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: bd8a4dfd11733a8d8b7b5d23df47d2a84e4899c2d55b10935f06e2dd82bd2d75 -->
+
+## update_recap_module
+
+Patch supplied module fields, including widget_config, at the version returned by get_recap_module.
+
+**Discovery grants** `settings`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "module_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "maxLength": 36
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "emoji": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "enum": [
+        "prose",
+        "images",
+        "data_widget",
+        "custom"
+      ]
+    },
+    "renderer": {
+      "enum": [
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails",
+        "weather",
+        "markets",
+        "prose_sections",
+        "prose_block",
+        "list",
+        "image_gallery",
+        "image_thumbnails"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "position": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "placement": {
+      "enum": [
+        "body",
+        "after_body",
+        "end",
+        "header"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "properties": {
+            "feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "exclude_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 500,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "feed_types": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rss",
+                  "newsletter",
+                  "youtube",
+                  "podcast",
+                  "x",
+                  "agent_news",
+                  "publication",
+                  "crawler",
+                  "polymarket",
+                  "story",
+                  "bookmarks",
+                  "notes"
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "placement": {
+              "enum": [
+                "topics",
+                "research"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "claim": {
+          "enum": [
+            "exclusive",
+            "shared"
+          ]
+        },
+        "record_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "article",
+              "adapter_record",
+              "attachment"
+            ]
+          },
+          "maxItems": 3,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "filter": {
+          "$ref": "#/$defs/predicate"
+        },
+        "require_summary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "prompt_snippet": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_include": {
+      "type": "boolean"
+    },
+    "image_selector": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "content_images",
+                  "article_image",
+                  "og_image",
+                  "attachments",
+                  "record_field",
+                  "supplied_photo_urls"
+                ]
+              },
+              "maxItems": 6,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "record_field": {
+              "enum": [
+                "title",
+                "url",
+                "category",
+                "image",
+                "images",
+                "image_url",
+                "image_urls",
+                "media.url",
+                "media.images",
+                "price",
+                "status",
+                "description"
+              ]
+            },
+            "host_allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+              },
+              "maxItems": 50,
+              "minItems": 0,
+              "uniqueItems": true
+            },
+            "filter": {
+              "$ref": "#/$defs/predicate"
+            },
+            "max_per_item": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "max_total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            },
+            "dedupe": {
+              "enum": [
+                "url",
+                "none"
+              ]
+            },
+            "caption_template": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 1000
+            },
+            "mode": {
+              "enum": [
+                "gallery",
+                "thumbnails"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "max_per_item",
+            "max_total",
+            "dedupe",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "widget_config": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "city": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "waterTemp": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "marine",
+                              "alplakes"
+                            ]
+                          },
+                          "lake": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "city",
+                      "lat",
+                      "lon"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "forecastDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                },
+                "metrics": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "sunshine",
+                      "precipitation",
+                      "wind",
+                      "uv",
+                      "waterTemp"
+                    ]
+                  },
+                  "maxItems": 5,
+                  "minItems": 0,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "locations"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tickers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 120
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      },
+                      "offHoursMode": {
+                        "enum": [
+                          "auto",
+                          "off",
+                          "custom"
+                        ]
+                      },
+                      "futuresSymbol": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "symbol",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 50,
+                  "minItems": 0,
+                  "uniqueItems": false
+                },
+                "timeframe": {
+                  "enum": [
+                    "1d",
+                    "1w",
+                    "ytd",
+                    "5y"
+                  ]
+                },
+                "timeframe2": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "tickers"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "custom_ref": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "registry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "registry_id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "declarative": {
+                  "type": "object",
+                  "properties": {
+                    "filter": {
+                      "$ref": "#/$defs/predicate"
+                    },
+                    "selector": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "array",
+                          "items": {
+                            "enum": [
+                              "content_images",
+                              "article_image",
+                              "og_image",
+                              "attachments",
+                              "record_field",
+                              "supplied_photo_urls"
+                            ]
+                          },
+                          "maxItems": 6,
+                          "minItems": 1,
+                          "uniqueItems": true
+                        },
+                        "record_field": {
+                          "enum": [
+                            "title",
+                            "url",
+                            "category",
+                            "image",
+                            "images",
+                            "image_url",
+                            "image_urls",
+                            "media.url",
+                            "media.images",
+                            "price",
+                            "status",
+                            "description"
+                          ]
+                        },
+                        "host_allow": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253,
+                            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"
+                          },
+                          "maxItems": 50,
+                          "minItems": 0,
+                          "uniqueItems": true
+                        },
+                        "filter": {
+                          "$ref": "#/$defs/predicate"
+                        },
+                        "max_per_item": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 24
+                        },
+                        "max_total": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 48
+                        },
+                        "dedupe": {
+                          "enum": [
+                            "url",
+                            "none"
+                          ]
+                        },
+                        "caption_template": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 1000
+                        },
+                        "mode": {
+                          "enum": [
+                            "gallery",
+                            "thumbnails"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "max_per_item",
+                        "max_total",
+                        "dedupe",
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "template": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    },
+                    "prompt_snippet": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "declarative"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "module_id",
+    "expected_version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "predicate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/predicate"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "uniqueItems": false
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/predicate"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "feed_id",
+                "feed_type",
+                "feed_title",
+                "url",
+                "url.host",
+                "host",
+                "category",
+                "published_at",
+                "content_source",
+                "alt",
+                "caption",
+                "width",
+                "height",
+                "portrait",
+                "index",
+                "record.title",
+                "record.url",
+                "record.category",
+                "record.image",
+                "record.images",
+                "record.image_url",
+                "record.image_urls",
+                "record.media.url",
+                "record.media.images",
+                "record.price",
+                "record.status",
+                "record.description"
+              ]
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "in",
+                "contains",
+                "starts_with",
+                "ends_with",
+                "matches",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "exists"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 100,
+                  "minItems": 0,
+                  "uniqueItems": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 7297ae42cf3eb5b654ea0163bdf4ddcf77d126634e1e129fa1ac4dedaa79b361 -->
 
 ## update_user_settings
 

@@ -134,5 +134,13 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
   hostnames and account identifiers come from deployment configuration, never
   from literals you add.
 
+## Recap modules and custom code
+
+Use generic bindings, predicates, image selectors and widgets first. Keep section
+keys and source identities in owner configuration. User Custom modules are
+declarative. Register operator Custom code only through the versioned recap
+registry. Renderers must be pure, bounded and have no network, secrets or DB
+access. Run the CI contract check `node scripts/check-recap-custom-modules.mjs`.
+
 Report security concerns through [SECURITY.md](SECURITY.md); contributions follow
 [CONTRIBUTING.md](CONTRIBUTING.md).

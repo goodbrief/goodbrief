@@ -23,11 +23,13 @@ export default defineConfig({
       ] },
       { label: 'MCP', items: ['mcp', 'mcp/connect', group('Client guides', 'mcp/connect'),
         'mcp/scopes', 'mcp/recipes', 'mcp/troubleshooting', 'reference/limits', 'reference/api-and-records',
-        'mcp/tools', group('Tool schemas', 'mcp/tools')] },
+        'mcp/tools', 'mcp/recap-tools', 'mcp/settings-mapping', group('Tool schemas', 'mcp/tools')] },
       group('Sources', 'sources', ['sources']),
       { label: 'Adapters', items: ['adapters', 'adapters/definitions', 'adapters/authoring', 'adapters/car-bulletin', 'adapters/helpers', 'adapters/classifieds', 'adapters/reference'] },
       group('Processing', 'processing'), group('Delivery', 'delivery'),
-      group('Personalization', 'personalization'), group('Operations', 'operations'), group('Self-hosting', 'self-host'),
+      { label: 'Personalization', collapsed: true, items: [
+        'personalization/recap-customization', 'personalization/editorial-controls', 'personalization/byok', 'personalization/workspace',
+      ] }, group('Operations', 'operations'), group('Self-hosting', 'self-host'),
       { label: 'Philosophy and decisions', items: [
         'philosophy', group('Design decisions', 'decisions', ['decisions']), 'contributing/issues',
       ] },

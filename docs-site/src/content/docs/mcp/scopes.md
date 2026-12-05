@@ -7,10 +7,10 @@ answer: "MCP connections start read-only and act on the signed-in user’s recor
 | Read scope | Visible records |
 | --- | --- |
 | `articles:read` | Articles, feeds, tags and their allowed history, plus source health |
-| `recaps:read` | Editions, coverage and recap status |
+| `recaps:read` | Generated recaps, coverage and recap status |
 | `stories:read` | Followed stories, runs and observations |
 | `transcripts:read` | Retained transcripts where permitted |
-| `settings:read` | Allowed preferences, usage and notifications, with separate consent |
+| `settings:read` | Allowed preferences, configured recap editions and modules, prompt previews, revision history, usage and notifications, with separate consent |
 
 The default request includes the first four scopes when a client omits scope. A connection can have a narrower grant. Reading a story’s linked article collection needs both story and article reads. Search and fetch restrict results to the scopes actually granted.
 

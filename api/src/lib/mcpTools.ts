@@ -7,6 +7,7 @@ import { executeMcpWriteTool, writeToolDefinitions } from "./mcpWriteTools.js";
 import { executeReadTool, readToolDefinitions } from "./mcpReadTools.js";
 import { healthWriteTools, executeHealthWrite } from './mcpHealthTools.js';
 import {controlWriteTools,controlAllowed,executeControl} from './mcpControlTools.js';
+import { executeRecapTool, isRecapTool, recapReadTools, recapWriteTools } from "./mcpRecapTools.js";
 export { parseGoodBriefUri } from "./mcpReadTools.js";
 
 export type ToolDefinition = {
@@ -20,11 +21,11 @@ export type ToolDefinition = {
 
 export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService, authoring?: AuthoringService): ToolDefinition[] {
   return [
-    ...readToolDefinitions
+    ...[...readToolDefinitions, ...recapReadTools]
       .filter(tool => tool.scopes.some(scope => scopes.has(scope))
         && (tool.name !== "list_story_articles" || scopes.has("articles:read")))
       .map(({ scopes: _scopes, ...tool }) => tool),
-    ...[...writeToolDefinitions,...healthWriteTools,...controlWriteTools]
+    ...[...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools]
       .filter(tool => writePermissions.has(tool.permission)
         && (!controlWriteTools.some(t=>t.name===tool.name)||controlAllowed(tool.name,writePermissions))
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
@@ -37,7 +38,7 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
 
 export function toolWritePermission(name: string, authoring?: AuthoringService): McpWritePermission | null {
   if (authoring && authoringTools.some(tool => tool.name === name)) return "sources";
-  return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools].find(tool => tool.name === name)?.permission || null;
+  return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools].find(tool => tool.name === name)?.permission || null;
 }
 
 export async function executeMcpTool(
@@ -48,7 +49,9 @@ export async function executeMcpTool(
   writePermissions: Set<string> = new Set(),
   records?: AdapterRecordService,
   authoring?: AuthoringService,
+  clientId?: string,
 ): Promise<unknown> {
+  if (isRecapTool(name)) return executeRecapTool(userId, scopes, writePermissions, name, args, clientId);
   if (authoring && authoringTools.some(tool => tool.name === name)) {
     const { executeAuthoringTool } = await import("../adapterEngine/authoring/service.js");
     return executeAuthoringTool(authoring, userId, scopes, writePermissions, name, args);

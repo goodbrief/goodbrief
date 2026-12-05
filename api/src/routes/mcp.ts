@@ -25,6 +25,7 @@ import {
   withSettingsReadScope,
 } from "../lib/mcpAuth.js";
 import { publicApiOrigin, publicAppOrigin } from "../lib/publicOrigins.js";
+import { RecapModuleError } from "../recapModules/types.js";
 import { executeMcpTool, listMcpTools, toolWritePermission } from "../lib/mcpTools.js";
 
 export const mcpRoutes = new Hono();
@@ -399,7 +400,7 @@ mcpRoutes.post("/mcp", async (c) => {
       const isAuthoring = c.get("adapterAuthoring") && authoringTools.some(tool => tool.name === name);
       const args = request?.params?.arguments && typeof request.params.arguments === "object" ? request.params.arguments : {};
       try {
-        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring"));
+        const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring"), access.clientId);
         const writePermission = toolWritePermission(name, c.get("adapterAuthoring"));
         const payload = data as Record<string, unknown> & Partial<Record<"feed" | "article" | "story" | "tag" | "note" | "metric", { id?: string }>>;
         const targetId = isAuthoring ? payload?.proposalId : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
@@ -422,7 +423,7 @@ mcpRoutes.post("/mcp", async (c) => {
         });
       } catch (error: unknown) {
         const rawMessage = String((error as Error)?.message || "");
-        const safeMessage = error instanceof AuthoringError || error instanceof RecordServiceError || error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
+        const safeMessage = error instanceof RecapModuleError || error instanceof AuthoringError || error instanceof RecordServiceError || error instanceof McpReadBudgetError || /^(query is required|query is too long|Invalid GoodBrief URI|Missing OAuth scope:|Missing write permission:|Article not found|Recap not found|Story not found|Feed not found|Feed sync already running|Feed was synced recently|Episode was processed recently|Tag not found|Note not found|Metric value not found|Article or tag not found|Story or article not found|Unknown tool:|Unsupported feed_type|Nothing to update|confirm must be true|[a-z_]+ (?:is required|is too long|must be|must use|is too large|is not supported))/.test(rawMessage)
           ? rawMessage
           : "Tool call failed";
         if (safeMessage === "Tool call failed") {
@@ -442,6 +443,7 @@ mcpRoutes.post("/mcp", async (c) => {
         return c.json({
           jsonrpc: "2.0", id,
           result: { content: [{ type: "text", text: safeMessage }], isError: true,
+            ...(error instanceof RecapModuleError ? {structuredContent:{code:error.code, error:error.message}} : {}),
             ...(error instanceof McpReadBudgetError ? {structuredContent:{error_code:"READ_TIME_BUDGET",retryable:true}} : {}) },
         });
       }

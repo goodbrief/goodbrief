@@ -12,6 +12,7 @@ The reference groups the tools returned by `tools/list` across read scopes and e
 - [AI actions](/mcp/tools/ai_actions/)
 - [Report delivery](/mcp/tools/delivery/)
 - [Preferences](/mcp/tools/settings/)
+- [Recap edition and module examples](/mcp/recap-tools/)
 
 These schemas come from an installation with an empty adapter registry. An installation can advertise extra newsletter subtypes and library collections. Use its `tools/list` with the reader’s grant to discover the available inputs. With the adapter engine enabled, a connection granted both `articles:read` and `sources` can also propose, test and review definitions. [Adapter authoring](/adapters/authoring/) · [Adapter registration](/adapters/reference/) · [Permissions](/mcp/scopes/)
 
