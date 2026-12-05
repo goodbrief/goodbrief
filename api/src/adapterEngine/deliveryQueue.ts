@@ -1,5 +1,4 @@
 import type { PoolClient } from "pg";
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { debit, digestParts } from "./budget.js";
 import { logShadowFailure, recordShadowIncident, RunFailure, type FailureClass } from "./failures.js";
 import type { WorkInput } from "./leases.js";
@@ -27,8 +26,10 @@ function validId(value: unknown): value is string {
 
 // Select the mode and pin under the same binding lock used for deduplication.
 export async function queueDelivery(owner: string, feedId: string, delivery: Delivery) {
-  let shadow = adapterEngineMode() === "shadow";
-  let binding: Awaited<ReturnType<typeof getActiveBindingForFeed>>;
+  const binding = await getActiveBindingForFeed(owner, feedId);
+  if (!binding) return null;
+  if (!binding.enabled) return "paused" as const;
+  let shadow = binding.mode === "shadow";
   async function enqueue(c: PoolClient, failure?: FailureClass) {
     const { rows: [b] } = await c.query(`SELECT b.id,b.mode,v.id AS version_id,v.definition,d.id AS definition_id,f.feed_type,
       (${runnable}) AS enabled FROM ${bindingParents} WHERE b.user_id=$1 AND b.id=$2 AND f.id=$3 FOR UPDATE OF b`,
@@ -37,7 +38,7 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
       if (shadow) return "paused" as const;
       throw new RunFailure("policy");
     }
-    shadow = adapterEngineMode() === "shadow" || b.mode === "shadow";
+    shadow = b.mode === "shadow";
     if (b.feed_type !== delivery.kind) throw new RunFailure("policy");
     if (failure && !shadow) throw new RunFailure(failure);
     let input: WorkInput;
@@ -56,7 +57,7 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
     const { rows: [old] } = await c.query<DeliveryJob>(`SELECT ${jobFields} FROM adapter_runs
       WHERE user_id=$1 AND binding_id=$2 AND idempotency_key=$3`, [owner, b.id, key]);
     if (old) {
-      // A deployment can switch to shadow while an active job is still queued.
+      // A binding can switch to shadow while an active job is still queued.
       if (shadow && !old.shadow && (old.status === "pending" || old.status === "running")) {
         await c.query("UPDATE adapter_runs SET shadow=true WHERE user_id=$1 AND id=$2", [owner, old.id]);
         old.shadow = true;
@@ -83,20 +84,16 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
     return { job, shadow };
   }
   try {
-    binding = await getActiveBindingForFeed(owner, feedId);
-    if (!binding) return "legacy";
-    if (!binding.enabled) return "paused";
-    shadow ||= binding.mode === "shadow";
     return await transaction(c => enqueue(c));
   } catch (error) {
     if (!shadow) throw error;
     // An enqueue can fail before it has a run ID (e.g. an invalid JSONB string).
     // One bounded attempt can still record the class without storing that input.
-    if (binding && !(error instanceof RunFailure)) {
+    if (!(error instanceof RunFailure)) {
       try { return await transaction(c => enqueue(c, "database")); }
       catch (retryError) { if (!shadow) throw retryError; }
     }
     logShadowFailure(error instanceof RunFailure ? error.category : "database");
-    return "legacy";
+    return null;
   }
 }

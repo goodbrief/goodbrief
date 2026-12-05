@@ -1,19 +1,21 @@
 # Handoff
 
-State of main after the signup migration hardening.
+Branch engine-only/remove-off-mode is based on 6835587. Changes are uncommitted.
 
-- Signup decision tokens are stored as digests. Both migrations
-  (`tools/db/migrations/signup-decision-tokens.*`) keep column and data steps
-  strict and transactional. Index creation tolerates a missing schema CREATE
-  privilege and prints a notice; the runbook gives the one-line statement for a
-  privileged role afterwards.
-- Edge Worker rate limits are configured per route and the reader sets one-year
-  HSTS without preload.
-- Commit identities are checked by `scripts/scan/scan.py` against
-  `security/commit-identities.json`, in CI and in
-  `scripts/check-ff-landing.sh`. Land PRs only as fast-forwards of green heads.
-- Passkey management keeps sessions through factor changes and has an operator
-  recovery command.
+The API mounts adapter authoring, record reads and queue workers on every start.
+Unbound feeds use ordinary ingestion. Shadow bindings preview, active bindings
+own publication, and paused bindings retain history. The install schema no
+longer defines a deployment-wide engine setting.
 
-Next: none queued in this repo. Check open issues for the task list. Run both
-typechecks, the API suite against PostgreSQL and the scan checks before landing.
+Ordinary newsletter retries use a stable article URL and preserve the archive
+date. Existing article URLs are reused when the archive or run identifies them.
+Older timestamp URLs without that evidence can produce one additional article.
+
+Both typechecks, builds and the API startup smoke passed. PostgreSQL 17 ran
+2,568 API tests. All 432 frontend tests, 15 install-config tests and 34 CI
+script tests passed. Lint reported 44 warnings and zero errors. The docs build,
+MCP reference check and internal link checks passed.
+
+Before upgrading, apply the documented adapter migrations and grants, review
+feed bindings, and remove obsolete release inputs together with the version pin.
+To roll back, redeploy the previous revision with its matching configuration.

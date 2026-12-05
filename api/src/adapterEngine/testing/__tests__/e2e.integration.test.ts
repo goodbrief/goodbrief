@@ -2,11 +2,11 @@
 // npm test -- src/adapterEngine/testing/e2e.integration.test.ts --reporter=verbose
 import { randomBytes, randomUUID } from "node:crypto";
 import { Context } from "hono";
-import pg, { type Pool } from "pg";
+import type { Pool } from "pg";
 import { Webhook } from "svix";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
-import { adapterEngineMode } from "../../../lib/cloudResources.js";
+import { digestParts } from "../../identity.js";
 import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
 import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../../store.js";
 import { computeListingView } from "../../listing/compute.js";
@@ -47,11 +47,6 @@ vi.mock("../../../lib/ssrf.js", async original => ({ ...await original<object>()
 vi.mock("../../../lib/firecrawl.js", async original => ({ ...await original<object>(),
   resolveUserFirecrawlKey: async () => "fixture", scrapeFirecrawl: scrape }));
 
-type Mode = ReturnType<typeof adapterEngineMode>;
-function gate(mode: Mode) {
-  vi.stubEnv("ADAPTER_ENGINE", mode);
-  vi.resetModules(); // Content routes and MCP collections are registered at startup.
-}
 async function source(kind = "newsletter", subtype: string | null = null) {
   const owner = randomUUID(), feed = randomUUID(), token = randomUUID(), address = feed + "@example.org";
   sessions.set(token, owner);
@@ -89,32 +84,12 @@ async function articles(s: Source) {
     ai_summary,note_folder,content_source FROM articles WHERE user_id=$1 AND feed_id=$2 ORDER BY published_at,title`,
     [s.owner, s.feed])).rows;
 }
-async function ordinaryMail(s: Source, mail: readonly MailFixture[], shadow = false) {
+async function ordinaryMail(s: Source, mail: readonly MailFixture[]) {
   const rows = await articles(s);
   expect(rows.map(r => r.title)).toEqual(mail.map(f => f.subject));
-  // newsletter:// is a per-delivery internal locator. The shadow locator is a run UUID.
-  expect(new Set(rows.map(r => r.url)).size).toBe(mail.length);
-  for (const [index, row] of rows.entries()) {
-    const prefix = "newsletter://" + s.feed + "/";
-    if (shadow) {
-      expect(row.url.startsWith(prefix)).toBe(true);
-      expect(row.url.slice(prefix.length)).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-    } else expect(row.url).toBe(prefix + Date.parse(mail[index].date));
-  }
+  expect(rows.map(r => r.url)).toEqual(mail.map(m => `newsletter://${s.feed}/${digestParts("message", m.name)}`));
   return Buffer.from(JSON.stringify(rows.map(({ url: _url, ...visible }) => visible)));
 }
-function sqlText(q: string | { text: string }) { return typeof q === "string" ? q : q.text; }
-async function noAdapterSql(work: () => Promise<void>) {
-  // Observe the driver below both pool.query and checked-out transaction clients.
-  const spy = vi.spyOn(pg.Client.prototype, "query");
-  try {
-    await work();
-    const sql = spy.mock.calls.map(([q]) => sqlText(q)).join("\n");
-    expect(sql).toContain("articles");
-    expect(sql).not.toMatch(/\b(?:feed_adapter_bindings|adapter_(?:definitions|definition_versions|runs|records|record_values|record_observations|audit_events|rate_limits))\b/i);
-  } finally { spy.mockRestore(); }
-}
-
 async function replay(s: Source, run: { id: string; generation: number }) {
   const { contentRoutes } = await import("../../../routes/content.js");
   return contentRoutes.request(`/adapter-engine/runs/${run.id}/reprocess?generation=${run.generation}`,
@@ -124,21 +99,19 @@ async function replay(s: Source, run: { id: string; generation: number }) {
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end", () => {
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, db => { pool = db; });
   beforeEach(() => {
-    gate("on");
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Unexpected external fetch"); }));
     hop.mockReset().mockRejectedValue(new Error("Unexpected crawler request"));
     scrape.mockReset().mockRejectedValue(new Error("Unexpected ordinary scrape"));
   });
   afterEach(() => {
     const externalFetch = globalThis.fetch;
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.useRealTimers();
     expect(vi.mocked(externalFetch).mock.calls.length).toBe(0);
   });
   afterAll(writeReport);
 
-  it.each(mailCorpora)("preserves ordinary $name across unbound, off and shadow ingestion", async corpus => {
+  it.each(mailCorpora)("preserves ordinary $name across unbound and shadow ingestion", async corpus => {
     hop.mockImplementation(recordedRedirect);
     vi.useFakeTimers({ toFake: ["Date"] });
     async function deliverCorpus(s: Source) {
@@ -147,38 +120,22 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
         expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
       }
     }
-    gate("off");
+
     const baseline = await source();
     await deliverCorpus(baseline);
     const bytes = await ordinaryMail(baseline, corpus.mail);
-    for (const mode of ["shadow", "on"] as const) {
-      gate(mode);
-      const unbound = await source();
-      await deliverCorpus(unbound);
-      expect((await ordinaryMail(unbound, corpus.mail)).equals(bytes)).toBe(true);
-      expect(await runs(unbound)).toEqual([]);
-    }
-    for (const mode of ["off", "shadow"] as const) {
-      gate("on");
-      const s = await source();
-      await bind(s, corpus.definition, mode === "off" ? "active" : "shadow", "issue");
-      gate(mode);
-      const api = await reader(pool, s.owner, s.token);
-      const ingest = async () => {
+    for (const mode of ["unbound", "shadow"] as const) {
+      const s = mode === "unbound" ? baseline : await source();
+      if (mode === "shadow") {
+        await bind(s, corpus.definition, mode, "issue");
         await deliverCorpus(s);
-        expect(await processNextRun()).toEqual({ processed: false });
-        expect((await ordinaryMail(s, corpus.mail, mode === "shadow")).equals(bytes)).toBe(true);
-        if (mode === "off") {
-          expect((await api.records()).status).toBe(404);
-          expect((await api.discover()).tools.map(t => t.name)).not.toContain("list_adapter_records");
-          expect((await api.tool("search", { query: "Example" })).isError).toBeUndefined();
-        }
-      };
-      if (mode === "off") await noAdapterSql(ingest);
-      else await ingest();
+      }
+      const api = await reader(pool, s.owner, s.token);
+      expect(await processNextRun()).toEqual({ processed: false });
+      expect((await ordinaryMail(s, corpus.mail)).equals(bytes)).toBe(true);
       expect(hop).toHaveBeenCalledTimes(mode === "shadow" && corpus.definition === savedDefinition ? savedAlerts.flatMap(m => m.items).length : 0);
       const jobs = await runs(s);
-      expect(jobs).toHaveLength(mode === "off" ? 0 : corpus.mail.length);
+      expect(jobs).toHaveLength(mode === "unbound" ? 0 : corpus.mail.length);
       const ordinary = await articles(s);
       for (const mail of corpus.mail) {
         const job = jobs.find(j => j.checkpoint.inputId === mail.name);
@@ -453,10 +410,9 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect((await articles(s))[0].content.match(/href="[^"]+"/g)).toEqual([`href="${canonical}"`]);
   });
 
-  it.each(["on", "shadow"] as const)("records unexpected zero in %s without publishing an adapter issue", async mode => {
+  it.each(["active", "shadow"] as const)("records unexpected zero in %s without publishing an adapter issue", async mode => {
     const s = await source();
-    await bind(s, validateDefinition(listingAlert), "active", "issue");
-    gate(mode);
+    await bind(s, validateDefinition(listingAlert), mode, "issue");
     const mail = { name: "empty", from: "mail@" + listingAlert.match.senderDomain, subject: "2 listings",
       html: "No listings today", date: "2040-03-01T00:00:00.000Z" };
     if (mode === "shadow") {
@@ -551,24 +507,18 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       await deliver(target, savedAlerts[0]);
       expect(await processNextRun()).toEqual({ processed: true });
     }
-    for (const mode of ["on", "shadow"] as const) {
-      gate(mode);
-      expect(await (await get(s.token)).json()).toEqual({ bindings: [{ feedId: s.feed, bindingId: binding }] });
-      expect(await (await get(other.token)).json()).toEqual({ bindings: [] });
-      expect(await (await get(ordinary.token)).json()).toEqual({ bindings: [] });
-      expect((await get(other.token, "?userId=" + s.owner)).status).toBe(400);
-      expect((await get(other.token, "/" + binding)).status).toBe(404);
-      expect((await get(cronKey)).status).toBe(401);
-      const detail = await get(s.token, "/" + binding);
-      expect(detail.status).toBe(200);
-      const data = await detail.json();
-      expect(data.listing).toEqual(savedDefinition.view.listing);
-      expect(data.records.map(row => row.title).sort()).toEqual(savedAlerts[0].items.map(row => row.title).sort());
-      expect(data.records.every(row => row.$canonicalUrl && !Object.hasOwn(row, "link") && !Object.hasOwn(row, "detailLink"))).toBe(true);
-    }
-    gate("off");
-    expect((await get(s.token)).status).toBe(404);
-    expect((await get(s.token, "/" + binding)).status).toBe(404);
+    expect(await (await get(s.token)).json()).toEqual({ bindings: [{ feedId: s.feed, bindingId: binding }] });
+    expect(await (await get(other.token)).json()).toEqual({ bindings: [] });
+    expect(await (await get(ordinary.token)).json()).toEqual({ bindings: [] });
+    expect((await get(other.token, "?userId=" + s.owner)).status).toBe(400);
+    expect((await get(other.token, "/" + binding)).status).toBe(404);
+    expect((await get(cronKey)).status).toBe(401);
+    const detail = await get(s.token, "/" + binding);
+    expect(detail.status).toBe(200);
+    const data = await detail.json();
+    expect(data.listing).toEqual(savedDefinition.view.listing);
+    expect(data.records.map(row => row.title).sort()).toEqual(savedAlerts[0].items.map(row => row.title).sort());
+    expect(data.records.every(row => row.$canonicalUrl && !Object.hasOwn(row, "link") && !Object.hasOwn(row, "detailLink"))).toBe(true);
   });
 
   it("repairs only pending cards within a fresh bounded pass and serves typed literal search", async () => {
@@ -652,30 +602,21 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(await (await search(params)).json()).toMatchObject({ has_more: false, records: [{ fields: { price: { amount: 12 } } }] });
     params.set("filters", JSON.stringify([{ field: "detailLink", op: "contains", value: "go" }]));
     expect((await search(params)).status).toBe(400);
-    // With the gate disabled the production search mount and the targeted repair route vanish.
-    gate("off");
-    const off = (await import("../../../app.js")).app;
-    expect((await off.request("/api/adapter-records/search?q=test")).status).toBe(404);
-    expect((await off.request("/api/content/adapter-engine/process-next?repairRun=" + original.id, { method: "POST" })).status).toBe(404);
   });
 
   it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {
-    gate("off");
-    const legacy = await source("newsletter", "classifieds");
+    const registered = await source("newsletter", "classifieds");
     const { contentRoutes } = await import("../../../routes/content.js");
     for (const mail of classifieds) {
-      await noAdapterSql(async () => {
-        expect(await deliver(legacy, mail)).toMatchObject({ queued: true });
-        const next = await contentRoutes.request("/classifieds/process-next", {
-          method: "POST", headers: { Authorization: "Bearer " + cronKey },
-        });
-        // The public parser's as-received golden ignores these example.com links.
-        expect(await next.json()).toEqual({ processed: true, listings: mail.expected.asReceived.length });
-        expect(await articles(legacy)).toHaveLength(mail.expected.asReceived.length);
+      expect(await deliver(registered, mail)).toMatchObject({ queued: true });
+      const next = await contentRoutes.request("/classifieds/process-next", {
+        method: "POST", headers: { Authorization: "Bearer " + cronKey },
       });
+      // The public parser's as-received golden ignores these example.com links.
+      expect(await next.json()).toEqual({ processed: true, listings: mail.expected.asReceived.length });
+      expect(await articles(registered)).toHaveLength(mail.expected.asReceived.length);
     }
 
-    gate("on");
     const plain = await source();
     await bind(plain, validateDefinition(classifiedsDefinition), "active", "item");
     expect(await deliver(plain, classifieds[0])).toMatchObject({ queued: true });
@@ -726,13 +667,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ success: true, inserted: 1 });
     }
-    for (const mode of ["baseline", "off", "shadow", "on"] as const) {
-      const s = mode === "baseline" ? baseline : await source("crawler");
-      if (mode !== "baseline") {
-        gate("on");
-        await bind(s, crawlDefinition, mode === "shadow" ? "shadow" : "active", "item");
-      }
-      gate(mode === "baseline" ? "off" : mode);
+    for (const mode of ["unbound", "shadow", "active"] as const) {
+      const s = mode === "unbound" ? baseline : await source("crawler");
+      if (mode !== "unbound") await bind(s, crawlDefinition, mode, "item");
+
       const { url, html } = crawlFixture;
       const result = await runRecorded({ http: [{ method: "GET", url, reply: { status: 200, headers: {}, body: html } }] }, async transport => {
         hop.mockImplementation(async (dest, options) => {
@@ -744,19 +682,17 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
         scrape.mockImplementation(async (_key, { url: dest }) => Response.json({
           data: { markdown: (await transport.http("GET", dest)).body },
         }));
-        if (mode === "off") await noAdapterSql(() => sync(s));
-        else await sync(s);
+        await sync(s);
       });
       expect(result.transcript.map(e => e.kind)).toEqual(mode === "shadow" ? ["http", "http"] : ["http"]);
-      if (mode !== "on") expect(await articles(s)).toEqual(await articles(baseline));
-      if (mode === "baseline") continue;
+      if (mode !== "active") expect(await articles(s)).toEqual(await articles(baseline));
       const jobs = await runs(s);
-      if (mode === "off") expect(jobs).toEqual([]);
+      if (mode === "unbound") expect(jobs).toEqual([]);
       if (mode === "shadow") expect(jobs).toMatchObject([{ status: "done", shadow: true,
         checkpoint: { preview: { items: crawlFixture.changed.records, outcome: "matched" } } }]);
-      const records = mode === "off" ? [] : await listRecords(s.owner);
-      expect(records.map(r => r.fields)).toEqual(mode === "on" ? crawlFixture.changed.records : []);
-      if (mode === "on") {
+      const records = await listRecords(s.owner);
+      expect(records.map(r => r.fields)).toEqual(mode === "active" ? crawlFixture.changed.records : []);
+      if (mode === "active") {
         hop.mockClear().mockRejectedValue(new Error("Replay attempted a fresh GET"));
         expect((await replay(s, jobs[0])).status).toBe(202);
         expect(await processNextRun()).toEqual({ processed: true });

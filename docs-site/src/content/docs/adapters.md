@@ -3,7 +3,7 @@ title: "What is an adapter?"
 sidebar:
   label: Overview
 description: "Choose between the experimental data-driven engine and trusted build-time extensions."
-answer: "GoodBrief has trusted extensions registered at build time and an experimental engine that interprets versioned JSON definitions. The public installation starts with empty extension arrays and the engine off."
+answer: "GoodBrief has trusted extensions registered at build time and an experimental engine that interprets versioned JSON definitions. The public installation starts with empty extension arrays and no feed bindings."
 ---
 
 ## Data-driven adapters

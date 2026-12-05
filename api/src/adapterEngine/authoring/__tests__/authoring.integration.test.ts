@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { Pool } from "pg";
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
 import { requireAuth } from "../../../middleware/auth.js";
 import { withInternalUserRequest } from "../../../lib/internalUserRequest.js";
@@ -32,7 +32,7 @@ async function owner() {
 }
 function client(id: string, credential = "session." + id) {
   const app = new Hono();
-  mountAuthoringRoutes(app, { gate: true, requireAuth });
+  mountAuthoringRoutes(app, { requireAuth });
   return async (path: string, body?: unknown, internal = false) => {
     const request = new Request("https://example.org/api/adapter-authoring/" + path, {
       headers: { authorization: "Bearer " + credential, "content-type": "application/json" },
@@ -63,8 +63,7 @@ async function feed(id: string) {
 }
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on PostgreSQL", () => {
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, pool => { db = pool; });
-  beforeEach(() => vi.stubEnv("ADAPTER_ENGINE", "shadow"));
-  afterEach(() => vi.unstubAllEnvs());
+
 
   it("tests a saved search, confirms a shadow pin, revises it and restores the first tested content", async () => {
     const id = await owner(), call = client(id);
@@ -94,7 +93,6 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on Pos
   });
 
   it("promotes the owned feed in place and finishes its queued preview on the original version", async () => {
-    vi.stubEnv("ADAPTER_ENGINE", "on");
     const id = await owner(), call = client(id), binding = await feed(id);
     const input = { kind: "newsletter" as const, sender: "first@example.com", subject: "Bulletin",
       body: "Desk | https://example.com/listings/desk" };
@@ -175,7 +173,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on Pos
       VALUES ($1,$2,$3,$4,'articles:read',ARRAY['sources'],now()+interval '1 hour',now()+interval '1 day')`,
       [id, clientId, hashOpaque(access), hashOpaque(randomUUID())]);
     const app = new Hono();
-    mountAuthoringRoutes(app, { gate: true, requireAuth });
+    mountAuthoringRoutes(app, { requireAuth });
     app.route("/", mcpRoutes);
     async function tool(name: string, args: unknown) {
       const response = await app.request("/mcp", { method: "POST",

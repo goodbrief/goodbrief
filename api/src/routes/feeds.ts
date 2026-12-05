@@ -1,4 +1,3 @@
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { storageBuckets } from "../lib/storageBuckets.js";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -342,17 +341,15 @@ feedsRoutes.post("/sync-all", requireCron, async (c) => {
   try {
     await cleanupArticleAttachments();
     const results = await syncAllFeeds();
-    if (adapterEngineMode() !== "off") {
-      const { processNextRun } = await import("../adapterEngine/worker.js");
-      // The regular cron pass advances queued mail and retryable work even without a dedicated consumer.
-      for (let i = 0; i < 4; i++) {
-        try {
-          if (!(await processNextRun()).processed) break;
-        } catch {
-          await logError({ source: "cron", functionName: "adapter-ingestion", message: "Adapter queue processing failed" });
-          results.errors++;
-          break;
-        }
+    const { processNextRun } = await import("../adapterEngine/worker.js");
+    // The regular cron pass advances queued mail and retryable work even without a dedicated consumer.
+    for (let i = 0; i < 4; i++) {
+      try {
+        if (!(await processNextRun()).processed) break;
+      } catch {
+        await logError({ source: "cron", functionName: "adapter-ingestion", message: "Adapter queue processing failed" });
+        results.errors++;
+        break;
       }
     }
     return c.json(results);

@@ -387,15 +387,6 @@
       "x-components": ["api"],
       "x-secret": false
     },
-    "ADAPTER_ENGINE": {
-      "type": "string",
-      "enum": ["off", "shadow", "on"],
-      "default": "off",
-      "description": "Enable pinned declarative ingestion on bound feeds.",
-      "x-group": "features",
-      "x-components": ["api"],
-      "x-secret": false
-    },
     "EDGE_GATE": {
       "type": "string",
       "enum": ["enforce", "monitor"],

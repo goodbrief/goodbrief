@@ -1,5 +1,5 @@
 import { articleFeedPredicate } from "../adapters/registry.js";
-// The publication marker keeps the exclusion effective even after the engine is disabled.
+// The publication marker keeps the exclusion effective even after a binding is paused.
 export const chronologicalArticlePredicate = `${articleFeedPredicate} AND a.content_source IS DISTINCT FROM 'adapter_record'`;
 
 // UI search is chronological before LIMIT. MCP defaults to newest-first with

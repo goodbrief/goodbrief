@@ -1,4 +1,3 @@
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { queryOne } from "../lib/db.js";
 import { debitHop, digestParts } from "./budget.js";
 import { fetchInput } from "./crawl.js";
@@ -62,7 +61,6 @@ async function processRun(lease: Claimed | null) {
 // Trusted cron discovery takes no tenant input. Claim and every subsequent write
 // recheck the owner from the existing feed and its pinned binding.
 export async function processNextRun(repair?: { id: string; generation: number }) {
-  if (adapterEngineMode() === "off") return { processed: false };
   if (repair) {
     const lease = await claimCronRepair(repair.id, repair.generation);
     return { processed: !!await processRun(lease) };
@@ -70,7 +68,7 @@ export async function processNextRun(repair?: { id: string; generation: number }
   return { processed: !!await processRun(await claimNext()) };
 }
 
-// A competing lease or a retry in backoff cannot authorize the legacy executor.
+// A competing lease or a retry in backoff cannot authorize ordinary ingestion.
 async function completeDelivery(owner: string, job: DeliveryJob) {
   if (job.status !== "done") {
     const counts = await processRun(await claim(owner, job.id));
@@ -131,7 +129,8 @@ export async function routeMail(owner: string, feedId: string, mail: Mail) {
       return { kind: "newsletter", sender, subject: mail.subject, body, ...(mail.observedAt !== undefined && { receivedAt: mail.observedAt }) };
     },
   });
-  if (typeof delivery === "string") return delivery;
+  if (!delivery) return null;
+  if (delivery === "paused") return "paused";
   const { job, shadow } = delivery;
   if (job.status === "paused") return "paused";
   if (shadow && (job.shadow || job.status === "failed")) {
@@ -155,7 +154,7 @@ export async function routeCrawl(owner: string, feedId: string, url: string) {
       return { kind: "crawler", url };
     },
   });
-  if (delivery === "legacy") return null;
+  if (!delivery) return null;
   if (delivery === "paused") return { status: "skipped", reason: "Adapter binding paused" } as const;
   const { job, shadow } = delivery;
   if (shadow && (job.shadow || job.status === "failed") && job.status !== "paused") {

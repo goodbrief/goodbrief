@@ -90,7 +90,6 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
   beforeAll(async () => {
     const db = fixture();
     vi.stubEnv("DATABASE_URL", db.runtimeUrl);
-    vi.stubEnv("ADAPTER_ENGINE", "on");
     runtime = getPool();
     expect((await runtime.query("SELECT current_user")).rows).toEqual([{ current_user: db.runtime }]);
     for (const table of ["adapter_definition_versions", "adapter_proposals", "adapter_model_budgets"]) {

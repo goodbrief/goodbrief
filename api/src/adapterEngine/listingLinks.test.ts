@@ -3,7 +3,6 @@ import { assertSafeUrl, safeFetch, SsrfError } from "../lib/ssrf.js";
 import { identity } from "./identity.js";
 import { resolveListingCards, resolvedPreview, usesListingResolver, type CardResolutions } from "./listingLinks.js";
 import { validateDefinition } from "./validate.js";
-import { processNextRun } from "./worker.js";
 import type { PreviewResult } from "./types.js";
 import layouts from "./examples/saved-search-alerts/layouts.definition.json" with { type: "json" };
 
@@ -22,7 +21,7 @@ beforeEach(() => {
   limiter.consume.mockResolvedValue(true);
   limiter.consumeDns.mockResolvedValue(true);
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+afterEach(() => vi.useRealTimers());
 
 function preview(...links: string[]): PreviewResult {
   // A selected card can have a sparse index and an untrusted ID in the message.
@@ -121,10 +120,8 @@ it("checks a canonical path ID with GET and the run budget", async () => {
   expect(verified.cards).toEqual({ 2: { value: "41", canonicalUrl: origin + "/listing/41" } });
 });
 
-it("leaves other identity definitions and the disabled worker offline", async () => {
+it("leaves other identity definitions offline", async () => {
   expect(usesListingResolver({ ...def, resolveLinks: undefined })).toBe(false);
   expect(usesListingResolver({ ...def, identity: { fields: ["detailLink"] } })).toBe(false);
-  vi.stubEnv("ADAPTER_ENGINE", "off");
-  expect(await processNextRun()).toEqual({ processed: false });
   expect(hop).not.toHaveBeenCalled();
 });

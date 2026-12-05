@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, expect, it, vi } from "vitest";
 import { mcpRoutes } from "../../../routes/mcp.js";
-import { getPool, query, queryOne } from "../../../lib/db.js";
+import { getPool, queryOne } from "../../../lib/db.js";
 import { mountAuthoringRoutes } from "../routes.js";
 import { authoringTools } from "../mcp.js";
 import { authoringService } from "../proposals.js";
 import { candidate, fixtures } from "../input.js";
-import { modelProposal } from "../model.js";
 import { replaySamples } from "../replay.js";
 import { validateDefinition } from "../../validate.js";
 import { samples, definition } from "./fixtures.js";
@@ -16,10 +15,10 @@ import lines from "../../examples/classifieds.definition.json" with { type: "jso
 vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
 vi.mock("../../../lib/db.js", () => ({ getPool: vi.fn(), query: vi.fn().mockResolvedValue({ rows: [] }), queryOne: vi.fn() }));
 const owner = randomUUID();
-function client(gate?: boolean, scope = "articles:read", permissions = ["sources"]) {
+function client(scope = "articles:read", permissions = ["sources"]) {
   vi.mocked(queryOne).mockResolvedValue({ user_id: owner, scope, write_permissions: permissions });
   const app = new Hono();
-  mountAuthoringRoutes(app, { gate, requireAuth: vi.fn() });
+  mountAuthoringRoutes(app, { requireAuth: vi.fn() });
   app.route("/", mcpRoutes);
   const rpc = async (method: string, params = {}) => {
     const r = await app.request("/mcp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer fixture" },
@@ -29,51 +28,9 @@ function client(gate?: boolean, scope = "articles:read", permissions = ["sources
   return { app, list: async () => (await rpc("tools/list")).tools.map(t => t.name),
     call: (name: string, args = {}) => rpc("tools/call", { name, arguments: args }) };
 }
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 
-it("keeps the mount, MCP discovery, dispatch and all authoring SQL off, including an omitted gate", async () => {
-  vi.stubEnv("ADAPTER_ENGINE", "on");
-  for (const gate of [undefined, false]) {
-    const api = client(gate);
-    for (const path of ["proposals", "test", "receipts", "confirm", "model"]) {
-      expect((await api.app.request("/api/adapter-authoring/" + path, { method: "POST" })).status).toBe(404);
-    }
-    expect((await api.app.request("/api/adapter-authoring/proposals/" + randomUUID())).status).toBe(404);
-    const names = await api.list();
-    for (const t of authoringTools) {
-      expect(names).not.toContain(t.name);
-      expect((await api.call(t.name)).isError).toBe(true);
-    }
-  }
-  vi.stubEnv("ADAPTER_ENGINE", "off");
-  const byId = { proposalId: randomUUID() };
-  const args = { baseRevision: 0, samples };
-  await expect(authoringService.propose(owner, { ...args, candidate: definition })).rejects.toThrow("disabled");
-  await expect(authoringService.testProposal(owner, byId)).rejects.toThrow("disabled");
-  await expect(authoringService.getResult(owner, byId)).rejects.toThrow("disabled");
-  const generate = vi.fn();
-  await expect(modelProposal(owner, args, generate)).rejects.toThrow("disabled");
-  expect(generate).not.toHaveBeenCalled();
-  expect(getPool).not.toHaveBeenCalled();
-  for (const [sql] of [...vi.mocked(query).mock.calls, ...vi.mocked(queryOne).mock.calls]) {
-    expect(sql).not.toMatch(/adapter_(proposals|confirmation_receipts|model_|definitions|audit)/);
-  }
-});
-
-it("keeps authoring absent from the production router with the default deployment setting", async () => {
-  vi.stubEnv("ADAPTER_ENGINE", undefined);
-  const { app } = await import("../../../app.js");
-  expect(app.routes.some(route => route.path.startsWith("/api/adapter-authoring"))).toBe(false);
-  const response = await app.request("/api/adapter-authoring/receipts", { method: "POST" });
-  expect(response.status).toBe(404);
-  expect(query).not.toHaveBeenCalled();
-  expect(queryOne).not.toHaveBeenCalled();
-  expect(getPool).not.toHaveBeenCalled();
-});
-
-it.each(["shadow", "on"])("mounts the authenticated authoring routes in the production router for %s", async mode => {
-  vi.resetModules();
-  vi.stubEnv("ADAPTER_ENGINE", mode);
+it("mounts the authenticated authoring routes in the production router", async () => {
   const { app } = await import("../../../app.js");
   const r = await app.request("/api/adapter-authoring/receipts", { method: "POST" });
   expect(r.status).toBe(401);
@@ -81,14 +38,14 @@ it.each(["shadow", "on"])("mounts the authenticated authoring routes in the prod
 });
 
 it("requires both articles:read and explicit source consent for every MCP tool", async () => {
-  for (const api of [() => client(true, "recaps:read"), () => client(true, "articles:read", [])]) {
+  for (const api of [() => client("recaps:read"), () => client("articles:read", [])]) {
     const limited = api();
     for (const t of authoringTools) {
       expect(await limited.list()).not.toContain(t.name);
       expect((await limited.call(t.name)).isError).toBe(true);
     }
   }
-  const enabled = client(true);
+  const enabled = client();
   expect(await enabled.list()).toEqual(expect.arrayContaining(authoringTools.map(t => t.name)));
   const spy = vi.spyOn(authoringService, "getResult").mockResolvedValue(null);
   await enabled.call("get_adapter_proposal_result", { proposalId: "fixture" });

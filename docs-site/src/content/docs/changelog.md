@@ -6,7 +6,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 ## December 2026
 
 - Self-hosters can build from a pinned public commit and follow the Google Cloud installation and verification steps. [Install guide](/self-host/install-guide/) · [Agent prompt](/self-host/install-prompt/)
-- The experimental adapter engine can publish a newsletter issue with typed child records and retain observations across issues. The default setting is off. [Definitions and ingestion](/adapters/definitions/)
+- The experimental adapter engine can publish a newsletter issue with typed child records and retain observations across issues. Feed owners choose shadow or active mode per binding. [Definitions and ingestion](/adapters/definitions/)
 
 - MCP authorization responses identify the issuer with `iss`. The server accepts VS Code and Gemini CLI redirect forms, including the documented loopback paths. [Client guides](/mcp/connect/)
 - OAuth and MCP discovery use the configured application and API origins. Local development and database test fixtures share the PostgreSQL baseline in `tools/dev/schema.sql`. [Local development](/self-host/local/)

@@ -28,10 +28,10 @@ export async function checkLibrary(app: Hono, pool: Pool, owner: string, feed: s
   }
   const names = (await rpc("tools/list")).tools.map(t => t.name);
   expect(names).toEqual(expect.arrayContaining(["describe_library", "list_library_records", "search", "fetch"]));
-  expect(names.filter(name => name.includes("adapter"))).toEqual([]);
+  expect(names).toContain("propose_adapter");
   const collections = (await call("describe_library")).collections.map(c => c.collection);
   expect(collections).toContain("newsletter");
-  expect(collections).not.toContain("adapter_record");
+  expect(collections).toContain("adapter_record");
 
   const { records } = await call("list_library_records", { collection: "newsletter", feed_id: feed, query: title });
   expect(records).toMatchObject([{ title, article_id: article }]);

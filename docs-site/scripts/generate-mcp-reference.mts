@@ -6,13 +6,15 @@ import { mock } from 'node:test';
 // Select the public installation before loading any module that builds schemas.
 mock.module(new URL('../../api/src/adapters/registered.ts', import.meta.url), { exports: { adapters: [] } });
 const { listMcpTools, toolWritePermission } = await import('../../api/src/lib/mcpTools.ts');
+const { authoringService } = await import('../../api/src/adapterEngine/authoring/service.ts');
 const { MCP_SCOPES, MCP_WRITE_PERMISSIONS } = await import('../../api/src/lib/mcpAuth.ts');
 
 const directory = new URL('../src/content/docs/mcp/tools/', import.meta.url);
 const checking = process.argv.includes('--check');
 const read = new Set<string>(MCP_SCOPES);
 const write = new Set<string>(MCP_WRITE_PERMISSIONS);
-const tools = listMcpTools(read, write).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+const discover = (scopes: Set<string>, permissions: Set<string>) => listMcpTools(scopes, permissions, undefined, authoringService);
+const tools = discover(read, write).sort((a, b) => a.name.localeCompare(b.name, 'en'));
 const newsletterSchema = tools.find(tool => tool.name === 'create_newsletter_source')!.inputSchema;
 assert.ok(!Object.hasOwn(newsletterSchema.properties as object, 'feed_subtype'), 'Expected ordinary newsletter discovery');
 const labels: Record<string, string> = {
@@ -28,7 +30,7 @@ function discoveryGrants(grants: readonly string[], mode: 'read' | 'write') {
   for (let mask = 0; mask < 2 ** grants.length; mask++) {
     const subset = grants.filter((_, index) => mask & (1 << index));
     const effective = new Set(subset);
-    const advertised = mode === 'read' ? listMcpTools(effective) : listMcpTools(new Set(), effective);
+    const advertised = mode === 'read' ? discover(effective, write) : discover(read, effective);
     for (const { name } of advertised) {
       const minimal = result.get(name) ?? [];
       if (minimal.some(group => group.every(value => effective.has(value)))) continue;
@@ -39,12 +41,15 @@ function discoveryGrants(grants: readonly string[], mode: 'read' | 'write') {
   return result;
 }
 
-const grants = new Map([...discoveryGrants(MCP_SCOPES, 'read'), ...discoveryGrants(MCP_WRITE_PERMISSIONS, 'write')]);
+const readGrants = discoveryGrants(MCP_SCOPES, 'read');
+const writeGrants = discoveryGrants(MCP_WRITE_PERMISSIONS, 'write');
 const sections = new Map<string, string[]>();
 for (const tool of tools) {
-  const group = toolWritePermission(tool.name) ?? 'read';
+  const group = toolWritePermission(tool.name, authoringService) ?? 'read';
   const { inputSchema: schema, description } = tool;
-  const access = grants.get(tool.name)!.map(group => group.map(value => '`' + value + '`').join(' + ')).join(' or ');
+  const grants = readGrants.get(tool.name)!.flatMap(scopes =>
+    writeGrants.get(tool.name)!.map(permissions => [...scopes, ...permissions]));
+  const access = grants.map(group => group.map(value => '`' + value + '`').join(' + ')).join(' or ');
   const hints = Object.entries(tool.annotations).filter(([, enabled]) => enabled).map(([hint]) => '`' + hint + '`').join(', ');
   const entry = [
     '## ' + tool.name, description, '**Discovery grants** ' + access,

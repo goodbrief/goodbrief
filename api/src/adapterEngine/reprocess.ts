@@ -3,7 +3,7 @@ import { debit } from "./budget.js";
 import { observationKey, usesListingResolver } from "./identity.js";
 import { runParents, takeLease } from "./leases.js";
 import { limits } from "./limits.js";
-import { requireEngine, runnable, transaction } from "./persistence.js";
+import { runnable, transaction } from "./persistence.js";
 
 type Request = { owner: string } | { cronRepair: true };
 
@@ -21,7 +21,7 @@ async function queueReplay(c: PoolClient, request: Request, id: string, generati
   if (!run) return null;
   const owner: string = run.user_id;
   let indices: number[] = [];
-  if (requireEngine() === "on" && !run.shadow && run.mode === "active" && (run.status === "done" || run.repairing) &&
+  if (!run.shadow && run.mode === "active" && (run.status === "done" || run.repairing) &&
       run.links && usesListingResolver(run.definition)) {
     const keys = Object.keys(run.links).map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < limits.items)
       .map(index => observationKey(run.feed_id, run.input_id, index));

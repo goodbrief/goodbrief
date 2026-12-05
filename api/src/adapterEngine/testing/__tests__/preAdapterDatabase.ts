@@ -2,8 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import pg from "pg";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { useDisposableDatabase } from "../../../test/baselineDatabase.js";
 
 const tools = new URL("../../../../../tools/", import.meta.url);
@@ -11,7 +10,6 @@ const schema = readFileSync(new URL("dev/schema.sql", tools), "utf8");
 const migrations = ["ingestion", "records", "authoring"].map(name =>
   readFileSync(new URL(`db/migrations/adapter-${name}.up.sql`, tools), "utf8"));
 const tables = migrations.flatMap(m => [...m.matchAll(/^CREATE TABLE public\.(\w+) \(/gm)].map(match => match[1]));
-const tableName = new RegExp(`\\b(?:${tables.join("|")})\\b`, "i");
 
 function previousSchema() {
   let sql = schema;
@@ -55,19 +53,4 @@ export function useSchemaDatabase(kind: "previous" | "current") {
     runtimeUrl = url.href;
   }, async admin => { await admin.query(`DROP ROLE IF EXISTS ${runtime}, ${owner}`); });
   return () => ({ runtimeUrl, runtime, owner });
-}
-
-// pg uses Query for pool callbacks and for promise-based transaction clients.
-// Capture driver failures even when a best-effort caller catches the exception.
-export function traceSql() {
-  const submitted = vi.spyOn(pg.Client.prototype, "query");
-  const errors = vi.spyOn(pg.Query.prototype as pg.Query & {
-    handleError(error: pg.DatabaseError): void;
-  }, "handleError");
-  return {
-    adapterQueries: () => submitted.mock.calls.map(([q]: [string | { text: string }, ...unknown[]]) => typeof q === "string" ? q : q.text)
-      .filter(sql => tableName.test(sql)),
-    errorCodes: () => errors.mock.calls.map(([error]) => error.code),
-    restore() { submitted.mockRestore(); errors.mockRestore(); },
-  };
 }

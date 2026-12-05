@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { internalRequestOwner } from "../lib/internalUserRequest.js";
 import type { PoolClient } from "pg";
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { query, queryOne } from "../lib/db.js";
-import { bindingParents, recordParents, recordArticleGuard, requireEngine, runnable, transaction } from "./persistence.js";
+import { bindingParents, recordParents, recordArticleGuard, runnable, transaction } from "./persistence.js";
 import type { Definition } from "./types.js";
 import { validateDefinition } from "./validate.js";
 
@@ -32,12 +31,10 @@ export function createDefinition(owner: string, name: string, kind: Definition["
 
 // Receipt consumption, version CAS and optional feed binding share one commit.
 function inTransaction<T>(client: PoolClient | undefined, work: (c: PoolClient) => Promise<T>) {
-  requireEngine();
   return client ? work(client) : transaction(work);
 }
 
 export async function saveVersion(owner: string, definitionId: string, expectedBase: number, value: unknown, client?: PoolClient) {
-  requireEngine();
   if (!Number.isSafeInteger(expectedBase) || expectedBase < 0 || expectedBase >= 2_147_483_647)
     throw new Error("Invalid expected base version");
   const definition = validateDefinition(value);
@@ -120,14 +117,12 @@ export function pauseBinding(owner: string, bindingId: string) {
 
 // A paused binding still owns routing. Only absence allows an unbound feed to fall through.
 export async function getActiveBindingForFeed(owner: string, feedId: string) {
-  if (adapterEngineMode() === "off") return null;
   return queryOne<{ id: string; mode: "active" | "shadow"; enabled: boolean; definition: Definition }>(`
     SELECT b.id,b.mode,(${runnable}) AS enabled,v.definition FROM ${bindingParents}
     WHERE b.feed_id=$2 AND b.user_id=$1`, [owner, feedId]);
 }
 
 export async function listRecords(owner: string, limit = 50, before?: { created_at: string; id: string }) {
-  requireEngine();
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid page size");
   // Text preserves PostgreSQL microseconds when using the last row as a cursor.
   return (await query(`SELECT r.id,r.feed_id,r.article_id,r.fields,r.identity_key,r.observed_at::text,r.created_at::text

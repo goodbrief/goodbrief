@@ -1,5 +1,5 @@
 {
-  "off": [
+  "unbound": [
     {"fixture": "daily-1", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
     {"fixture": "daily-2", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
     {"fixture": "weekly", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
@@ -35,11 +35,11 @@
     {"fixture": "typed", "items": 3, "identityKeys": 1, "articles": 1, "outcome": "matched"}
   ],
   "crawl": [
-    {"fixture": "off", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
+    {"fixture": "unbound", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
     {"fixture": "shadow", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"},
-    {"fixture": "on", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"}
+    {"fixture": "active", "items": 1, "identityKeys": 1, "articles": 1, "outcome": "matched"}
   ],
-  "classifieds-off": [
+  "classifieds-unbound": [
     {"fixture": "issue", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"},
     {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"}
   ],
@@ -47,7 +47,7 @@
     {"fixture": "issue", "items": 3, "identityKeys": 3, "articles": 1, "outcome": "matched"},
     {"fixture": "empty", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "matchedEmpty"}
   ],
-  "typed-off": [
+  "typed-unbound": [
     {"fixture": "typed", "items": 0, "identityKeys": 0, "articles": 1, "outcome": "ordinary"}
   ],
   "typed-shadow": [

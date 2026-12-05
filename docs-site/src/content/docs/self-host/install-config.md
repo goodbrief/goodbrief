@@ -160,14 +160,6 @@ These are the 63 installation settings recognized by the renderer. Rows marked �
 | `X_CLIENT_ID_SECRET_REF` | — | api |
 | `X_CLIENT_SECRET_REF` | — | api |
 
-### Features
-
-The engine accepts `off`, `shadow` and `on`. It is experimental and has no reader setup screen. [Gate and binding behavior](/adapters/definitions/#deployment-gate-and-publication)
-
-| Setting | Default or fallback | Component |
-| --- | --- | --- |
-| `ADAPTER_ENGINE` | `off` | api |
-
 ### Reader build
 
 | Setting | Default or fallback | Component |

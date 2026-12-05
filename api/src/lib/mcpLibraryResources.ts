@@ -1,6 +1,5 @@
 import { feedTitleSql } from "./mcpFeedProjection.js";
 import { recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
-import { adapterEngineMode } from "./cloudResources.js";
 import { adapterLibrary } from "../adapters/registry.js";
 import type { McpScope } from "./mcpAuth.js";
 
@@ -50,7 +49,7 @@ export const libraryResources: readonly LibraryResource[] = [
     from:`publication_issues r ${articleParent}`, id:"r.article_id", guard:"r.feed_id=a.feed_id",
     fields:"r.article_id,r.feed_id,r.source_url,r.file_name,r.mime_type,r.size_bytes,r.page_count,r.issue_number,r.cover_image_url,r.status,r.summary_json,r.processed_at,r.created_at,r.updated_at",
     title:"a.title", parents:{article_id:"r.article_id",feed_id:"r.feed_id"} },
-  ...(adapterEngineMode() === "off" ? [] : [adapterRecord]),
+  adapterRecord,
   ...adapterLibrary.map(entry => entry.resource),
   { kind:"newsletter", description:"Retained newsletter/email archive bodies, including emails without an article; excludes transport headers and provider errors", scopes:["articles:read"],
     from:`newsletter_raw_emails r ${feedParent}`,guard:`true ${optionalArticle}`,

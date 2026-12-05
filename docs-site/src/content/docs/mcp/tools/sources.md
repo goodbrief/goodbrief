@@ -266,6 +266,37 @@ Permanently remove an owned source and its associated articles/data. Requires co
 
 <!-- Discovery fingerprint: ef3bb9650d7671a5cc360c8270599bdfdbd2e33410eb51ae1fd9a6b1776909db -->
 
+## get_adapter_proposal_result
+
+Read the candidate, fixture digest and preview results.
+
+**Discovery grants** `articles:read` + `sources`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "proposalId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "proposalId"
+  ]
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 93bb7afe5f94b09a76f4abb9a416781d58b4f457ca7c21d9a0071288aa60b1d9 -->
+
 ## preview_publication_source
 
 Preview supported PDF archive/RSS discovery before adding a publication. Fetches public source data using the normal safe retrieval path; no AI.
@@ -301,6 +332,77 @@ Preview supported PDF archive/RSS discovery before adding a publication. Fetches
 
 <!-- Discovery fingerprint: 4ab76dc37c134af9059b9b3c0bbc702e6d8235139472309606a81aa79c8221da -->
 
+## propose_adapter
+
+Save a version 1 candidate and positive and negative samples for offline review.
+
+**Discovery grants** `articles:read` + `sources`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "definitionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "baseRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "candidate": {
+      "type": "object"
+    },
+    "samples": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "positive": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "description": "Newsletter envelope and recorded body, or crawler URL and recorded response body."
+          }
+        },
+        "negative": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "description": "Newsletter envelope and recorded body, or crawler URL and recorded response body."
+          }
+        },
+        "now": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "positive",
+        "negative"
+      ]
+    }
+  },
+  "required": [
+    "baseRevision",
+    "candidate",
+    "samples"
+  ]
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 3e6212f751f7245f7264c4a714fb4a11883337a95a0075bc55d188be7e9d5477 -->
+
 ## sync_feed
 
 Fetch one owned source now through its normal GoodBrief adapter. X sources always use the user's saved X bearer token; other configured sources may use the user's Bright Data or model key.
@@ -332,6 +434,37 @@ Fetch one owned source now through its normal GoodBrief adapter. X sources alway
 </details>
 
 <!-- Discovery fingerprint: ff4766ed8e7375eeb9fd1c04aed4747d111358ceae2a47395f35a2fc9a97861e -->
+
+## test_adapter_proposal
+
+Replay the proposal on its recorded samples.
+
+**Discovery grants** `articles:read` + `sources`
+
+**Declared hints** None enabled.
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "proposalId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "proposalId"
+  ]
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: a18552b44fc64a0449babb4829850f9465a43eed86cc22cb61d7521dd98f53e4 -->
 
 ## update_feed
 

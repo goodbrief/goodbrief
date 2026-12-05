@@ -123,8 +123,7 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
 - Optional or personal sources, prompts, tables and screens are adapters
   (`api/src/adapters`, `src/adapters`), registered through the discovery point, with
   the core working and tested with no adapter installed. Version 1 data definitions
-  use the closed helper registry in `api/src/adapterEngine/`. Keep the experimental
-  ingestion gate off by default and previews offline.
+  use the closed helper registry in `api/src/adapterEngine/`. Keep publication owner-bound and previews offline.
 - Settings live in the main application workspace via the existing panel URLs.
   Reuse SettingsSectionHeader/SettingsSectionBody and the shared presentation
   context; no independent modal frames, oversized introductions or decorative
