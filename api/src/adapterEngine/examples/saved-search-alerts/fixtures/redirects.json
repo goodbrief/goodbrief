@@ -1,0 +1,9 @@
+{
+  "https://track.example.com/open?qs=SYNTHETICA0Details": "https://listings.example.com/listing?item=101",
+  "https://track.example.com/open?qs=SYNTHETICB0Details": "https://listings.example.com/listing?item=102",
+  "https://track.example.com/open?qs=SYNTHETICB1Details": "https://listings.example.com/listing?item=101",
+  "https://track.example.com/open?qs=SYNTHETICC0Details": "https://listings.example.com/listing?item=101",
+  "https://track.example.com/open?qs=SYNTHETICC1Details": "https://listings.example.com/listing?item=102",
+  "https://track.example.com/open?qs=SYNTHETICC2Details": "https://listings.example.com/listing?item=103",
+  "https://track.example.com/open?qs=SYNTHETICD0Details": "https://listings.example.com/listing?item=103"
+}

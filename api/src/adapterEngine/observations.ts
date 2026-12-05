@@ -75,6 +75,27 @@ export async function checkCopyTargets(c: ClientBase, owner: string, binding: st
   if (conflict.rowCount) throw new Error("Copy conflicts with an existing record");
 }
 
+// The caller holds the binding lock. Keep the extracted snapshot and index the verified
+// scalar separately. Replays attach only observations which still lack an identity.
+export async function attachIdentities(c: ClientBase, owner: string, binding: RecordBinding, name: string,
+  values: { observation_key: string; identity_key: string; value: Value }[]) {
+  if (!values.length) return [];
+  const field = binding.definition.fields.find(f => f.name === name);
+  const result = await c.query<{ identity_key: string }>(`WITH input AS (
+    SELECT * FROM jsonb_to_recordset($4) AS x(observation_key text,identity_key text,value jsonb)
+  ), attached AS (
+    UPDATE adapter_record_observations o SET identity_key=x.identity_key,resolution=jsonb_build_object($5::text,x.value)
+    FROM input x WHERE o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3
+      AND o.observation_key=x.observation_key AND o.identity_key IS NULL
+    RETURNING o.user_id,o.binding_id,o.id,x.value,x.identity_key
+  ), slots AS (INSERT INTO adapter_record_values(user_id,binding_id,observation_id,field_name,filterable,value_text,value_num)
+    SELECT user_id,binding_id,id,$5,$6,CASE WHEN jsonb_typeof(value)='string' THEN value #>> '{}' END,
+      CASE WHEN jsonb_typeof(value)='number' THEN (value #>> '{}')::numeric END FROM attached)
+    SELECT DISTINCT identity_key FROM attached`,
+    [owner, binding.binding_id, binding.definition_version_id, JSON.stringify(values), name, field.filterable === true]);
+  return result.rows.map(row => row.identity_key);
+}
+
 // The original observation remains immutable except for attaching its resolved identity.
 // A conflicting second resolution fails without moving either listing.
 export function resolveObservation(owner: string, bindingId: string, id: string, resolved: Value) {
@@ -87,7 +108,7 @@ export function resolveObservation(owner: string, bindingId: string, id: string,
     const value = checkedValue(field, resolved, binding.definition.network && normalizeNetwork(binding.definition.network));
     const key = identity([name], { [name]: value });
     const params = [owner, bindingId, id, binding.definition_version_id];
-    const { rows: [o] } = await c.query(`SELECT o.identity_key,o.copied,o.input_id FROM adapter_record_observations o
+    const { rows: [o] } = await c.query(`SELECT o.identity_key,o.copied,o.input_id,o.observation_key FROM adapter_record_observations o
       JOIN feed_adapter_bindings b ON b.id=o.binding_id AND b.user_id=o.user_id
       ${observationRecordJoin(binding.publish_mode === "issue")}
       WHERE o.user_id=$1 AND o.binding_id=$2 AND o.id=$3 AND o.definition_version_id=$4
@@ -96,15 +117,7 @@ export function resolveObservation(owner: string, bindingId: string, id: string,
     if (!o || (o.identity_key && o.identity_key !== key)) throw new Error("Observation unavailable");
     if (o.identity_key) return;
     if (o.copied) await checkCopyTargets(c, owner, bindingId, [key]);
-    // Keep the originally observed fields. Index the later scalar identifier alongside
-    // them, so filtering and projection agree for both view populations.
-    await c.query(`WITH attached AS (
-      UPDATE adapter_record_observations SET identity_key=$5,resolution=jsonb_build_object($6::text,$7::jsonb)
-      WHERE user_id=$1 AND binding_id=$2 AND id=$3 AND definition_version_id=$4 AND identity_key IS NULL
-      RETURNING user_id,binding_id,id
-    ) INSERT INTO adapter_record_values(user_id,binding_id,observation_id,field_name,filterable,value_text,value_num)
-      SELECT user_id,binding_id,id,$6,$8,$9,$10 FROM attached`, [...params, key, name, JSON.stringify(value),
-      field.filterable === true, typeof value === "string" ? value : null, typeof value === "number" ? value : null]);
+    await attachIdentities(c, owner, binding, name, [{ observation_key: o.observation_key, identity_key: key, value }]);
     if (binding.publish_mode === "issue" && !o.copied) {
       // Historical inputs without a message ID use the run's stored idempotency digest.
       const { rows: runs } = await c.query(`SELECT id,started_at::text,checkpoint #>> '{input,subject}' AS subject

@@ -10,14 +10,26 @@
   "network": {
     "allowedOrigins": [
       "https://track.example.com",
-      "https://media.example.org"
+      "https://media.example.com", "https://listings.example.com"
     ],
     "pathPrefixes": [
-      "/"
+      "/open", "/listing", "/images"
     ],
-    "maxRedirects": 0
+    "maxRedirects": 1
+  },
+  "resolveLinks": {
+    "helper": "resolveRedirects",
+    "params": {
+      "source": {"origin": "https://track.example.com", "path": "/open"},
+      "target": {"origin": "https://listings.example.com", "path": "/listing"},
+      "maxRedirects": 1,
+      "method": "GET",
+      "key": {"queryParam": "item", "format": "digits", "cardinality": "one"},
+      "canonicalQuery": ["item"]
+    }
   },
   "fields": [
+    {"name": "listingId", "type": "text"},
     {
       "name": "title",
       "type": "text",
@@ -151,11 +163,8 @@
       ]
     }
   },
-  "identity": {
-    "fields": [
-      "hero"
-    ]
-  },
+  "identity": {"source": "resolved.listingId", "scope": ["owner", "source"]},
+  "observationKey": ["source", "messageId", "cardIndex"],
   "diff": {
     "fields": [
       "priceLabel",

@@ -23,9 +23,10 @@ export async function debit(c: PoolClient, owner: string, definition: string, or
     (SELECT scope_key FROM adapter_rate_limits WHERE window_start < now()-interval '1 day'
       ORDER BY window_start LIMIT 16 FOR UPDATE SKIP LOCKED)`);
 }
-export function debitHop(owner: string, lease: Lease, origin: string) {
+export function debitHop(owner: string, lease: Lease, origin: string, http = true) {
   return transaction(async c => {
     const binding = await lockedLease(c, owner, lease);
+    if (!http) return debit(c, owner, binding.definition_id, origin);
     const policy = normalizeNetwork(binding.definition.network);
     const charged = await c.query(`UPDATE adapter_runs SET counts=jsonb_set(counts,'{requests}',
       to_jsonb(coalesce((counts->>'requests')::int,0)+1))

@@ -8,12 +8,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
 import { adapterEngineMode } from "../../../lib/cloudResources.js";
 import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
-import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, saveVersion } from "../../store.js";
+import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../../store.js";
 import { computeListingView } from "../../listing/compute.js";
-import { processNextRun } from "../../worker.js";
+import { processNextRun, routeMail } from "../../worker.js";
 import type { Definition } from "../../types.js";
 import { runRecorded } from "../replay.js";
 import { record, verifyScenario, writeReport } from "./e2eReport.js";
+import { recordedRedirect } from "./savedSearchRedirects.js";
 import { reader } from "./e2eReader.js";
 import { classifieds, crawlDefinition, crawlFixture, mailCorpora, savedAlerts, savedDefinition,
   typedAlert, type MailFixture } from "./e2eFixtures.js";
@@ -40,7 +41,8 @@ vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ verifyIdToken: as
   return { uid, email_verified: true, exp: Math.floor(Date.now() / 1000) + 3600 };
 } }) }));
 const { hop, scrape } = vi.hoisted(() => ({ hop: vi.fn(), scrape: vi.fn() }));
-vi.mock("../../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: hop }));
+vi.mock("../../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: hop,
+  assertSafeUrl: vi.fn(async (url: string) => { expect(new URL(url).origin).toBe("https://listings.example.com"); return url; }) }));
 vi.mock("../../../lib/firecrawl.js", async original => ({ ...await original<object>(),
   resolveUserFirecrawlKey: async () => "fixture", scrapeFirecrawl: scrape }));
 
@@ -136,6 +138,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
   afterAll(writeReport);
 
   it.each(mailCorpora)("preserves ordinary $name across unbound, off and shadow ingestion", async corpus => {
+    hop.mockImplementation(recordedRedirect);
     vi.useFakeTimers({ toFake: ["Date"] });
     async function deliverCorpus(s: Source) {
       for (const mail of corpus.mail) {
@@ -172,6 +175,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       };
       if (mode === "off") await noAdapterSql(ingest);
       else await ingest();
+      expect(hop).toHaveBeenCalledTimes(mode === "shadow" && corpus.definition === savedDefinition ? savedAlerts.flatMap(m => m.items).length : 0);
       const jobs = await runs(s);
       expect(jobs).toHaveLength(mode === "off" ? 0 : corpus.mail.length);
       const ordinary = await articles(s);
@@ -202,13 +206,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
 
   it.each(["issue", "item"] as const)("publishes and replays the saved alerts in %s mode", async mode => {
     const s = await source(), other = await source();
+    hop.mockImplementation(recordedRedirect);
     const optIn = mode === "item";
     const binding = await bind(s, savedDefinition, "active", mode, optIn);
     for (const mail of savedAlerts) {
       expect(await deliver(s, mail)).toEqual({ success: true, queued: true });
       expect(await processNextRun()).toEqual({ processed: true });
       const job = (await runs(s)).find(j => j.checkpoint.inputId === mail.name);
-      expect(job).toMatchObject({ status: "done", shadow: false, counts: { extracted: mail.items.length, rejected: 0, warnings: 0 } });
+      expect(job).toMatchObject({ status: "done", shadow: false, counts: { extracted: mail.items.length, resolved: mail.items.length, unresolved: 0, retried: 0, rejected: 0, warnings: 0 } });
       const observations = (await readListingPopulation(s.owner, binding, { population: "observations" }))
         .filter(o => o.inputId === mail.name).sort((a, b) => a.cardIndex - b.cardIndex);
       expect(observations.map(o => o.fields)).toMatchObject(mail.items);
@@ -225,7 +230,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     }
     verifyScenario(mode);
     const expectedItems = savedAlerts.flatMap(f => f.items);
-    const current = new Map(expectedItems.map(i => [i.hero, i]));
+    const current = new Map(expectedItems.map(i => [i.listingId, i]));
     for (const population of ["latestPerListing", "observations"] as const) {
       const rows = await readListingPopulation(s.owner, binding, { population });
       const items = population === "observations" ? expectedItems : [...current.values()];
@@ -235,8 +240,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
       expect(new Set(rows.map(r => r.identityKey)).size).toBe(current.size);
     }
     const history = await readListingPopulation(s.owner, binding, { population: "observations" });
-    for (const hero of current.keys()) {
-      const keys = history.filter(r => r.fields.hero === hero).map(o => o.identityKey);
+    for (const listingId of current.keys()) {
+      const keys = history.filter(r => r.fields.listingId === listingId).map(o => o.identityKey);
       expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
       expect(new Set(keys).size).toBe(1);
     }
@@ -259,12 +264,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(before.articles).toHaveLength(mode === "item" ? current.size : savedAlerts.length);
     expect(before.records).toHaveLength(mode === "item" ? current.size : expectedItems.length);
     const job = (await runs(s)).find(r => r.checkpoint.inputId === savedAlerts[0].name);
+    hop.mockClear();
     expect(await deliver(s, savedAlerts[0])).toMatchObject({ queued: true });
     expect(await processNextRun()).toEqual({ processed: false });
     expect((await replay(other, job)).status).toBe(409);
     expect((await replay(s, job)).status).toBe(202);
     expect(await processNextRun()).toEqual({ processed: true });
     expect((await replay(s, job)).status).toBe(409);
+    expect(hop).not.toHaveBeenCalled();
     expect(await snapshot()).toEqual(before);
     expect(await runs(s)).toHaveLength(savedAlerts.length);
 
@@ -296,14 +303,114 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(search.structuredContent.results.map(r => r.feed_id)).toEqual(optIn ? [s.feed, s.feed] : []);
     expect((await pool.query(chronologicalSearchSql, [s.owner, "Roadster", 10])).rowCount).toBe(optIn ? 1 : 0);
 
+    hop.mockClear();
     const pending = { ...savedAlerts[0], name: "pending" };
     expect(await deliver(s, pending)).toMatchObject({ queued: true });
     await pauseBinding(s.owner, binding);
     expect((await runs(s)).find(r => r.status === "paused")).toMatchObject({ checkpoint: {} });
     expect(await processNextRun()).toEqual({ processed: false });
     expect(await deliver(s, { ...pending, name: "after-pause" })).toMatchObject({ skipped: true });
+    expect(hop).not.toHaveBeenCalled();
     expect(await snapshot()).toEqual(before);
   }, 30_000);
+
+  it("retries shadow resolution, resumes ordinary delivery, and replays the preview without fetching", async () => {
+    const s = await source();
+    const binding = await bind(s, savedDefinition, "shadow", "item");
+    const mail = savedAlerts[1];
+    hop.mockImplementation(recordedRedirect).mockImplementationOnce(recordedRedirect)
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(routeMail(s.owner, s.feed, { messageId: mail.name, observedAt: mail.date,
+      sender: mail.from, subject: mail.subject, html: mail.html, text: "" })).rejects.toThrow("rate_limit");
+    const [waiting] = await runs(s);
+    expect(waiting).toMatchObject({ status: "pending", counts: { resolved: 1, unresolved: 1, retried: 1 } });
+    await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND id=$2", [s.owner, waiting.id]);
+    expect(await deliver(s, mail)).toEqual({ success: true, title: mail.subject });
+    expect(hop.mock.calls.map(([url]) => url)).toEqual([mail.items[0].detailLink, mail.items[1].detailLink, mail.items[1].detailLink]);
+    const [done] = await runs(s);
+    expect(done).toMatchObject({ status: "done", shadow: true, counts: { attempts: 2, requests: 3, resolved: 2, unresolved: 0, retried: 1 },
+      checkpoint: { preview: { items: mail.items, statistics: { inventory: 2, observations: 2 } } } });
+    expect(await listRecords(s.owner)).toEqual([]);
+    expect(await readListingPopulation(s.owner, binding, { population: "observations" })).toEqual([]);
+    expect(await articles(s)).toMatchObject([{ content_source: "newsletter", title: mail.subject }]);
+    hop.mockClear();
+    expect((await replay(s, done)).status).toBe(202);
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect((await runs(s))[0].checkpoint.preview).toEqual(done.checkpoint.preview);
+    expect(hop).not.toHaveBeenCalled();
+  });
+
+  it("checkpoints verified cards, backs off twice, and publishes only verified identities on exhaustion", async () => {
+    const s = await source();
+    const binding = await bind(s, savedDefinition, "active", "item");
+    const mail = savedAlerts.find(mail => mail.name === "weekly");
+    const [verified, unavailable, refused] = mail.items;
+    hop.mockImplementation((url, options) => {
+      if (url === unavailable.detailLink) return new Response(null, { status: 503 });
+      if (url === refused.detailLink) return new Response(null, { status: 404 });
+      return recordedRedirect(url, options);
+    });
+    await deliver(s, mail);
+    for (const attempt of [1, 2]) {
+      await expect(processNextRun()).rejects.toThrow("transport");
+      const [run] = await runs(s);
+      expect(run).toMatchObject({ status: "pending", error_class: "transport",
+        counts: { attempts: attempt, resolved: 1, unresolved: 2, retried: 1, linkFailures: { transport: 1, policy: 1 } } });
+      const delay = (await pool.query("SELECT extract(epoch FROM available_at-now())::int AS seconds FROM adapter_runs WHERE user_id=$1 AND id=$2",
+        [s.owner, run.id])).rows[0].seconds;
+      expect(delay).toBeGreaterThan(attempt * 60 - 5);
+      expect(delay).toBeLessThanOrEqual(attempt * 60);
+      expect(await listRecords(s.owner)).toEqual([]);
+      expect(await readListingPopulation(s.owner, binding, { population: "observations" })).toEqual([]);
+      await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND id=$2", [s.owner, run.id]);
+    }
+    expect(await processNextRun()).toEqual({ processed: true });
+    const [run] = await runs(s);
+    expect(run).toMatchObject({ status: "done", counts: {
+      attempts: 3, requests: 5, resolved: 1, unresolved: 2, retried: 1, linkFailures: { transport: 1, policy: 1 },
+    } });
+    expect(hop.mock.calls.map(([url]) => url)).toEqual([
+      verified.detailLink, unavailable.detailLink, refused.detailLink, unavailable.detailLink, unavailable.detailLink,
+    ]);
+    expect(await listRecords(s.owner)).toMatchObject([{ fields: { listingId: verified.listingId } }]);
+    const history = await readListingPopulation(s.owner, binding, { population: "observations" });
+    expect(history.filter(row => row.identityKey === null).map(row => row.cardIndex).sort()).toEqual([1, 2]);
+
+    // A later delivery wins even when an older pending observation is attached and replayed.
+    const newer = { ...mail, name: "later", date: "2041-03-01T12:00:00Z" };
+    hop.mockImplementation(recordedRedirect);
+    await deliver(s, newer);
+    expect(await processNextRun()).toEqual({ processed: true });
+    const pending = history.find(row => row.cardIndex === 1);
+    await resolveObservation(s.owner, binding, pending.id, unavailable.listingId);
+    hop.mockClear();
+    expect((await replay(s, run)).status).toBe(202);
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect(hop.mock.calls.map(([url]) => url)).toEqual([refused.detailLink]);
+    const latest = await readListingPopulation(s.owner, binding, { population: "latestPerListing" });
+    expect(latest).toHaveLength(3);
+    expect(latest.every(row => row.inputId === newer.name)).toBe(true);
+    expect((await readListingPopulation(s.owner, binding, { population: "observations" })).map(row => row.id))
+      .toEqual(expect.arrayContaining(history.map(row => row.id)));
+  });
+
+  it("keeps the GET budget spent across claims while retaining the transient outcome", async () => {
+    const s = await source();
+    await bind(s, { ...savedDefinition, network: { ...savedDefinition.network, maxRequestsPerRun: 1 } }, "active", "item");
+    hop.mockResolvedValue(new Response(null, { status: 503 }));
+    await deliver(s, savedAlerts[0]);
+    for (const attempt of [1, 2]) {
+      await expect(processNextRun()).rejects.toThrow("transport");
+      const [run] = await runs(s);
+      expect(run.counts).toMatchObject({ attempts: attempt, requests: 1, retried: 1 });
+      await pool.query("UPDATE adapter_runs SET available_at=now() WHERE user_id=$1 AND id=$2", [s.owner, run.id]);
+    }
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect((await runs(s))[0]).toMatchObject({ status: "done",
+      counts: { requests: 1, attempts: 3, unresolved: 1, linkFailures: { transport: 1 } } });
+    expect(hop).toHaveBeenCalledTimes(1);
+    expect(await listRecords(s.owner)).toEqual([]);
+  });
 
   it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {
     gate("off");

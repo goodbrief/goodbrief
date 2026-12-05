@@ -4,14 +4,15 @@
     "items": [
       {
         "title": "Series Coupe Example Alpha...",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000001.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICA0Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICA0Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000001.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICA0Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICA0Details",
         "priceLabel": "73.217 €",
         "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
-        "fuel": "Diesel"
+        "fuel": "Diesel",
+        "listingId": "101"
       }
     ]
   },
@@ -20,25 +21,27 @@
     "items": [
       {
         "title": "Series Roadster Example Birch",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000002.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICB0Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICB0Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000002.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICB0Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICB0Details",
         "priceLabel": "66.319 €",
         "specLine": "EZ 07/2038, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
         "kmLabel": "28.213 km",
         "powerLabel": "287 PS",
-        "fuel": "Diesel"
+        "fuel": "Diesel",
+        "listingId": "102"
       },
       {
         "title": "Series Coupe Example Alpha...",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000001.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICB1Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICB1Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000001.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICB1Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICB1Details",
         "priceLabel": "72.413 €",
         "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
-        "fuel": "Diesel"
+        "fuel": "Diesel",
+        "listingId": "101"
       }
     ]
   },
@@ -47,30 +50,33 @@
     "items": [
       {
         "title": "Series Coupe Example Alpha...",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000001.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICC0Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICC0Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000001.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICC0Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICC0Details",
         "priceLabel": "73.217 €",
         "specLine": "EZ 09/2037, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
         "kmLabel": "31.237 km",
         "powerLabel": "293 PS",
-        "fuel": "Diesel"
+        "fuel": "Diesel",
+        "listingId": "101"
       },
       {
         "title": "Series Roadster Example Birch",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000002.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICC1Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICC1Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000002.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICC1Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICC1Details",
         "priceLabel": "66.319 €",
-        "specLine": "07/2038, 28.213 km, 211 kW (287 PS), Diesel"
+        "specLine": "07/2038, 28.213 km, 211 kW (287 PS), Diesel",
+        "listingId": "102"
       },
       {
         "title": "Series Coupe Example Cedar",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000003.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICC2Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICC2Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000003.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICC2Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICC2Details",
         "priceLabel": "91.137 €",
-        "specLine": "04/2039, 11.327 km, 233 kW (317 PS), Elektro"
+        "specLine": "04/2039, 11.327 km, 233 kW (317 PS), Elektro",
+        "listingId": "103"
       }
     ]
   },
@@ -79,14 +85,15 @@
     "items": [
       {
         "title": "Series Coupe Example Cedar",
-        "hero": "https://img.example.org/images/00000000-0000-4000-8000-000000000003.jpg",
-        "link": "https://click.example.com/?qs=SYNTHETICD0Title",
-        "detailLink": "https://click.example.com/?qs=SYNTHETICD0Details",
+        "hero": "https://media.example.com/images/00000000-0000-4000-8000-000000000003.jpg",
+        "link": "https://track.example.com/open?qs=SYNTHETICD0Title",
+        "detailLink": "https://track.example.com/open?qs=SYNTHETICD0Details",
         "priceLabel": "91.137 €",
         "specLine": "EZ 04/2039, 7,3 l/100 km (komb.), 173 g CO₂/km (komb.)",
         "kmLabel": "11.327 km",
         "powerLabel": "317 PS",
-        "fuel": "Elektro"
+        "fuel": "Elektro",
+        "listingId": "103"
       }
     ]
   },

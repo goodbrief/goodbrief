@@ -8,7 +8,7 @@ import { malformed } from "./helpers/classifieds.js";
 import { matchesEnvelope } from "./match.js";
 import { allowedUrl, normalizeNetwork } from "./network.js";
 import { checkJson } from "./schema.js";
-import type { PreviewDeps, PreviewInput, PreviewResult, Value } from "./types.js";
+import type { Definition, PreviewDeps, PreviewInput, PreviewResult, Value } from "./types.js";
 import { prepareDefinition } from "./validate.js";
 
 function validInput(input: PreviewInput, allowMissingBody: boolean) {
@@ -132,6 +132,14 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
   for (const op of selection) {
     accepted = op.kind === "select" ? op.run(accepted) : accepted.filter(row => op.run(row, now));
   }
+  projectRows(def, statistics, result, accepted, originalIndices, now);
+  return { result, extracted: matched };
+}
+
+// Reproject the same accepted source observations after ingestion verifies their listing IDs.
+export function projectRows(def: Definition, statistics: ReturnType<typeof prepareDefinition>["statistics"],
+  result: PreviewResult, accepted: PreviewResult["items"], originalIndices: Map<PreviewResult["items"][number], number> | null, now: () => number) {
+  const source = def.identity.source && sourceField(def);
   const indices = new Map<string, number>();
   const latest: typeof accepted | undefined = statistics.some(s => s.population === "latestPerListing") ? [] : undefined;
   const times: number[] = [];
@@ -159,7 +167,6 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
       return [name, run(rows, now)];
     }));
   }
-  return { result, extracted: matched };
 }
 
 export function extractDefinitionInput(definition: unknown, input: PreviewInput, deps: PreviewDeps = {},

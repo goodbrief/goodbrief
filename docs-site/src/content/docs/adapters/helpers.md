@@ -67,4 +67,4 @@ Numeric min, max, mean and median skip missing values and return null for an emp
 }
 ```
 
-Both origins and paths must also pass the definition’s network policy, with `network.maxRedirects` at least 1 for the query-ID form. The query form accepts `digits` or `alnum` IDs and an optional `method`. Preview runs offline. [Listing identity and persistence](/adapters/definitions/#listing-identity-and-observations)
+The worker uses credentialless HTTPS GET on port 443 for listing links, checks each origin, path and public address, and caps each response at 8 KiB or the lower definition limit. The query-ID form requires `network.maxRedirects` of at least one. A batch shares a deadline, duplicate links share a result, and GETs share the run request budget across claims. Owner, definition and destination quotas apply. Active and shadow runs retry transient failures after one and two minutes, then count any remaining pending cards. Shadow keeps a preview without publishing. Authoring previews stay offline. [Listing identity and persistence](/adapters/definitions/#listing-identity-and-observations)

@@ -429,6 +429,8 @@ card index. A `latestPerListing` statistic uses only resolved identities and
 selects the latest dated row per key. An `observations` statistic also includes
 pending cards. Existing `identity.fields` definitions retain their preview deduplication.
 
+When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. Transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three the worker publishes verified cards and keeps the rest as observations only. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
+
 `readListingPopulation(owner, bindingId, options)` in the engine store returns
 plain rows with `fields`, `id`, `identityKey`, `observedAt` (UTC ISO timestamp), `inputId`,
 `cardIndex`, `definitionVersionId` and `cursor`. Set `population` to `latestPerListing`

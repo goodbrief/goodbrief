@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runDefinitionPreview, validateDefinition } from "../../index.js";
+import { safeFetch } from "../../../lib/ssrf.js";
+import { resolvedPreview, resolveListingCards } from "../../listingLinks.js";
+import { recordedRedirect } from "../../testing/__tests__/savedSearchRedirects.js";
 import expected from "./expected.json" with { type: "json" };
 import layouts from "./layouts.definition.json" with { type: "json" };
 import daily from "./daily.definition.json" with { type: "json" };
@@ -8,27 +11,30 @@ import second from "./second.definition.json" with { type: "json" };
 import featured from "./featured.definition.json" with { type: "json" };
 import compact from "./compact.definition.json" with { type: "json" };
 
+vi.mock("../../../lib/ssrf.js", async original => ({ ...await original<object>(), safeFetch: vi.fn(), assertSafeUrl: vi.fn() }));
+beforeEach(() => { vi.mocked(safeFetch).mockReset().mockImplementation(recordedRedirect); });
+
 const definitions = [daily, second, featured, compact].map(validateDefinition);
 type Fixture = keyof typeof expected;
-function bindOrigins(text: string) {
-  // Exercise the actual match rule and URL policy with wholly invented paths and tokens.
-  const [click, images] = daily.network.allowedOrigins;
-  return text.replaceAll("https://click.example.com", click).replaceAll("https://img.example.org", images);
-}
 function input(name: Fixture) {
   return { kind: "newsletter" as const, sender: "fixture@" + daily.match.senderDomain,
     subject: expected[name].subject,
-    body: bindOrigins(readFileSync(new URL("./fixtures/" + name + ".html", import.meta.url), "utf8")) };
+    body: readFileSync(new URL("./fixtures/" + name + ".html", import.meta.url), "utf8") };
 }
-function replay(name: Fixture) {
-  return definitions.map(d => runDefinitionPreview(d, input(name)));
+async function replay(name: Fixture, defs = definitions) {
+  return Promise.all(defs.map(async def => {
+    const run = runDefinitionPreview(def, input(name));
+    const { cards, retry } = await resolveListingCards(def, run, {}, 1, "owner", "definition", { consume: async () => true });
+    expect(retry).toBeUndefined();
+    return resolvedPreview(def, run, cards, () => 0);
+  }));
 }
 
 describe("saved-search newsletters", () => {
-  it.each(Object.keys(expected) as Fixture[])("extracts the recorded synthetic fields from %s", name => {
-    const runs = replay(name);
+  it.each(Object.keys(expected) as Fixture[])("extracts the recorded synthetic fields from %s", async name => {
+    const runs = await replay(name);
     const items = runs.flatMap(r => r.items);
-    expect(items).toEqual(JSON.parse(bindOrigins(JSON.stringify(expected[name].items))));
+    expect(items).toEqual(expected[name].items);
     expect(runs.reduce((n,r) => n + Number(r.statistics?.vehicleCount ?? 0), 0)).toBe(items.length);
     for (const r of runs.filter(r => r.statistics)) {
       expect(r.statistics).toMatchObject({medianPrice: null, mileageHistogram: [], pricedInRange: 0, kmInRange: 0});
@@ -50,27 +56,28 @@ describe("saved-search newsletters", () => {
     else expect(runs[0].statistics?.vehicleCount).toBe(0);
   });
 
-  it("produces repeatable photo keys across fixtures and changing prices", () => {
-    const first = replay("daily-1")[0];
-    const updated = replay("daily-2")[1];
-    const weekly = replay("weekly")[2];
+  it("resolves rotating detail links to repeatable listing keys across deliveries", async () => {
+    const first = (await replay("daily-1"))[0];
+    const updated = (await replay("daily-2"))[1];
+    const weekly = (await replay("weekly"))[2];
     expect(first.identityKeys).toHaveLength(1);
     expect(updated.identityKeys).toEqual(first.identityKeys);
     expect(weekly.identityKeys).toEqual(first.identityKeys);
     expect(updated.items[0].priceLabel).not.toEqual(first.items[0].priceLabel);
-    const all = (Object.keys(expected) as Fixture[]).flatMap(n => replay(n).flatMap(r => r.identityKeys));
+    const runs = await Promise.all((Object.keys(expected) as Fixture[]).map(n => replay(n)));
+    const all = runs.flat().flatMap(r => r.identityKeys);
     expect(all).toHaveLength(7);
     expect(new Set(all).size).toBe(3);
   });
 
-  it("overwrites the first item when distinct compact cards share one image", () => {
+  it("keeps both pending observations when distinct compact cards share one image", () => {
     const mail = input("weekly");
     const [, first, later] = expected.weekly.items;
-    mail.body = mail.body.replaceAll(bindOrigins(later.hero), bindOrigins(first.hero));
+    mail.body = mail.body.replaceAll(later.hero, first.hero);
     const result = runDefinitionPreview(compact, mail);
-    expect(result.identityKeys).toHaveLength(1);
-    expect(result.items.map(i => i.title)).toEqual([later.title]);
-    expect(result.statistics?.vehicleCount).toBe(1);
+    expect(result.identityKeys).toEqual([null, null]);
+    expect(result.items.map(i => i.title)).toEqual([first.title, later.title]);
+    expect(result.statistics?.vehicleCount).toBe(2);
   });
 
   it("keeps an unpriced vehicle and does not borrow a later card's price", () => {
@@ -79,7 +86,7 @@ describe("saved-search newsletters", () => {
     const row = runDefinitionPreview(daily, mail).items[0];
     expect(row.priceLabel).toBe("Preis auf Anfrage");
     expect(row.price).toBeUndefined();
-    expect(row.hero).toBe(bindOrigins(expected["daily-2"].items[0].hero));
+    expect(row.hero).toBe(expected["daily-2"].items[0].hero);
   });
 
   it("separates numeric formatting failures from range, selection and metric behaviour", () => {
@@ -106,11 +113,11 @@ describe("saved-search newsletters", () => {
     expect(run.warnings).toEqual([]);
     expect(run.rejected).toEqual([]);
     expect(run.outcome).toBe(name === "empty" ? "matchedEmpty" : "matched");
-    expect(run.items.map(i => i.detailLink)).toEqual(expected[name].items.map(i => bindOrigins(i.detailLink)));
+    expect(run.items.map(i => i.detailLink)).toEqual(expected[name].items.map(i => i.detailLink));
     for (const [i, row] of run.items.entries()) {
       const record = expected[name].items[i];
       expect(row).toMatchObject({ title: record.title, truncated: record.title.endsWith("..."),
-        hero: bindOrigins(record.hero), link: bindOrigins(record.link), priceLabel: record.priceLabel,
+        hero: record.hero, link: record.link, priceLabel: record.priceLabel,
         specLine: record.specLine, subject: mail.subject, observedAt: mail.receivedAt, preheader: "Beispielvorschau" });
     }
   });
@@ -130,7 +137,7 @@ describe("saved-search newsletters", () => {
     expect(qualified.items[0].price).toEqual({ amount: null, currency: "EUR", qualifier: "Preis auf Anfrage" });
     expect(qualified.items[1].price).toEqual({ amount: 65000, currency: "EUR", qualifier: "VB" });
     expect(qualified.items.slice(0, 2).map(i => i.pricePerKm)).toEqual([undefined, undefined]);
-    expect(qualified.statistics).toMatchObject({ priced: 1, inventory: 3 });
+    expect(qualified.statistics).toMatchObject({ priced: 1, inventory: 0 });
   });
 
   it("keeps month precision and computes registration-year and mileage-band medians", () => {
@@ -148,11 +155,11 @@ describe("saved-search newsletters", () => {
   it("compares the subject count before identity replacement and retains observation statistics", () => {
     const mail = input("daily-2");
     const [first, later] = expected["daily-2"].items;
-    mail.body = mail.body.replaceAll(bindOrigins(later.detailLink), bindOrigins(first.detailLink));
+    mail.body = mail.body.replaceAll(later.detailLink, first.detailLink);
     const run = runDefinitionPreview(layouts, { ...mail, receivedAt: "2040-05-01T12:00:00Z" });
     expect(run.warnings).toEqual([]);
-    expect(run.items).toHaveLength(1);
-    expect(run.statistics).toMatchObject({ inventory: 1, observations: 2, monthly: [{ key: "2040-05", value: 69366 }] });
+    expect(run.items).toHaveLength(2);
+    expect(run.statistics).toMatchObject({ inventory: 0, observations: 2, monthly: [{ key: "2040-05", value: 69366 }] });
     expect(runDefinitionPreview(layouts, { ...mail, subject: "3 cards" }).warnings).toEqual(["Expected 3 cards, recognized 2"]);
   });
 
@@ -165,5 +172,9 @@ describe("saved-search newsletters", () => {
     expect(runDefinitionPreview(layouts, mail).outcome).toBe("matchedEmpty");
   });
 
-  it.todo("#57/#59 resolve recorded redirects and persist observations across alerts by canonical listing ID");
+  it.each(Object.keys(expected) as Fixture[])("resolves the recorded multi-layout redirects in %s", async name => {
+    const [result] = await replay(name, [validateDefinition(layouts)]);
+    expect(result.items.map(row => row.listingId)).toEqual(expected[name].items.map(row => row.listingId));
+    expect(safeFetch).toHaveBeenCalledTimes(result.items.length);
+  });
 });

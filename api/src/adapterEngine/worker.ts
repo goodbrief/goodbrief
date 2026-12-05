@@ -3,6 +3,8 @@ import { queryOne } from "../lib/db.js";
 import { debit, debitHop, digestParts } from "./budget.js";
 import { fetchInput } from "./crawl.js";
 import { claim, claimNext, failLease, lockedLease, runParents, RunFailure, type Claimed, type WorkInput } from "./leases.js";
+import { usesListingResolver } from "./listingLinks.js";
+import { resolveRunLinks } from "./runLinks.js";
 import { limits } from "./limits.js";
 import { bindingParents, runnable, transaction } from "./persistence.js";
 import { extractDefinitionInput } from "./preview.js";
@@ -57,7 +59,8 @@ async function processRun(lease: Claimed | null) {
     if (result.outcome !== "matchedEmpty" && !result.items.length && result.warnings.length) throw new RunFailure("input");
     if (!result.outcome) throw new RunFailure("unrecognized_template");
     stage = "database";
-    return await upsertRecords(owner, lease, result, extracted);
+    const links = usesListingResolver(definition) ? await resolveRunLinks(lease, result) : undefined;
+    return await upsertRecords(owner, lease, result, extracted, links);
   } catch (error) {
     const category = error instanceof RunFailure ? error.category : stage;
     await failLease(owner, lease, category, extracted);

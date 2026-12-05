@@ -13,23 +13,15 @@ export interface MailFixture {
 function fixture(path: string) {
   return readFileSync(new URL(path, import.meta.url), "utf8");
 }
-// The checked-in recording uses different synthetic origins from its definition.
-function bindOrigins(text: string) {
-  return text.replaceAll("https://click.example.com", layouts.network.allowedOrigins[0])
-    .replaceAll("https://img.example.org", layouts.network.allowedOrigins[1]);
-}
 export const savedAlerts = Object.entries(expected).map(([name, { subject, items }], i) => ({
   name, subject, from: "fixture@" + layouts.match.senderDomain, date: new Date(Date.UTC(2040, 2, i + 1)).toISOString(),
-  html: bindOrigins(fixture("../../examples/saved-search-alerts/fixtures/" + name + ".html")),
-  items: items.map(({ title, hero, detailLink, link, priceLabel, specLine }) =>
-    ({ title, hero: bindOrigins(hero), detailLink: bindOrigins(detailLink), link: bindOrigins(link), priceLabel, specLine })),
+  html: fixture("../../examples/saved-search-alerts/fixtures/" + name + ".html"),
+  items: items.map(({ title, hero, detailLink, link, priceLabel, specLine, listingId }) =>
+    ({ title, listingId, hero, detailLink, link, priceLabel, specLine })),
 }));
 
-// This corpus reuses the same hero for the same synthetic listing across messages.
-// C4 can therefore exercise dated identities without resolving tracking links.
 export const savedDefinition = validateDefinition({
-  ...layouts, identity: { source: "hero", scope: ["owner", "source"] },
-  observationKey: ["source", "messageId", "cardIndex"],
+  ...layouts,
   fields: layouts.fields.map(f => f.name === "price" ? { ...f, filterable: true } : f),
   publish: { titleField: "title" },
   view: { ...layouts.view, listing: { version: 1, label: "Listings", card: { title: "title", price: "price" } } },

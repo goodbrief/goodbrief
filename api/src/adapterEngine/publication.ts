@@ -1,12 +1,14 @@
+import { resolvedPreview, type CardResolutions } from "./listingLinks.js";
+import { identity, observationKey } from "./identity.js";
 import { limits } from "./limits.js";
 import { lockedLease, type Lease } from "./leases.js";
 import { requireEngine, transaction } from "./persistence.js";
-import { saveObservations, type RecordBinding } from "./observations.js";
+import { attachIdentities, saveObservations, type RecordBinding } from "./observations.js";
 import { projectCurrent, projectIssue } from "./recordProjection.js";
 import type { PreviewResult } from "./types.js";
 
 // The binding and run stay locked until observations, records, articles and the checkpoint commit together.
-export function upsertRecords(owner: string, lease: Lease, result: PreviewResult, extracted = result.items.length) {
+export function upsertRecords(owner: string, lease: Lease, result: PreviewResult, extracted = result.items.length, links?: CardResolutions) {
   return transaction(async c => {
     const binding = await lockedLease(c, owner, lease);
     if (result.items.length > limits.items || result.items.length !== result.identityKeys.length)
@@ -14,13 +16,30 @@ export function upsertRecords(owner: string, lease: Lease, result: PreviewResult
     const shadow = requireEngine() === "shadow" || binding.shadow || binding.mode === "shadow";
     const pinned = binding as RecordBinding;
     let published = { inserted: 0, articlesInserted: 0 };
+    if (shadow && links) result = resolvedPreview(pinned.definition, result, links, () => new Date(binding.started_at).valueOf());
     if (!shadow) {
       const cards = result.items.map((fields, i) => ({
         fields, identityKey: result.identityKeys[i], inputId: binding.input_id,
         observedAt: pinned.definition.observationKey ? binding.observed_at : binding.started_at,
         cardIndex: result.cardIndices?.[i] ?? i,
       }));
+      const verified = [];
+      if (links) {
+        for (const card of cards) {
+          // Mail content cannot supply this identity. Keep the extracted snapshot separate.
+          const { listingId: _unverified, ...snapshot } = card.fields;
+          card.fields = snapshot;
+          card.identityKey = null;
+          const value = links[card.cardIndex].value;
+          if (value !== undefined) verified.push({ observation_key: observationKey(pinned.feed_id, card.inputId, card.cardIndex),
+            identity_key: identity(["listingId"], { listingId: value }), value });
+        }
+      }
       const saved = await saveObservations(c, owner, pinned, cards);
+      if (verified.length) {
+        const attached = await attachIdentities(c, owner, pinned, "listingId", verified);
+        saved.keys = [...new Set([...saved.keys, ...attached])];
+      }
       published = binding.publish_mode === "issue"
         ? await projectIssue(c, owner, pinned, { id: lease.id, inputId: binding.input_id, published: binding.issue_published,
             startedAt: binding.started_at, subject: binding.subject }, cards.map(card => card.cardIndex))
