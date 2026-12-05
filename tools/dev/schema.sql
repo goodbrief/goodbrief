@@ -3212,3 +3212,35 @@ CREATE TABLE public.adapter_model_reservations (
     FOREIGN KEY (user_id, day) REFERENCES public.adapter_model_budgets(user_id, day) ON DELETE CASCADE,
     FOREIGN KEY (user_id, definition_id) REFERENCES public.adapter_definitions(user_id,id) ON DELETE CASCADE
 );
+
+-- Recap module migration (additive).
+CREATE TABLE public.recap_editions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL REFERENCES public.profiles(user_id) ON DELETE CASCADE,
+    key text NOT NULL, label text NOT NULL, enabled boolean NOT NULL,
+    schedule jsonb, email_enabled boolean NOT NULL, period_mode text NOT NULL,
+    deduplicate boolean NOT NULL, model text, version integer NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, key), UNIQUE (user_id, id)
+);
+CREATE TABLE public.recap_modules (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL, edition_id uuid NOT NULL,
+    key text NOT NULL, title text NOT NULL, emoji text, kind text NOT NULL, renderer text NOT NULL,
+    enabled boolean NOT NULL, position integer NOT NULL, placement text NOT NULL, inputs jsonb NOT NULL,
+    prompt_snippet text CHECK (length(prompt_snippet) <= 20000), always_include boolean NOT NULL,
+    image_selector jsonb, widget_config jsonb, custom_ref jsonb, version integer NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (user_id, edition_id) REFERENCES public.recap_editions(user_id, id) ON DELETE CASCADE,
+    UNIQUE (edition_id, key)
+);
+CREATE INDEX recap_modules_owner_order ON public.recap_modules(user_id, edition_id, position, id);
+CREATE TABLE public.recap_module_revisions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL REFERENCES public.profiles(user_id) ON DELETE CASCADE,
+    edition_id uuid NOT NULL, module_id uuid, action text NOT NULL, before jsonb, after jsonb,
+    actor text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX recap_revisions_owner ON public.recap_module_revisions(user_id, created_at DESC, id DESC);
+CREATE INDEX recap_revisions_edition ON public.recap_module_revisions(user_id, edition_id, created_at DESC, id DESC);
+CREATE INDEX recap_revisions_module ON public.recap_module_revisions(user_id, module_id, created_at DESC, id DESC);
+ALTER TABLE public.digests ADD COLUMN modules_snapshot jsonb;
+-- End recap module migration.

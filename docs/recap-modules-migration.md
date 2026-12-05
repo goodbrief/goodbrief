@@ -1,0 +1,37 @@
+# Recap editions and module history
+
+Apply the additive schema before running the updated API. Profiles with no editions continue using their existing recap preferences. Keep an operator backup of the database before changing its schema.
+
+## Up
+Use the API version that includes all three new tables in its account-erasure inventory. An older API refuses account deletion when it finds an unrecognized owner table.
+
+From the public checkout, run the following against the intended database using the operator's configured PostgreSQL connection. This extracts the complete, versioned SQL block from the baseline and applies it in one transaction.
+
+```sh
+sed -n '/^-- Recap module migration (additive)\./,/^-- End recap module migration\./p' tools/dev/schema.sql |
+  psql -X --set ON_ERROR_STOP=on --single-transaction
+```
+
+Use an authenticated owner session to preview the import with `POST /api/recap-modules/import-legacy` and `{"dry_run":true}`. Review the edition plans and prompt diffs before applying the same request with `dry_run` set to `false`. Repeated imports preserve editions that already exist, including later edits. An optional `seed` supplies local section wording and edition defaults. Keep real seed files and prompt diffs outside public history.
+
+## Compatibility and down
+
+Set `RECAP_MODULES=off` on both the API and the background recap worker to resume generation from legacy preferences. This switch preserves the edition, module and revision records.
+
+For a schema downgrade, first revert the application or stop all processes using the new tables, including settings endpoints. Export any required module settings and revisions. The following optional transaction deletes those records and removes digest snapshots.
+
+```sql
+BEGIN;
+ALTER TABLE public.digests DROP COLUMN modules_snapshot;
+DROP TABLE public.recap_module_revisions;
+DROP TABLE public.recap_modules;
+DROP TABLE public.recap_editions;
+COMMIT;
+```
+
+To compare synthetic fixtures offline from the repository root, run the locked TypeScript loader. The command writes both complete prompts and a unified diff to standard output.
+
+```sh
+api/node_modules/.bin/tsx tools/recap/prompt-diff.mts \
+  --settings settings.json --feeds feeds.json --pool pool.json --seed seed.json
+```

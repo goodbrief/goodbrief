@@ -24,10 +24,10 @@ const SHARED_RULES = `- Do NOT start with a title — the UI already shows it
  * the source-type toggle is on and a completed summary exists (unless the user explicitly opts
  * into labelled metadata-only announcements); this only tells the model what to do with it.
  */
-const YOUTUBE_RULE = `- 🎬 If YouTube episode summaries are included among the sources below, add a **🎬 YouTube Episodes** section after the news covering only the episodes relevant to this briefing's focus — 2-3 sentences each on the key takeaways, referenced like [[N]]. Skip the section entirely if no episodes are provided or none are relevant.`;
+export const YOUTUBE_RULE = `- 🎬 If YouTube episode summaries are included among the sources below, add a **🎬 YouTube Episodes** section after the news covering only the episodes relevant to this briefing's focus — 2-3 sentences each on the key takeaways, referenced like [[N]]. Skip the section entirely if no episodes are provided or none are relevant.`;
 
 /** Visible, user-editable handling for completed podcast episode recaps. */
-const PODCAST_RULE = `- 🎙️ If podcast episode summaries are included among the sources below, add a **🎙️ Podcast Episodes** section after the news covering only episodes relevant to this briefing's focus — 2-3 sentences each on the key takeaways, referenced like [[N]]. Skip the section entirely if no completed podcast recaps are provided or none are relevant.`;
+export const PODCAST_RULE = `- 🎙️ If podcast episode summaries are included among the sources below, add a **🎙️ Podcast Episodes** section after the news covering only episodes relevant to this briefing's focus — 2-3 sentences each on the key takeaways, referenced like [[N]]. Skip the section entirely if no completed podcast recaps are provided or none are relevant.`;
 
 /** Fixed safety rule used only when the user explicitly opts metadata-only
  * episodes into scheduled news recaps. It is appended even to custom prompts. */
@@ -46,7 +46,7 @@ UNPROCESSED EPISODES — MANDATORY:
  * "did consensus shift?" not "current odds = X%". Resolved markets get one
  * dedicated bullet — they're news.
  */
-const PREDICTION_RULE = `- 📊 If Polymarket prediction-tracker snapshots are included among the sources below, add a **📊 Prediction Markets** section after the news. For each tracker: 1 bullet per market with the resolution date, the current Yes% AND the change since the last snapshot (e.g. "now **62%** (+7pts)"), and a one-clause "why" if discernible from other articles in the same recap. Resolved markets get their own bullet flagged with ✅ and the final outcome. Skip markets that moved less than 3pts and aren't resolved — they're noise. Skip the section entirely if no prediction snapshots are provided.`;
+export const PREDICTION_RULE = `- 📊 If Polymarket prediction-tracker snapshots are included among the sources below, add a **📊 Prediction Markets** section after the news. For each tracker: 1 bullet per market with the resolution date, the current Yes% AND the change since the last snapshot (e.g. "now **62%** (+7pts)"), and a one-clause "why" if discernible from other articles in the same recap. Resolved markets get their own bullet flagged with ✅ and the final outcome. Skip markets that moved less than 3pts and aren't resolved — they're noise. Skip the section entirely if no prediction snapshots are provided.`;
 
 /**
  * Mandatory citation contract appended to EVERY recap system prompt — including fully

@@ -12,7 +12,7 @@
     "build:dev": "vite build --mode development",
     "pretypecheck": "node scripts/patch-braces.mjs --apply",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "lint": "eslint .",
+    "lint": "node scripts/check-recap-custom-modules.mjs && eslint .",
     "preview": "vite preview",
     "pretest": "node scripts/patch-braces.mjs --apply",
     "test": "vitest run",

@@ -1,19 +1,11 @@
 # Handoff
 
-State of main after the signup migration hardening.
+Milestone 1 is verified in the feat/recap-modules-core worktree at base 6835587. Changes are uncommitted. Remote CI is pending.
 
-- Signup decision tokens are stored as digests. Both migrations
-  (`tools/db/migrations/signup-decision-tokens.*`) keep column and data steps
-  strict and transactional. Index creation tolerates a missing schema CREATE
-  privilege and prints a notice; the runbook gives the one-line statement for a
-  privileged role afterwards.
-- Edge Worker rate limits are configured per route and the reader sets one-year
-  HSTS without preload.
-- Commit identities are checked by `scripts/scan/scan.py` against
-  `security/commit-identities.json`, in CI and in
-  `scripts/check-ff-landing.sh`. Land PRs only as fast-forwards of green heads.
-- Passkey management keeps sessions through factor changes and has an operator
-  recovery command.
+The API stores owner-bound editions, ordered modules and revision history. Import supports a dry run and preserves subsequent edits. Preview and generation share prompt composition. Publication writes module versions in the lease-fenced digest insert. Account erasure deletes revisions, modules and editions in child-first order.
 
-Next: none queued in this repo. Check open issues for the task list. Run both
-typechecks, the API suite against PostgreSQL and the scan checks before landing.
+On disposable PostgreSQL 17.12, all 216 API suites passed (2,587 tests passed, one skipped). The 162 focused tests include account erasure under runtime grants and preservation of another owner's records. The reader suite passed 427 tests and skipped five. Lint returned zero errors and 44 warnings. Both typechecks, both builds, the custom-module contract check, synthetic prompt diff and schema up/down passed.
+
+Apply the additive schema before upgrading. RECAP_MODULES=off on the API and worker restores legacy generation while preserving module settings. The downgrade procedure is in docs/recap-modules-migration.md.
+
+The service is ready for MCP and Settings integration. The reader still needs ordered widget placement and authenticated attachment image delivery. Email currently groups widgets before or after the prose.

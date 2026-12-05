@@ -70,7 +70,7 @@ export async function callRecapModel(request: LLMRequest & { userId: string }) {
   }
 }
 
-type RecapInsert = { userId: string; type: string; content: string; periodStart: string; periodEnd: string; articleCount: number; customPrompt: string | null; isTest?: boolean };
+type RecapInsert = { userId: string; type: string; content: string; periodStart: string; periodEnd: string; articleCount: number; customPrompt: string | null; isTest?: boolean; modulesSnapshot?: {id:string;version:number}[] };
 
 /** Lock the parent only for this short publication statement. Expired/replaced
  * workers can neither publish nor reach email delivery, nor clear a newer lease. */
@@ -82,9 +82,12 @@ export async function publishRecap(input: RecapInsert, lease: RecapLease | null)
   const fence = lease ? `WITH active AS (SELECT user_id FROM profiles WHERE user_id=$1
     AND recap_generation_state->$2::text->>'token'=$9 AND (recap_generation_state->$2::text->>'until')::timestamptz>now() FOR UPDATE)` : "";
   if (lease) values.push(lease.token);
+  const snapshot = input.modulesSnapshot !== undefined;
+  if (snapshot) values.push(JSON.stringify(input.modulesSnapshot));
+  const extra = snapshot ? `,$${values.length}::jsonb` : "";
   const row = await queryOne(`${fence} INSERT INTO digests
-    (user_id,digest_type,content,period_start,period_end,article_count,custom_prompt,is_test)
-    ${lease ? "SELECT $1,$2,$3,$4::timestamptz,$5::timestamptz,$6::integer,$7,$8::boolean FROM active" : "VALUES ($1,$2,$3,$4,$5,$6,$7,$8)"} RETURNING id`, values);
+    (user_id,digest_type,content,period_start,period_end,article_count,custom_prompt,is_test${snapshot?",modules_snapshot":""})
+    ${lease ? `SELECT $1,$2,$3,$4::timestamptz,$5::timestamptz,$6::integer,$7,$8::boolean${extra} FROM active` : `VALUES ($1,$2,$3,$4,$5,$6,$7,$8${extra})`} RETURNING id`, values);
   if (!row) throw new Error("Recap generation lease expired or was replaced; no recap published");
   if (lease?.recovery) lease.recovery.published=true;
   return row.id as string;

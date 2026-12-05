@@ -1,0 +1,67 @@
+import { marketWatchlistError } from "../lib/marketSettings.js";
+import { validateTemplate } from "./template.js";
+import { validateControl, uuid, type Schema as ControlSchema } from "../lib/mcpControlSchema.js";
+import { compatible, editionSchema, moduleSchema, type Schema } from "./registry.js";
+import { allowedRecordPath, validatePredicate } from "./predicate.js";
+import { invalid, kinds, type Actor, type EditionInput, type ModuleInput, type ImageSelector } from "./types.js";
+
+export function check(value:unknown,schema:ControlSchema) {
+  try { validateControl(value,schema); } catch { invalid("Invalid or unsupported recap setting"); }
+}
+export function checkId(value:unknown) { check(value,uuid); }
+export function checkActor(value:unknown):asserts value is Actor {
+  if(typeof value!=="string"||! /^(?:ui|migration|rollback|mcp:[A-Za-z0-9._:-]{1,150})$/.test(value)) invalid("Invalid revision actor");
+}
+export function validateEdition(value:unknown):Required<EditionInput> {
+  checkWithPredicates(value,editionSchema);
+  return {enabled:true,schedule:null,email_enabled:false,period_mode:"default",deduplicate:false,model:null,...value as EditionInput};
+}
+function selector(s:ImageSelector) {
+  if(!s.from.length||s.from.includes("record_field")&&!allowedRecordPath(s.record_field))invalid("Invalid image source");
+  if(s.record_field&&!allowedRecordPath(s.record_field))invalid("Unsupported record field");
+  if(s.caption_template?.replace(/{{(?:caption|alt|title|source)}}/g,"").match(/[{}]/))invalid("Unsupported caption field");
+}
+// Validate recursive predicate slots independently with one bounded traversal.
+function checkWithPredicates(value:unknown,schema:Schema) {
+  if(!schema || typeof schema!=="object") invalid("Invalid schema");
+  if("$ref" in schema){validatePredicate(value);return;}
+  if(schema.anyOf) {
+    for(const option of schema.anyOf){try{checkWithPredicates(value,option);return;}catch{/* another closed variant */}}
+    invalid("Invalid recap configuration");
+  }
+  if(schema.type==="object" && value && typeof value==="object" && !Array.isArray(value)){
+    const keys=Object.keys(value);
+    if(keys.some(k=>!Object.hasOwn(schema.properties??{},k))||schema.required?.some(k=>!Object.hasOwn(value,k))) invalid("Invalid recap fields");
+    for(const k of keys)checkWithPredicates(value[k],schema.properties[k]);
+  }else if(schema.enum){
+    if(!schema.enum.includes(value))invalid("Unsupported recap value");
+  }else if(schema.type==="array"){
+    if(!Array.isArray(value)||value.length>(schema.maxItems??100)||value.length<(schema.minItems??0)||
+      schema.uniqueItems&&new Set(value).size!==value.length)invalid("Invalid recap list");
+    for(const v of value)checkWithPredicates(v,schema.items);
+  }else check(value,schema as ControlSchema);
+}
+export function validateModule(value:unknown):Required<ModuleInput> {
+  const m=value as ModuleInput;
+  if(!m||!kinds.includes(m.kind)||!compatible[m.kind].includes(m.renderer))invalid("Invalid module kind or renderer");
+  checkWithPredicates(value,moduleSchema);
+  if(m.kind==="images"){
+    if(!m.image_selector || m.renderer!==(m.image_selector.mode==="gallery"?"image_gallery":"image_thumbnails"))invalid("Image selector must match renderer");
+    selector(m.image_selector);
+  }
+  if(m.kind!=="data_widget"&&m.widget_config || m.kind!=="images"&&m.image_selector || m.kind!=="custom"&&m.custom_ref)invalid("Unexpected configuration for module kind");
+  if(m.kind==="data_widget"&&m.widget_config&&((m.renderer==="weather")!==("locations" in m.widget_config)))invalid("Widget configuration does not match renderer");
+  if(m.renderer==="markets"&&marketWatchlistError(m.widget_config))invalid("Invalid market watchlist");
+  if(m.kind==="data_widget"&&!m.widget_config)invalid("Missing widget configuration");
+  if(m.kind==="custom"){
+    if(!m.custom_ref)invalid("Missing custom module");
+    if("declarative" in m.custom_ref){
+      const d=m.custom_ref.declarative;
+      if(!(d.template||d.prompt_snippet||m.prompt_snippet))invalid("Missing custom output");
+      if(d.selector)selector(d.selector);
+      if(d.template) validateTemplate(d.template);
+    }
+  }
+  return {emoji:null,enabled:true,position:0,placement:"body",prompt_snippet:null,always_include:false,
+    image_selector:null,widget_config:null,custom_ref:null,...m,inputs:{...m.inputs,sources:m.inputs?.sources??{},claim:m.inputs?.claim??"shared"}};
+}

@@ -1,13 +1,16 @@
+import { composeRecapPrompt, matchesBinding } from "../recapModules/compose.js";
+import { runtimeEditions, editionPreferences, generationEdition, moduleVisuals, renderWidgets, type RenderedWidget } from "../recapModules/runtime.js";
+import { extraCandidates } from "../recapModules/pool.js";
 import { readerOrigin } from "../lib/publicOrigins.js";
 import { userTimeZone } from "../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../lib/cloudResources.js";
 import type { UserPreferences, RecapSettings, RecapSourceFilters } from "../lib/userPreferences.js";
 import type { RecapArticle } from "../lib/recapCandidates.js";
-import { adapterRecaps, recapRules, suppliedPhotosFor } from "../adapters/registry.js";
+import { legacySystemPrompt, legacySectionBypassesType } from "../recapModules/legacyImport.js";
+import { adapterRecaps } from "../adapters/registry.js";
 import { Hono } from "hono";
 import { parseCustomRecapOptions, customRecapTypeDefaults, recapSourceType, customRecapWindow, type CustomRecapOptions } from "../lib/customRecapOptions.js";
-import { xRecapAttributionRule } from "../lib/xAttribution.js";
-import { compareRecapCandidates, buildRecapPresentationPolicy } from "../lib/feedRecapPolicy.js";
+import { compareRecapCandidates } from "../lib/feedRecapPolicy.js";
 import { fetchRecapCandidates } from "../lib/recapCandidates.js";
 import { requireAuth } from "../middleware/auth.js";
 import { query, queryOne, queryRows } from "../lib/db.js";
@@ -17,13 +20,13 @@ import {processingErrorDiagnostics,type ProcessingDiagnostics} from '../lib/proc
 import { evaluateAdminAlerts } from '../lib/adminAlerts.js';
 import { getModelPref, getUserPrefs } from "../lib/gemini.js";
 import { getSecret } from "../lib/secrets.js";
-import { DEFAULT_PROMPTS, CITATION_CONTRACT, BULLET_EMOJI_RULE, EPISODE_METADATA_RULE } from "../lib/prompts.js";
+import { DEFAULT_PROMPTS } from "../lib/prompts.js";
 import { prepareRecapVisuals, renderRecapEmailGallery, type RecapPhoto, type RecapVisuals } from "../lib/recapImages.js";
 import { DEFAULT_FEATURE_PROMPTS } from "../lib/featurePrompts.js";
 import { DEFAULT_MODEL_PREFERENCES, getRecapModelPreference } from "../lib/aiModels.js";
 import { htmlToRecapText, stripHtml } from "../lib/xml.js";
 import { callLLM } from "../lib/llm.js";
-import { appendRecapOutputLanguage, DEFAULT_RECAP_OUTPUT_LANGUAGE, publicRecapOutputLanguages, normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
+import { DEFAULT_RECAP_OUTPUT_LANGUAGE, publicRecapOutputLanguages, normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
 import {calendarWeekday,shiftCalendarDate,scheduleWallClock,scheduleCalendarDate,scheduledInstant} from "../lib/recapCalendar.js";
 import { loadRecapDeduplication } from "../lib/recapDeduplication.js";
 import { callRecapModel, publishRecap, releaseRecapGeneration, RecapGenerationDeadlineError, RECAP_WORK_MS, type RecapLease } from "../lib/recapGeneration.js";
@@ -155,7 +158,7 @@ export function episodeRecapContext(summary: unknown): string {
   return recapSourceText({ ai_summary: summary }, true);
 }
 
-export function buildRecapSourcePredicate(sourceFilters: RecapSourceFilters = {}, sourceTypes?: string[]): (article: RecapArticle) => boolean {
+export function buildRecapSourcePredicate(sourceFilters: RecapSourceFilters = {}, sourceTypes?: string[], legacy = true): (article: RecapArticle) => boolean {
   sourceFilters = customRecapTypeDefaults(sourceFilters, sourceTypes);
   const includeRss = sourceFilters.include_rss ?? true;
   const includeNewsletters = sourceFilters.include_newsletters ?? true;
@@ -179,7 +182,7 @@ export function buildRecapSourcePredicate(sourceFilters: RecapSourceFilters = {}
     if (article.include_in_recaps === false) return false;
     if (article.feed_type === "story") return sourceFilters.include_stories ?? true;
     // Dedicated sections bypass type toggles, but not the per-feed switch.
-    if (article.recap_section && !suppliedPhotosFor(article.recap_section)) return true;
+    if (legacy && legacySectionBypassesType(article)) return true;
     if (article.feed_type === "notes") return includeNotes;
     if (article.feed_url?.startsWith("bookmarks://")) return includeBookmarks;
     if (article.feed_type === "youtube") {
@@ -511,7 +514,8 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
     for (const uid of userIds) {
       try {
-        const userPrefs = await getUserPrefs(uid);
+        const editions = await runtimeEditions(uid);
+        const userPrefs = editionPreferences(await getUserPrefs(uid), editions);
         const timeZone = userTimeZone(userPrefs, scheduleTimeZone);
         const { zurichHour: hour, zurichDate: localDate, zurichDayIndex: dayIndex } = getZurichTime(now, timeZone);
         if(isCron&&!isRecapJob())await pruneRecapRecovery(uid,[...Object.keys(DEFAULT_SCHEDULES),...Object.keys(userPrefs.recaps||{}),'custom']);
@@ -542,7 +546,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
           digestTypesToRun = [explicitDigestType];
         } else {
           digestTypesToRun = [];
-          const builtInIds = Object.keys(DEFAULT_SCHEDULES);
+          const builtInIds = editions.length ? [] : Object.keys(DEFAULT_SCHEDULES);
           const customIds = Object.keys(userPrefs.recaps || {}).filter((k: string) => userPrefs.recaps[k]?.isCustom);
           const recapIds = explicitDigestType ? [explicitDigestType] : new Set([...builtInIds, ...customIds]);
           for (const recapId of recapIds) {
@@ -571,6 +575,9 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
         }
 
         for (const digestType of digestTypesToRun) {
+          const definition = await generationEdition(uid, digestType, editions);
+          if (editions.length && (!definition || isCron && definition.edition.enabled === false)) continue;
+          const mainSnippet = definition?.modules.find(m => m.enabled && m.kind === "prose" && m.renderer === "prose_sections")?.prompt_snippet;
           const isTest = !isCron && !body.scheduled && digestType !== "custom";
           const failureJob = `${isTest ? "recap-test" : "recap"}:${digestType}`;
           let generationLease: RecapLease | null = null;
@@ -616,13 +623,14 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               }
             }
 
-            const digestModel = getRecapModelPreference(userPrefs, digestType);
+            const digestModel = definition?.edition.model || getRecapModelPreference(userPrefs, digestType);
             if(!isTest&&!customPrompt&&digestType!=='custom') {
               const existing=await queryOne(`SELECT id FROM digests WHERE user_id=$1 AND digest_type=$2 AND NOT is_test AND period_end >= $3 LIMIT 1`,[uid,digestType,periodEnd.toISOString()]);
               if(existing){results.push({userId:uid,digestType,status:'skipped',reason:'already exists'});continue;}
             }
             const slot=isTest||digestType==='custom'?null:periodEnd.toISOString();
             const config=recapFingerprint({version:1,model:digestModel,recap:userPrefs.recaps?.[digestType],
+              ...(definition ? {moduleVersions:definition.modules.map(m=>[m.id,m.version])} : {}),
               ...(timeZone !== scheduleTimeZone ? {timeZone} : {}),
               prompts:userPrefs.custom_prompts,sourceFilters:userPrefs.recap_source_filters,fallback:userPrefs.ai_fallback});
             const background=recapModelBudget(digestModel,'recap')>RECAP_MODEL_MS;
@@ -684,14 +692,15 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               fetchRecapCandidates(uid, periodStart, periodEnd, false, normalArticleLimit, digestType === "custom" ? customOptions.sourceTypes : undefined),
               fetchRecapCandidates(uid, periodStart, periodEnd, true, signalArticleLimit, digestType === "custom" ? customOptions.sourceTypes : undefined),
             ]);
-            const articles = [...(normalArticles || []), ...(signalArticles || [])]
+            const material = definition ? await extraCandidates(uid,periodStart,periodEnd,definition.modules) : [];
+            const articles = [...(normalArticles || []), ...(signalArticles || []), ...material]
               .sort(compareRecapCandidates);
 
             const sourceFiltered = (articles || []).filter(
-              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined),
+              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined, !definition),
             );
 
-            const recapFocus = customPrompt
+            const recapFocus = customPrompt || mainSnippet
               || userPrefs.recaps?.[digestType]?.customPrompt?.trim()
               || DEFAULT_PROMPTS[digestType]
               || DEFAULT_PROMPTS.custom_recap_fallback;
@@ -708,10 +717,13 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               generationLease,
             );
             const signalIds = new Set(signalKept.map((a) => a.id));
-            const filtered = sourceFiltered.filter(
+            const gated = sourceFiltered.filter(
               (a) => a.recap_signal_only !== true || signalIds.has(a.id),
             );
 
+            const filtered = definition && (definition.modules.length || digestType !== "custom")
+              ? gated.filter(item=>definition.modules.some(m=>m.enabled && m.kind!=="data_widget" && matchesBinding(m,item)))
+              : gated;
             const regularArticles = filtered.filter((a) => a.feed_type !== "youtube" && a.feed_type !== "podcast");
             const youtubeArticles = filtered.filter((a) => a.feed_type === "youtube");
             const youtubeWithSummaries = youtubeArticles.filter(hasCompletedEpisodeSummary);
@@ -721,7 +733,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const podcastWithout = podcastArticles.filter((a) => !hasCompletedEpisodeSummary(a));
             const allArticles = [...regularArticles, ...youtubeWithout, ...podcastWithout];
 
-            if (allArticles.length === 0 && youtubeWithSummaries.length === 0 && podcastWithSummaries.length === 0) {
+            if (!definition && allArticles.length === 0 && youtubeWithSummaries.length === 0 && podcastWithSummaries.length === 0) {
               await publishRecap({ userId: uid, type: digestType, content: JSON.stringify({ text: "No articles found for this period.", refs: [], ...(digestType === "custom" ? { custom_options: { ...customOptions, lookbackHours: periodLookbackHours } } : {}) }),
                 periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), articleCount: 0, customPrompt, isTest }, generationLease);
               results.push({ userId: uid, digestType, status: "empty" });
@@ -735,7 +747,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             let candidateArticles = allArticles;
             if (isTopical && allArticles.length > 100) {
               const topicText =
-                customPrompt ||
+                customPrompt || mainSnippet ||
                 userPrefs.recaps?.[digestType]?.customPrompt?.trim() ||
                 DEFAULT_PROMPTS[digestType] ||
                 "";
@@ -759,11 +771,17 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
             // One deterministic image/ref path for cached publisher galleries
             // and explicitly configured, delivered Agent News photographs.
-            const recapVisuals = await prepareRecapVisuals(candidateArticles);
+            const pool = [...candidateArticles, ...youtubeWithSummaries, ...podcastWithSummaries];
+            const deduplication = await loadRecapDeduplication(uid, digestType, userPrefs.recaps?.[digestType], now);
+            const composed = definition && composeRecapPrompt(definition.edition, definition.modules, pool, {
+              language:userPrefs.recap_output_language, deduplication, user:"",
+              defaultPrompt:customPrompt ? DEFAULT_PROMPTS.custom_topic : undefined,
+            });
+            const recapVisuals = composed ? await moduleVisuals(definition.modules, composed.claims, pool) : await prepareRecapVisuals(candidateArticles);
             const articleRefs = candidateArticles.map((a, i: number) => ({
               ref: i + 1, title: a.title, source: a.feed_title || "Unknown", url: a.url, articleId: a.id,
               ...recapVisuals[i],
-              recapSection: a.recap_section || undefined,
+              recapSection: definition ? undefined : a.recap_section || undefined,
             }));
 
             const ytOffset = candidateArticles.length;
@@ -778,6 +796,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 articleRefs.push({
                   ref: ytOffset + i + 1, title: yt.title, source: yt.feed_title || "Unknown", url: yt.url, articleId: yt.id,
                   imageUrl: undefined, imageUrls: undefined, recapSection: undefined, gallery: undefined,
+                  ...(composed ? recapVisuals[ytOffset + i] : {}),
                 });
               }
             }
@@ -794,6 +813,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 articleRefs.push({
                   ref: podcastOffset + i + 1, title: episode.title, source: episode.feed_title || "Unknown", url: episode.url, articleId: episode.id,
                   imageUrl: undefined, imageUrls: undefined, recapSection: undefined, gallery: undefined,
+                  ...(composed ? recapVisuals[podcastOffset + i] : {}),
                 });
               }
             }
@@ -830,48 +850,13 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               userMessage = `Here are ${totalArticleCount} sources:\n\n${sourceFocus}${recapSources}\n\nCreate the recap.`;
             }
 
-            // Enforce the [[N]] citation contract on every prompt — custom user prompts
-            // don't inherit SHARED_RULES, so without this they emit unlinkable citations.
-            // Same for the emoji-per-bullet rule (the renderers use it as the marker).
-            systemPrompt = `${systemPrompt}${CITATION_CONTRACT}${BULLET_EMOJI_RULE}`;
-
-            const hasMetadataOnlyEpisodes = candidateArticles.some(
-              (article) => (article.feed_type === "youtube" || article.feed_type === "podcast") && !hasCompletedEpisodeSummary(article),
-            );
-            if (hasMetadataOnlyEpisodes) systemPrompt += EPISODE_METADATA_RULE;
-
-            // Gallery-feed rule, appended dynamically for the same reason as the
-            // citation contract: custom prompts are frozen snapshots of an old
-            // default and never receive template additions. Keyed on the pool
-            // actually containing rehosted gallery articles (the same
-            // cached-image-URL marker the thumbnail renderer keys on), so it
-            // costs no prompt tokens when irrelevant — and for topical recaps
-            // the stage-1 relevance filter has already dropped off-topic car
-            // articles, which makes this self-regulating there too.
-            // A cached-image article with a recap_section drives its OWN section
-            // (📸 Bilder der Woche); cached-image articles WITHOUT one keep the
-            // legacy 🚗 New Cars behaviour. Mutually exclusive, so SRF photos
-            // never become "cars" and vice-versa.
-            for (const rule of recapRules) {
-              if (candidateArticles.some(rule.matches)) systemPrompt += `\n\n${rule.heading}:\n${rule.prompt}`;
+            if (composed) {
+              systemPrompt = composed.system;
+              userMessage += composed.user;
+            } else {
+              systemPrompt = legacySystemPrompt(systemPrompt, pool, {language:userPrefs.recap_output_language,deduplication});
+              userMessage += deduplication?.context ?? "";
             }
-
-            // A source-heavy model may mirror the dominant input language even
-            // when the editable prompt happens to be English. Compile the user's
-            // explicit language policy last so defaults and old custom prompts
-            // behave identically without silently rewriting saved prompt text.
-            systemPrompt += buildRecapPresentationPolicy([...candidateArticles, ...youtubeWithSummaries, ...podcastWithSummaries]);
-            if (candidateArticles.some((article) => article.feed_type === "agent_news")) {
-              systemPrompt += "\nAGENT NEWS TIMESTAMPS: Received by GoodBrief determines this report's arrival window; Published may be the earlier original X/source timestamp. A delayed delivery is eligible in its receipt window, not retroactively in an already finished recap. Do not describe the underlying event as new today merely because it was received today. Apply the same material-change/deduplication rules to both timestamps; never invent an updated publication date.";
-            }
-            systemPrompt += xRecapAttributionRule(candidateArticles);
-            if(candidateArticles.some((a)=>a.content_source==='story_update'||a.feed_type==='story'))systemPrompt+='\nFOLLOWED STORY UPDATES: Treat these as synthesized research, not independent corroboration. Merge overlapping findings with their underlying source articles rather than counting or summarizing the same event twice. Preserve the report’s caveats, observation dates and forecasts-versus-facts distinctions.';
-            const deduplication = await loadRecapDeduplication(uid, digestType, userPrefs.recaps?.[digestType], now);
-            if (deduplication) {
-              systemPrompt += deduplication.system;
-              userMessage += deduplication.context;
-            }
-            systemPrompt = appendRecapOutputLanguage(systemPrompt, userPrefs.recap_output_language);
 
             const sourceOffset = userMessage.indexOf(recapSources);
             const prepareTextInput = createRecapInputPreparer({ sources: recapInputs, system: systemPrompt, userId: uid,
@@ -889,7 +874,9 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             let rawContent: string;
             let inputBudget: Record<string, unknown> | undefined;
             let finishReason: string | undefined;
-            try {
+            if (composed && !pool.length) {
+              rawContent = "No articles found for this period.";
+            } else try {
               const r = await recapStep(generationLease,"final",{model:digestModel,systemPrompt,userMessage,recapInputs},()=>callRecapModel({
                 model: digestModel,
                 system: systemPrompt,
@@ -956,12 +943,18 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             }
             if (incompleteRecapFinish(finishReason)) throw new Error("Recap stopped at the model output limit; no partial recap published");
             const validRefNums = new Set<number>(articleRefs.map((r) => r.ref as number));
-            const content = normalizeCitations(rawContent, validRefNums);
+            const prose = normalizeCitations(rawContent, validRefNums);
+            const blocks = composed?.blocks ?? [];
+            const content = [...blocks.filter(b=>b.placement==="header").map(b=>b.text),prose,...blocks.filter(b=>b.placement!=="header").map(b=>b.text)].join("\n\n");
 
             // Fetch programmatic weather/stock data for morning/evening
             let weatherData: WeatherData[] | undefined;
             let stockData: StockData[] | undefined;
-            if (digestType === "morning" || digestType === "evening") {
+            const renderedWidgets = composed ? await renderWidgets(composed.widgets) : undefined;
+            if (renderedWidgets) {
+              weatherData = renderedWidgets.flatMap(w=>w.renderer==="weather"?w.data:[]);
+              stockData = renderedWidgets.flatMap(w=>w.renderer==="markets"?w.data:[]);
+            } else if (digestType === "morning" || digestType === "evening") {
               const extras = userPrefs.recap_extras?.[digestType];
               if (extras?.weather?.enabled) {
                 const allLocs: WeatherLocation[] = userPrefs.weather?.locations || [];
@@ -988,6 +981,8 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const digestObj: Record<string, unknown> = { text: content, refs: articleRefs };
             if (userPrefs.recaps?.[digestType]?.label) digestObj.title = userPrefs.recaps[digestType].label;
             if (digestType === "custom") digestObj.custom_options = { ...customOptions, lookbackHours: periodLookbackHours };
+            if (renderedWidgets) digestObj.widgets = renderedWidgets;
+            if (composed?.notes.length) digestObj.module_notes = composed.notes;
             if (inputBudget) digestObj.input_budget = inputBudget;
             if (finishReason) digestObj.finish_reason = finishReason;
             if (deduplication) digestObj.deduplication = deduplication.metadata;
@@ -996,7 +991,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const digestContent = JSON.stringify(digestObj);
 
             const digestId = await publishRecap({ userId: uid, type: digestType, content: digestContent, periodStart: periodStart.toISOString(),
-              periodEnd: periodEnd.toISOString(), articleCount: totalArticleCount, customPrompt, isTest }, generationLease);
+              periodEnd: periodEnd.toISOString(), articleCount: totalArticleCount, customPrompt, isTest, modulesSnapshot:composed?.modulesUsed }, generationLease);
             await resolveProcessingFailure(uid, failureJob);
 
             // Send email if enabled
@@ -1004,7 +999,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             console.log(`Digest ${digestType} for ${uid}: emailEnabled=${emailEnabled}, customPrompt=${!!customPrompt}`);
             if (emailEnabled && digestType !== "custom" && !customPrompt) {
               const userEmail = c.get("userEmail") || "";
-              await sendDigestEmail(uid, digestType, content, articleRefs, allArticles, now, userPrefs, userEmail, weatherData, stockData, digestId, isCron, isTest);
+              await sendDigestEmail(uid, digestType, content, articleRefs, allArticles, now, userPrefs, userEmail, weatherData, stockData, digestId, isCron, isTest, renderedWidgets);
             }
 
             results.push({ userId: uid, digestType, status: "ok", articleCount: totalArticleCount, digestId, isTest });
@@ -1049,6 +1044,7 @@ export async function sendDigestEmail(
   digestId?: string,
   automatic = false,
   isTest = false,
+  widgets?: RenderedWidget[],
 ) {
   try {
     console.log(`sendDigestEmail: starting for user ${userId}, type ${digestType}, callerEmail=${callerEmail}`);
@@ -1207,18 +1203,21 @@ export async function sendDigestEmail(
     const podcastChip = digestId
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
       : "";
+    const widgetHtml = (header:boolean) => widgets?.filter(w=>(w.placement==="header")===header)
+      .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data.map(location=>({...location,city:escapeHtml(location.city)}))):stocksEmailHtml(w.data)).join("") ?? "";
     const htmlBody = `<!DOCTYPE html>
 <html lang="${emailLanguage}" dir="ltr"><head><title>${escapeHtml(recapLabel)}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:0 auto;padding:24px 16px;color:#111;background:#fff">
   <div lang="${emailLanguage}" dir="ltr">
   <div style="display:flex;align-items:center;gap:10px;margin:0 0 4px;flex-wrap:wrap">
-    <h1 style="font-size:20px;font-weight:700;margin:0">${recapLabel}</h1>
+    <h1 style="font-size:20px;font-weight:700;margin:0">${escapeHtml(recapLabel)}</h1>
     ${podcastChip}
   </div>
   <p style="font-size:12px;color:#888;margin:0 0 20px">${formattedDate}</p>
-  <div style="line-height:1.6;font-size:14px">${rawText}</div>
-  ${weatherData ? weatherEmailHtml(weatherData) : ""}
-  ${stockData ? stocksEmailHtml(stockData) : ""}
+  <div style="line-height:1.6;font-size:14px">${widgetHtml(true)}${rawText}</div>
+  ${widgetHtml(false)}
+  ${!widgets && weatherData ? weatherEmailHtml(weatherData) : ""}
+  ${!widgets && stockData ? stocksEmailHtml(stockData) : ""}
   ${refsHtml ? `<hr style="border:none;border-top:1px solid #eee;margin:24px 0"><h3 style="font-size:12px;color:#666;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em">Sources</h3><ul style="list-style:none;padding:0;margin:0">${refsHtml}</ul>` : ""}
   <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="${reader}" style="color:#bbb">${new URL(reader).host}</a></p>
   </div>
