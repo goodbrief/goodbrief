@@ -1,4 +1,6 @@
-import { adapterEngineMode } from "./lib/cloudResources.js";
+import { mountAuthoringRoutes } from "./adapterEngine/authoring/routes.js";
+import { recordSearchRoutes } from "./adapterEngine/routes.js";
+import { searchRecords } from "./adapterEngine/recordSearch.js";
 import { requireAuth } from "./middleware/auth.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -92,13 +94,8 @@ app.route("/api/podcast", podcastRoutes);
 app.route("/api/tts", ttsRoutes);
 app.route("/api/publications", publicationRoutes);
 app.route("/api/mcp", mcpUserRoutes);
-if (adapterEngineMode() !== "off") {
-  const { mountAuthoringRoutes } = await import("./adapterEngine/authoring/routes.js");
-  const { recordSearchRoutes } = await import("./adapterEngine/routes.js");
-  const { searchRecords } = await import("./adapterEngine/recordSearch.js");
-  app.route("/api/adapter-records", recordSearchRoutes(searchRecords, requireAuth));
-  mountAuthoringRoutes(app, { gate: true, requireAuth });
-}
+app.route("/api/adapter-records", recordSearchRoutes(searchRecords, requireAuth));
+mountAuthoringRoutes(app, { requireAuth });
 // Standards-based remote MCP + OAuth discovery live at the API origin root so
 // Grok, Cursor, Claude, and ChatGPT can discover the authorization server from
 // the protected resource URL without a separate proxy or shared credential.

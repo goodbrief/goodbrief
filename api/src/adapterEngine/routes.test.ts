@@ -1,6 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAdapterRecordRoutes, mountAdapterRecordRoutes } from "./routes.js";
+import { describe, expect, it, vi } from "vitest";
+import { mountAdapterRecordRoutes } from "./routes.js";
 import { id, MemoryRecordStore, other, owner, record } from "./testing/recordStore.js";
 
 const path = "/api/adapter-records";
@@ -15,28 +15,12 @@ function setup(user = owner, store = new MemoryRecordStore()) {
     await next();
   };
   const app = new Hono();
-  mountAdapterRecordRoutes(app, { store, requireAuth, gate: true });
+  mountAdapterRecordRoutes(app, { store, requireAuth });
   return { app, store, requireAuth, get: (query: string) => app.request(path + query) };
 }
 
-afterEach(() => vi.unstubAllEnvs());
 
 describe("adapter record routes", () => {
-  it("leaves the router and mount empty by default and when explicitly disabled", () => {
-    const { store, requireAuth } = setup();
-    // The environment alone never enables the routes; only an explicit resolved gate does.
-    for (const setting of [undefined, "false", "unexpected", "true", "on"]) {
-      vi.stubEnv("ADAPTER_ENGINE", setting);
-      for (const gate of [undefined, false]) {
-        const options = { store, requireAuth, gate };
-        const app = new Hono();
-        mountAdapterRecordRoutes(app, options);
-        expect(app.routes).toEqual([]);
-        expect(createAdapterRecordRoutes(options).routes).toEqual([]);
-      }
-    }
-  });
-
   it.each(["anonymous", "", "cron"])("requires an authenticated user on every route (%s)", async user => {
     const { app } = setup(user);
     for (const suffix of ["", "/search?q=entry", "/" + id(21)]) {

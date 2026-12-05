@@ -2,7 +2,7 @@ import { resolvedPreview, type CardResolutions } from "./listingLinks.js";
 import { identity, observationKey } from "./identity.js";
 import { limits } from "./limits.js";
 import { lockedLease, type Lease } from "./leases.js";
-import { requireEngine, transaction } from "./persistence.js";
+import { transaction } from "./persistence.js";
 import { attachIdentities, saveObservations, type RecordBinding } from "./observations.js";
 import { projectCurrent, projectIssue } from "./recordProjection.js";
 import type { PreviewResult } from "./types.js";
@@ -13,7 +13,7 @@ export function upsertRecords(owner: string, lease: Lease, result: PreviewResult
     const binding = await lockedLease(c, owner, lease);
     if (result.items.length > limits.items || result.items.length !== result.identityKeys.length)
       throw new Error("Invalid preview results");
-    const shadow = requireEngine() === "shadow" || binding.shadow || binding.mode === "shadow";
+    const shadow = binding.shadow || binding.mode === "shadow";
     const pinned = binding as RecordBinding;
     let published = { inserted: 0, articlesInserted: 0 };
     if (shadow && links) result = resolvedPreview(pinned.definition, result, links, () => new Date(binding.started_at).valueOf());

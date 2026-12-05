@@ -1,15 +1,7 @@
 import type { PoolClient } from "pg";
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { acquireBoundedClient } from "../lib/boundedReadDb.js";
 
-export function requireEngine() {
-  const mode = adapterEngineMode();
-  if (mode === "off") throw new Error("Adapter ingestion is disabled");
-  return mode;
-}
-
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  requireEngine();
   const client = await acquireBoundedClient();
   let discard = false;
   try {

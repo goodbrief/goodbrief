@@ -3,7 +3,7 @@ title: "How do data-driven adapters process a feed?"
 sidebar:
   label: Definitions and ingestion
 description: "Follow a pinned definition from a matched email or crawl to an issue, its child records and listing history."
-answer: "The declarative adapter engine is experimental. ADAPTER_ENGINE defaults to off. In shadow or on mode, owners can propose and test definitions, confirm a version and bind a feed through the API."
+answer: "The declarative adapter engine is experimental. Owners can propose and test definitions, confirm a version and bind a feed through the API."
 ---
 
 ## Read a definition
@@ -29,17 +29,18 @@ A newsletter can use `"notApplicable":{"subject":["Account update"],"body":["Mon
 
 Set `extract.expectedCount.zeroIsFailure` to `whenExpected` to retry a bulletin that promises listings and yields zero accepted cards. Choose `whenLinksPresent` to also treat an allowed HTML anchor as evidence. A genuine empty bulletin can still publish when it meets the empty rule. Active runs retry after one and two minutes, with three claims total. Shadow runs record the failure immediately and ordinary delivery continues. [Listing alert with price, area, rooms and city](https://github.com/goodbrief/goodbrief/blob/main/api/src/adapterEngine/examples/listing-alert.definition.json)
 
-## Deployment gate and publication
+## Feed bindings and publication
 
-Set `ADAPTER_ENGINE` on the API. A binding associates an owned feed with a pinned definition version, publication mode and search choice. To create a version and optionally bind a feed, test a proposal and confirm the exact reviewed content in an owner session. [Owner-reviewed authoring](/adapters/authoring/)
+A binding associates an owned feed with a pinned definition version, publication mode and search choice. To create a version and optionally bind a feed, test a proposal and confirm the exact reviewed content in an owner session. [Owner-reviewed authoring](/adapters/authoring/)
 
 To promote a shadow binding, propose the same candidate as an edit with its `definitionId` and current `baseRevision`. Test the edit, mint a receipt with `binding.mode` set to `active` and the same `feedId`, `publishMode` and `includeInSearch`, then confirm. The binding keeps its ID and moves to the new version.
 
-| API setting | What happens to an eligible delivery |
+| Feed binding | What happens to an eligible delivery |
 | --- | --- |
-| `off` (also unset or empty) | Ordinary mail and crawler processing. The engine collection and worker routes are absent. |
-| `shadow` | A bound feed records its preview and counts on success or its error class on failure. Ordinary mail and crawling continue in either case. Unbound feeds use ordinary ingestion. |
-| `on` | An active binding publishes. A shadow binding uses the same fail-open behaviour as shadow mode. Unbound feeds use ordinary ingestion. |
+| Unbound | Ordinary mail and crawler processing. |
+| Shadow | The feed records a preview and counts on success or an error class on failure. Ordinary mail and crawling continue. |
+| Active | The binding owns publication and can pass recognized ordinary mail to the newsletter handler. |
+| Paused | The feed skips adapter work and retains its history. |
 
 With `publish.mode: "items"`, each identity can have its own article. With `"issue"`, one delivery publishes one issue article with a child record per distinct resolved listing in that issue. Each child has the issue’s `article_id`. A recognized empty issue can publish an article with zero children. A later email can have its own child for the same listing. The publication transaction checks the lease and saves records, article and checkpoint together. [Ingestion and replay details](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#opt-in-ingestion)
 
@@ -59,17 +60,17 @@ Issue articles keep pending cards in input order with a Pending label and escape
 
 ## Listing view
 
-`view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. With the engine in shadow or on, open a newsletter or crawler feed and choose **Listings** in the feed header. The button appears after the reader finds published records for that feed’s listing definition. Registered newsletter views keep their own navigation. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
+`view.listing` names a version 1 card layout with a label, title field and optional subtitle, price, image, link and badges. It can declare enum, range, text and time-window filters, a deduplication toggle and summary, grouped-table, time-series, trend or histogram blocks. The host passes coerced records, reader state, clock, time zone and URL policy to `computeListingView`. Filters run before deduplication. Statistics cover all matching records, even if only one page of cards is visible. Open a newsletter or crawler feed and choose **Listings** in the feed header. The button appears after the reader finds published records for that feed’s listing definition. Registered newsletter views keep their own navigation. [Listing view contract](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#offline-listing-view)
 
 ## Routes and connector reads
 
-With the engine in `shadow` or `on`, the normal feed-sync cron can service the queue. A cron-authenticated `POST /api/content/adapter-engine/process-next` processes at most one ready run. An authenticated owner can request replay with `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N` using the terminal run’s generation.
+The normal feed-sync cron can service the queue. A cron-authenticated `POST /api/content/adapter-engine/process-next` processes at most one ready run. An authenticated owner can request replay with `POST /api/content/adapter-engine/runs/:id/reprocess?generation=N` using the terminal run’s generation.
 
 An MCP connection with `articles:read` can discover the `adapter_record` collection with `describe_library`. Use `list_library_records` with `collection: "adapter_record"` and an optional `feed_id` or `article_id` (the issue parent). Page with the returned `next_cursor` as `cursor`, then pass a returned `uri` to `fetch` for the full projection. Global search honors the binding’s search choice. Shadow previews are stored on the run. [MCP library reads](/reference/api-and-records/)
 
-In shadow and on modes, `GET /api/adapter-records/search` searches the signed-in owner's records. Supply literal `q` or up to eight typed `filters` as a JSON query parameter. Scope filters with `binding_id` or `feed_id`. Price, area and rooms accept numeric bounds, and city supports literal `contains` when the definition marks these fields filterable. Results include typed facts and the verified `canonical_url`. Continue with `next_cursor` to page by creation time and record ID. [HTTP search parameters](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#adapter-record-access)
+`GET /api/adapter-records/search` searches the signed-in owner's records. Supply literal `q` or up to eight typed `filters` as a JSON query parameter. Scope filters with `binding_id` or `feed_id`. Price, area and rooms accept numeric bounds, and city supports literal `contains` when the definition marks these fields filterable. Results include typed facts and the verified `canonical_url`. Continue with `next_cursor` to page by creation time and record ID. [HTTP search parameters](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#adapter-record-access)
 
-The full standalone router supports the following integration contract when explicitly mounted with a store and `gate: true`.
+The full standalone router supports the following integration contract when explicitly mounted with a store.
 
 | HTTP under `/api/adapter-records` | MCP tool with `articles:read` | Inputs |
 | --- | --- | --- |

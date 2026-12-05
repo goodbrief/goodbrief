@@ -1,4 +1,4 @@
-import { adapterEngineMode } from "../lib/cloudResources.js";
+import { digestParts } from "../adapterEngine/identity.js";
 import { storageBuckets } from "../lib/storageBuckets.js";
 import type { FeedRow } from "../feeds/types.js";
 import { adapters } from "../adapters/registered.js";
@@ -30,6 +30,12 @@ export const contentRoutes = new Hono();
 function extractImageFromHtml(html: string): string | null {
   const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
   return match?.[1] || null;
+}
+
+function headerMessageId(headers?: Record<string, unknown>): string | undefined {
+  if (!headers || typeof headers !== "object") return;
+  const entry = Object.entries(headers).find(([name]) => name.toLowerCase() === "message-id");
+  if (typeof entry?.[1] === "string") return entry[1];
 }
 
 async function newsletterFeedForRecipients(toList: string[]): Promise<FeedRow | null> {
@@ -156,7 +162,7 @@ contentRoutes.post("/newsletter", async (c) => {
           // Extract headers if available
           if (emailContent.headers && typeof emailContent.headers === "object") {
             emailHeaders = emailContent.headers;
-            messageId = emailContent.headers["message-id"] || emailContent.headers["Message-ID"] || emailContent.headers["Message-Id"] || null;
+            messageId = headerMessageId(emailHeaders) || null;
           }
           // Resend also provides message_id at top level sometimes
           if (!messageId && emailContent.message_id) messageId = emailContent.message_id;
@@ -184,23 +190,19 @@ contentRoutes.post("/newsletter", async (c) => {
     }
 
     stage = "persist";
-    let shadowRunId: string | undefined;
-    if (adapterEngineMode() !== "off") {
-      const { routeMail } = await import("../adapterEngine/worker.js");
-      const delivery = await routeMail(feed.user_id, feed.id, {
-        contentUnavailable, observedAt: publishedAt, eventId: svixHeaders["svix-id"],
-        messageId: messageId || emailData.message_id || emailId || svixHeaders["svix-id"],
-        sender: fromEmail || "", subject: subject || "", html: htmlBody, text: textBody,
-      });
-      if (typeof delivery === "object") {
-        shadowRunId = delivery.shadowRunId;
-        // Redelivery without a signed date must reuse the first archive date for deduplication.
-        if (useReceiptTime && delivery.receivedAt && Number.isFinite(Date.parse(delivery.receivedAt))) {
-          publishedAt = new Date(delivery.receivedAt).toISOString();
-        }
-      }
-      if (delivery === "queued") return c.json({ success: true, queued: true });
-      if (delivery === "paused") return c.json({ success: true, skipped: true, reason: "Adapter binding paused" });
+    const mailMessageId = messageId || emailData.message_id || headerMessageId(emailData.headers);
+    const eventId = svixHeaders["svix-id"];
+    const deliveryId = mailMessageId || emailId || eventId
+      || digestParts(feed.id, subject || "", emailDate || "", htmlBody, textBody);
+    const { routeMail } = await import("../adapterEngine/worker.js");
+    const delivery = await routeMail(feed.user_id, feed.id, {
+      contentUnavailable, observedAt: publishedAt, eventId, messageId: deliveryId,
+      sender: fromEmail || "", subject: subject || "", html: htmlBody, text: textBody,
+    });
+    if (delivery === "queued") return c.json({ success: true, queued: true });
+    if (delivery === "paused") return c.json({ success: true, skipped: true, reason: "Adapter binding paused" });
+    if (useReceiptTime && delivery?.receivedAt && Number.isFinite(Date.parse(delivery.receivedAt))) {
+      publishedAt = new Date(delivery.receivedAt).toISOString();
     }
     // Structured newsletter workers claim the queued row after webhook acknowledgement.
     if (newsletterFor(feed.feed_subtype)) {
@@ -214,7 +216,12 @@ contentRoutes.post("/newsletter", async (c) => {
       return c.json({ success: true, queued: true });
     }
 
-    const articleUrl = `newsletter://${feed.id}/${shadowRunId ?? Date.now()}`;
+    const prefix = `newsletter://${feed.id}/`;
+    const keyKind = mailMessageId ? "message" : emailId ? "receiving" : eventId ? "event" : "content";
+    const articleUrl = prefix + digestParts(keyKind, deliveryId);
+    const previousRunUrl = delivery ? prefix + delivery.shadowRunId : null;
+    const archiveMessageId = typeof mailMessageId === "string" && mailMessageId.length <= 1024 && !mailMessageId.includes("\0")
+      ? mailMessageId : null;
 
     const content = htmlBody
       ? await sanitizeEmailHtml(htmlBody)
@@ -226,12 +233,21 @@ contentRoutes.post("/newsletter", async (c) => {
     const excerpt = htmlBody ? newsletterPreview(htmlBody) : truncatePreview(normalizePreviewText(textBody || ""));
     const imageUrl = htmlBody ? extractImageFromHtml(htmlBody) : null;
 
+    // Keep a previously published URL when the archive or run identifies its article.
     const insertedArticle = await queryOne(
       `INSERT INTO articles (feed_id, user_id, title, excerpt, content, url, image_url, published_at, content_source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'newsletter')
+       VALUES ($1, $2, $3, $4, $5, COALESCE(
+         (SELECT a.url FROM newsletter_raw_emails r JOIN articles a
+            ON a.id=r.article_id AND a.feed_id=r.feed_id AND a.user_id=r.user_id
+          WHERE r.feed_id=$1 AND r.user_id=$2 AND (r.message_id=$9 OR r.resend_email_id=$10)
+            AND a.content_source='newsletter'
+          ORDER BY r.created_at,r.id LIMIT 1),
+         (SELECT url FROM articles WHERE user_id=$2 AND feed_id=$1 AND url=$11 AND content_source='newsletter'),
+         $6), $7, $8, 'newsletter')
        ON CONFLICT (user_id, url) DO UPDATE SET title = EXCLUDED.title, content = EXCLUDED.content
-       RETURNING id`,
-      [feed.id, feed.user_id, articleTitle, excerpt, content, articleUrl, imageUrl, publishedAt],
+       RETURNING id, published_at`,
+      [feed.id, feed.user_id, articleTitle, excerpt, content, articleUrl, imageUrl, publishedAt,
+        archiveMessageId, emailId || null, previousRunUrl],
     );
 
     // Store raw email for all newsletters (for future reprocessing / deduplication)
@@ -240,8 +256,8 @@ contentRoutes.post("/newsletter", async (c) => {
         `INSERT INTO newsletter_raw_emails (feed_id, article_id, user_id, subject, html_body, text_body, email_date, status, listing_count, message_id, headers, from_email, resend_email_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'done', $8, $9, $10, $11, $12)
          ON CONFLICT DO NOTHING`,
-        [feed.id, insertedArticle?.id, feed.user_id, subject, htmlBody, textBody, publishedAt, 0,
-         messageId, emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
+        [feed.id, insertedArticle.id, feed.user_id, subject, htmlBody, textBody, insertedArticle.published_at, 0,
+         archiveMessageId, emailHeaders ? JSON.stringify(emailHeaders) : null, fromEmail || null, emailId || null],
       );
     } catch {
       console.warn("Newsletter recovery copy could not be stored");
@@ -256,40 +272,38 @@ contentRoutes.post("/newsletter", async (c) => {
   }
 });
 
-if (adapterEngineMode() !== "off") {
-  function validRun(id: string, generation: number) {
-    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
-      Number.isInteger(generation) && generation >= 1 && generation <= 2147483647;
-  }
-  contentRoutes.post("/adapter-engine/runs/:id/reprocess", requireAuth, async c => {
-    const owner = c.get("userId");
-    if (!owner || c.get("isCron") || internalRequestOwner(c.req.raw))
-      return c.json({ error: "An authenticated owner session is required" }, 403);
-    const id = c.req.param("id");
-    const generation = Number(c.req.query("generation"));
-    if (!validRun(id, generation))
-      return c.json({ error: "Invalid run or generation" }, 400);
-    const { reprocessRun } = await import("../adapterEngine/reprocess.js");
-    try {
-      if (!await reprocessRun(owner, id, generation)) return c.json({ error: "Run unavailable for replay" }, 409);
-      return c.json({ queued: true }, 202);
-    } catch (error) {
-      const { RunFailure } = await import("../adapterEngine/failures.js");
-      if (error instanceof RunFailure && error.category === "rate_limit") return c.json({ error: "Replay rate limit reached" }, 429);
-      return c.json({ error: "Could not queue replay" }, 500);
-    }
-  });
-
-  contentRoutes.post("/adapter-engine/process-next", requireCron, async c => {
-    const { processNextRun } = await import("../adapterEngine/worker.js");
-    const id = c.req.query("repairRun");
-    const generation = Number(c.req.query("generation"));
-    if ((id !== undefined || c.req.query("generation") !== undefined) && !validRun(id ?? "", generation))
-      return c.json({ error: "Invalid run or generation" }, 400);
-    try { return c.json(await processNextRun(id ? { id, generation } : undefined)); }
-    catch { return c.json({ error: "Adapter queue processing failed" }, 500); }
-  });
+function validRun(id: string, generation: number) {
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+    Number.isInteger(generation) && generation >= 1 && generation <= 2147483647;
 }
+contentRoutes.post("/adapter-engine/runs/:id/reprocess", requireAuth, async c => {
+  const owner = c.get("userId");
+  if (!owner || c.get("isCron") || internalRequestOwner(c.req.raw))
+    return c.json({ error: "An authenticated owner session is required" }, 403);
+  const id = c.req.param("id");
+  const generation = Number(c.req.query("generation"));
+  if (!validRun(id, generation))
+    return c.json({ error: "Invalid run or generation" }, 400);
+  const { reprocessRun } = await import("../adapterEngine/reprocess.js");
+  try {
+    if (!await reprocessRun(owner, id, generation)) return c.json({ error: "Run unavailable for replay" }, 409);
+    return c.json({ queued: true }, 202);
+  } catch (error) {
+    const { RunFailure } = await import("../adapterEngine/failures.js");
+    if (error instanceof RunFailure && error.category === "rate_limit") return c.json({ error: "Replay rate limit reached" }, 429);
+    return c.json({ error: "Could not queue replay" }, 500);
+  }
+});
+
+contentRoutes.post("/adapter-engine/process-next", requireCron, async c => {
+  const { processNextRun } = await import("../adapterEngine/worker.js");
+  const id = c.req.query("repairRun");
+  const generation = Number(c.req.query("generation"));
+  if ((id !== undefined || c.req.query("generation") !== undefined) && !validRun(id ?? "", generation))
+    return c.json({ error: "Invalid run or generation" }, 400);
+  try { return c.json(await processNextRun(id ? { id, generation } : undefined)); }
+  catch { return c.json({ error: "Adapter queue processing failed" }, 500); }
+});
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PROCESS NOTES IMPORT (authenticated)

@@ -1,10 +1,11 @@
+import { digestParts } from "../../identity.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Hono } from "hono";
 import type { Pool } from "pg";
 import { Webhook } from "svix";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { classifieds, crawlFixture, typedAlert, type MailFixture } from "./e2eFixtures.js";
-import { traceSql, useSchemaDatabase } from "./preAdapterDatabase.js";
+import { useSchemaDatabase } from "./preAdapterDatabase.js";
 import { checkLibrary, checkMetricLookups } from "./preAdapterReaders.js";
 
 const owner = randomUUID(), session = randomUUID(), cron = randomUUID();
@@ -26,26 +27,22 @@ vi.mock("../../../lib/firecrawl.js", async original => ({ ...await original<obje
 vi.mock("../../../lib/llm.js", async original => ({ ...await original<object>(), callLLM: extract }));
 
 type Fixture = ReturnType<ReturnType<typeof useSchemaDatabase>>;
-async function withApp<T>(fixture: Fixture, mode: string | undefined,
-  exercise: (app: Hono, pool: Pool, trace: ReturnType<typeof traceSql>) => Promise<T>) {
-  vi.stubEnv("ADAPTER_ENGINE", mode);
-  expect(Object.hasOwn(process.env, "ADAPTER_ENGINE")).toBe(mode !== undefined);
+async function withApp<T>(fixture: Fixture,
+  exercise: (app: Hono, pool: Pool) => Promise<T>) {
   vi.stubEnv("DATABASE_URL", fixture.runtimeUrl);
-  vi.stubEnv("APP_ORIGIN", "https://example.org");
-  vi.resetModules(); // App routes and library resources are selected at module evaluation.
+  vi.stubEnv("APP_ORIGIN", "https://example.com");
+  vi.resetModules(); // Load the application with this fixture’s runtime connection.
   vi.doMock("../../../adapters/registered.js", async () => ({
     adapters: [(await import("../../../adapters/examples/classifieds/index.js")).classifieds],
   }));
-  const trace = traceSql();
   const { getPool } = await import("../../../lib/db.js");
   const pool = getPool();
   try {
     const { app } = await import("../../../app.js");
     expect((await pool.query("SELECT current_user")).rows).toEqual([{ current_user: fixture.runtime }]);
-    return await exercise(app, pool, trace);
+    return await exercise(app, pool);
   } finally {
     await pool.end();
-    trace.restore();
   }
 }
 
@@ -53,7 +50,7 @@ async function seedMail(pool: Pool) {
   await pool.query("INSERT INTO profiles(user_id,approved,preferences) VALUES ($1,true,$2)",
     [owner, { top_stories_enabled: true }]);
   await pool.query(`INSERT INTO feeds(id,user_id,title,url,feed_type,newsletter_address)
-    VALUES ($1,$2,'Workshop','https://example.org/bulletin','newsletter',$3)`, [ordinary, owner, recipient]);
+    VALUES ($1,$2,'Workshop','https://example.com/bulletin','newsletter',$3)`, [ordinary, owner, recipient]);
 }
 
 function deliver(app: Hono, to: string, mail: MailFixture) {
@@ -88,16 +85,15 @@ async function ordinaryNewsletter(app: Hono, pool: Pool) {
   // Ordinary mail is archived synchronously. The legacy consumer has nothing to claim.
   expect(await consume(app)).toEqual({ processed: false });
   const rows = await json(app.request("/api/articles?feed_id=" + ordinary, { headers }));
-  expect(rows).toMatchObject([...messages].reverse().map(({ subject }, i) => ({
-    title: subject, content_source: "newsletter", url: "newsletter://" + ordinary + "/" + (delivered + 1 - i),
+  expect(rows).toMatchObject([...messages].reverse().map(({ subject, name }) => ({
+    title: subject, content_source: "newsletter", url: "newsletter://" + ordinary + "/" + digestParts("message", name),
   })));
   expect(rows[1].content).toContain("Task lamp");
   expect(rows[0].content).toContain("Pending");
   const archived = await pool.query(`SELECT article_id,status,listing_count FROM newsletter_raw_emails
     WHERE feed_id=$1 AND user_id=$2 ORDER BY email_date DESC`, [ordinary, owner]);
   expect(archived.rows).toEqual(rows.map(row => ({ article_id: row.id, status: "done", listing_count: 0 })));
-  // The same feed, owner and delivery clock keep even the newsletter:// locator comparable.
-  return { article: rows[1].id, bytes: Buffer.from(JSON.stringify(rows.map(({ id, created_at, ...visible }) => visible))) };
+  return rows[1].id;
 }
 
 async function checkCron(app: Hono, pool: Pool) {
@@ -118,7 +114,7 @@ async function checkCron(app: Hono, pool: Pool) {
 async function checkQueue(app: Hono, pool: Pool) {
   const address = "classifieds@example.com";
   await pool.query(`INSERT INTO feeds(user_id,title,url,feed_type,feed_subtype,newsletter_address)
-    VALUES ($1,'Listings','https://example.org/listings','newsletter','classifieds',$2)`, [owner, address]);
+    VALUES ($1,'Listings','https://example.com/listings','newsletter','classifieds',$2)`, [owner, address]);
   expect(await json(deliver(app, address, classifieds[0]))).toEqual({ success: true, queued: true });
   expect(await consume(app)).toEqual({ processed: true, listings: classifieds[0].expected.asReceived.length });
   expect(await consume(app)).toEqual({ processed: false });
@@ -130,70 +126,30 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("API without adapter migrations", () => {
-  describe.each([{ label: "off", mode: "off" }, { label: "empty", mode: "" }, { label: "absent", mode: undefined }])(
-    "ADAPTER_ENGINE $label", ({ mode }) => {
-      const previous = useSchemaDatabase("previous");
-      const current = useSchemaDatabase("current");
-      it("serves ordinary ingestion and readers without adapter SQL", async () => {
-        const external = vi.fn(() => { throw new Error("Unexpected external request"); });
-        vi.stubGlobal("fetch", external);
-        const bytes = await withApp(previous(), mode, async (app, pool, trace) => {
-          expect(await json(app.request("/health"))).toEqual({ status: "ok" });
-          for (const [method, path] of [["GET", "/api/adapter-records"], ["POST", "/api/adapter-authoring/proposals"],
-            ["POST", "/api/content/adapter-engine/process-next"]]) {
-            expect((await app.request(path, { method, headers })).status).toBe(404);
-          }
-          const mail = await ordinaryNewsletter(app, pool);
-          const title = classifieds[0].subject;
-          expect(await json(app.request("/api/articles/search", { method: "POST", headers, body: JSON.stringify({ query: title }) })))
-            .toMatchObject([{ id: mail.article, title }]);
-          await checkCron(app, pool);
-          expect(await json(app.request("/api/articles/cluster-top", { method: "POST", headers })))
-            .toEqual({ status: "skipped", reason: "only 3 articles in window" });
-          await checkLibrary(app, pool, owner, ordinary, mail.article, title);
-          extract.mockImplementation(async ({ feature, messages, responseSchema }) => {
-            expect(feature).toBe("story-extract");
-            expect(messages[0].content).toContain(mail.article);
-            const point = { found: false, source_index: 1, verified: true, dimension: "Lamps" };
-            return { text: JSON.stringify(responseSchema.properties.points ? { points: [point] } : point) };
-          });
-          await checkMetricLookups(pool, owner, title);
-          expect(extract).toHaveBeenCalledTimes(2);
-          await checkQueue(app, pool);
-          expect(trace.adapterQueries()).toEqual([]);
-          expect(trace.errorCodes()).toEqual([]);
-          return mail.bytes;
-        });
-        await withApp(current(), mode, async (app, pool, trace) => {
-          expect((await ordinaryNewsletter(app, pool)).bytes.equals(bytes)).toBe(true);
-          expect(trace.adapterQueries()).toEqual([]);
-          expect(trace.errorCodes()).toEqual([]);
-        });
-        expect(external).not.toHaveBeenCalled();
-      }, 30_000);
-    });
-
-  describe("controls on the previous schema", () => {
-    const previous = useSchemaDatabase("previous");
-    it("detects a deliberate adapter-table query and its PostgreSQL error", async () => {
-      await withApp(previous(), "off", async (_app, pool, trace) => {
-        const sql = "SELECT id FROM public.adapter_proposals LIMIT 1";
-        await expect(pool.query(sql)).rejects.toMatchObject({ code: "42P01" });
-        expect(trace.adapterQueries()).toEqual([sql]);
-        expect(trace.errorCodes()).toEqual(["42P01"]);
+describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("unbound feeds under runtime grants", () => {
+  const current = useSchemaDatabase("current");
+  it("serves ordinary ingestion, search and the registered consumer", async () => {
+    const external = vi.fn(() => { throw new Error("Unexpected external request"); });
+    vi.stubGlobal("fetch", external);
+    await withApp(current(), async (app, pool) => {
+      const article = await ordinaryNewsletter(app, pool);
+      const title = classifieds[0].subject;
+      expect(await json(app.request("/api/articles/search", { method: "POST", headers, body: JSON.stringify({ query: title }) })))
+        .toMatchObject([{ id: article, title }]);
+      await checkCron(app, pool);
+      expect(await json(app.request("/api/articles/cluster-top", { method: "POST", headers })))
+        .toEqual({ status: "skipped", reason: "only 3 articles in window" });
+      await checkLibrary(app, pool, owner, ordinary, article, title);
+      extract.mockImplementation(async ({ feature, messages, responseSchema }) => {
+        expect(feature).toBe("story-extract");
+        expect(messages[0].content).toContain(article);
+        const point = { found: false, source_index: 1, verified: true, dimension: "Lamps" };
+        return { text: JSON.stringify(responseSchema.properties.points ? { points: [point] } : point) };
       });
+      await checkMetricLookups(pool, owner, title);
+      expect(extract).toHaveBeenCalledTimes(2);
+      await checkQueue(app, pool);
     });
-    it("uses ordinary delivery when the shadow binding table is unavailable", async () => {
-      await withApp(previous(), "shadow", async (app, pool, trace) => {
-        await seedMail(pool);
-        expect(await json(deliver(app, recipient, classifieds[0]))).toEqual({ success: true, title: classifieds[0].subject });
-        expect(trace.adapterQueries()).toEqual([expect.stringContaining("feed_adapter_bindings")]);
-        expect(trace.errorCodes()).toEqual(["42P01"]);
-        const saved = await pool.query(`SELECT a.url,r.message_id FROM articles a JOIN newsletter_raw_emails r ON r.article_id=a.id
-          WHERE a.user_id=$1 AND a.feed_id=$2`, [owner, ordinary]);
-        expect(saved.rows).toEqual([{ url: expect.stringMatching(new RegExp("^newsletter://" + ordinary + "/[0-9]+$")), message_id: null }]);
-      });
-    });
-  });
+    expect(external).not.toHaveBeenCalled();
+  }, 30_000);
 });

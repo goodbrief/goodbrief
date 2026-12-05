@@ -95,9 +95,8 @@ for public-address checks and pinned DNS.
 ### Adapter record access
 
 The record handlers require an `AdapterRecordStore`. When wiring a store, call
-`mountAdapterRecordRoutes(app, { store, requireAuth, gate })` before mounting the MCP router.
-Pass the resolved deployment gate explicitly. The factory mounts the handlers only when `gate === true`.
-The public app mounts the PostgreSQL search handler in shadow and on modes.
+`mountAdapterRecordRoutes(app, { store, requireAuth })` before mounting the MCP router.
+The public app mounts the PostgreSQL search and listing handlers.
 The full router and its dedicated MCP tools remain an integration contract.
 
 Under `/api/adapter-records`, GET the collection, `/search?q=...`, or `/:id`.
@@ -241,7 +240,7 @@ units of field text. Statistics cover all matching records, independent of
 the one-based card page (default 50, maximum 200). In the reader, open an eligible newsletter or crawler feed and choose **Listings**
 in its header. Registered newsletter views retain their own navigation. The reader
 checks `GET /api/adapter-records/listings` once per reader session on the first
-eligible feed. In shadow or on mode it returns only feed and binding IDs with a
+eligible feed. It returns only feed and binding IDs with a
 pinned listing definition and at least one owned record. An empty or unavailable
 check leaves the entry hidden. Opening it loads the latest-per-listing population
 for that binding. Populations beyond the display limits show a message instead
@@ -307,19 +306,14 @@ amounts give null. All populations are local to the preview input.
 
 ## Opt-in ingestion
 
-The API deployment setting `ADAPTER_ENGINE` accepts `off`, `shadow` and `on`.
-An absent or empty value selects `off`. Restart the API and consumers when changing it.
-With the default, existing installations can run against their previous schema.
-An invalid setting raises an error naming the setting.
+The API checks the owned feed binding on each newsletter delivery or crawler sync.
 
-| Deployment | Binding | Mail and crawler behaviour |
-| --- | --- | --- |
-| `off` | Any | Original ingestion. The API does not read the adapter tables or register the MCP collection. |
-| `shadow` or `on` | Absent | Original ingestion. |
-| `shadow` | Active or shadow | Continue ordinary ingestion on preview success or failure. Successful runs store the preview and counts. Failed runs store the error class. |
-| `on` | Shadow | Same shadow behaviour. |
-| `on` | Active | The binding owns publication for that feed. |
-| `shadow` or `on` | Paused, stopped feed or inactive definition | Skip bound work. |
+| Feed binding | Mail and crawler behaviour |
+| --- | --- |
+| Unbound | Use ordinary ingestion. Plain RSS continues through its feed handler. |
+| Shadow | Continue ordinary ingestion on preview success or failure. Successful runs store the preview and counts. Failed runs store the error class. |
+| Active | The binding owns publication. A recognized ordinary newsletter goes through the ordinary handler. |
+| Paused, stopped feed or inactive definition | Skip bound work and retain history. |
 
 A definition version stores validated A1 JSON (up to 256 KiB) and the SHA-256 digest of
 its UTF-8 serialization with sorted object keys. Saving uses the expected integer base
@@ -333,11 +327,17 @@ The verified webhook enqueues the body selected by the pinned extraction format.
 Shadow mail and crawls continue through their ordinary handlers even if the preview
 fails or another worker holds the run lease. A failed shadow run is terminal and
 logs only the error class. If run storage is unavailable or input admission is
-rate-limited, ordinary ingestion still proceeds. The ordinary article uses the
-shadow run ID for duplicate delivery when available, or its ordinary key otherwise.
-The raw mail keeps its ordinary message ID, including a missing ID. An undated
-redelivery reuses the first receipt time for that run.
-The queue key uses the message ID, with the receiving ID or signed event ID as fallback.
+rate-limited after identifying a shadow binding, ordinary ingestion still proceeds.
+A failed binding lookup must be retried because the feed could have an active binding.
+
+The ordinary article URL contains the feed ID and a digest of the Message-ID,
+receiving email ID or signed event ID, in that order. Without any of those IDs,
+the key hashes the feed, subject, supplied date and bodies. The article upsert
+retains the original publication time for archiving undated retries. A retry
+reuses an existing article URL when the owned raw row links the message or
+receiving ID, or when the previous run identifies the article. Historical
+timestamp URLs without a recoverable link can produce one additional article.
+The binding queue uses the same delivery identifier to deduplicate mail.
 A crawl uses its URL and a one-minute fetch bucket. The keys include the binding ID.
 The existing feed-sync cron processes up to four ready runs per pass. A cron-authenticated
 `POST /api/content/adapter-engine/process-next` can also process one ready run.
@@ -368,8 +368,8 @@ apply these rules when writing an article.
 The publication transaction rechecks the lease and ownership. Item mode updates
 the article for a repeated identity. Issue mode groups the records of one delivery.
 Records whose article was deleted retain a null link.
-Search and clustering use the binding's publication marker, including when ingestion
-is subsequently disabled. Inclusion requires explicit opt-in. The fixed MCP
+Search and clustering use the binding's publication marker, including after a binding
+is paused. Inclusion requires explicit opt-in. The fixed MCP
 `adapter_record` collection requires `articles:read`, verifies the feed, binding,
 version, definition and optional article, and indexes only the `title` and
 `description` text fields. Shadow previews are available only in run storage.
@@ -409,7 +409,7 @@ version and a recorded body. Mail
 retains the selected input and crawls checkpoint the first successful GET body.
 The consumer uses that snapshot, the original clock and version pin under a fresh
 lease. Replay preserves record and article IDs. Older terminal runs that discarded
-their input cannot be replayed. The gate and input rate limits also apply to replay.
+their input cannot be replayed. The input rate limits also apply to replay.
 
 In active mode, transport, database and rate-limit failures retry after one and two minutes.
 Permanent input, template, policy and processing errors terminate on their first
@@ -430,7 +430,7 @@ still follow the existing failure policy.
 
 A fresh database restored from `tools/dev/schema.sql` includes the tables. The
 baseline role installer grants the runtime read and insert access to version
-snapshots. For an existing installation, keep the gate off and run the following
+snapshots. For an existing installation, apply the ingestion, typed-record and authoring migrations and their runtime grants before upgrading the API or consumers. Run the following
 from the repository root as the baseline owner, with the normal psql connection
 settings and the configured runtime group name.
 
@@ -441,8 +441,17 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-ingestion-privileges.sql
 ```
 
-To disable ingestion while preserving its history, restart all API and consumer
-instances with `ADAPTER_ENGINE=off`. For a schema rollback, first preserve any
+Before upgrading, review existing active bindings. A deployment that previously
+forced shadow previews will now publish through each active binding. Confirm
+shadow mode or pause affected bindings first if publication should wait.
+
+Remove the former engine setting from installation manifests and release inputs
+in the same release that pins this revision. The install schema rejects unknown
+properties. The CLI warns about unknown env-file settings and omits them from
+rendered configuration. A leftover runtime variable is ignored.
+
+To roll back, redeploy the previous revision of the API and consumers with its
+matching installation configuration. For a schema rollback, first preserve any
 required definition, record, run and audit history. If C4 is installed, roll back the typed
 record migration described below first. The following owner operation
 deletes the new tables and their indexes. Published articles stay in their feeds.
@@ -601,8 +610,7 @@ before the A2 schema rollback. The C4 down migration retains A2 records and arti
 
 ### Owner-reviewed authoring
 
-When `ADAPTER_ENGINE` is `shadow` or `on`, the API mounts `/api/adapter-authoring`
-and enables the MCP authoring tools. The deployment default is `off`.
+The API mounts `/api/adapter-authoring` and exposes the scoped MCP authoring tools.
 Use an authenticated owner session and JSON request bodies. For a saved-search
 newsletter, the public layouts definition and its recorded fixtures are in
 `api/src/adapterEngine/examples/saved-search-alerts/`.
@@ -675,7 +683,7 @@ its own draft. Audit events contain operation names and digests. Ingestion
 uses the confirmed JSON.
 
 Fresh baselines include the authoring tables. For an existing database, apply the
-A2 migration first, keep the gate off and run the following as the baseline owner.
+A2 migration first and run the following as the baseline owner.
 
 ```sh
 psql -X --set ON_ERROR_STOP=1 --single-transaction \
@@ -684,7 +692,7 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-authoring-privileges.sql
 ```
 
-To remove authoring storage, stop authoring traffic, disable the gate and
+To remove authoring storage, redeploy the previous revision, stop authoring traffic and
 preserve any required proposals, receipts and cost history. Run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-authoring.down.sql`
 before any A2 rollback. Confirmed versions, bindings and A2 audit history stay in A2 storage.

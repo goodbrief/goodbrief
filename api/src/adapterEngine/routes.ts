@@ -7,12 +7,6 @@ import { uuid, validateControl } from "../lib/mcpControlSchema.js";
 interface RouteOptions {
   store: AdapterRecordStore;
   requireAuth: MiddlewareHandler;
-  gate?: boolean;
-}
-
-// The caller passes the resolved ADAPTER_ENGINE setting; anything but an explicit true stays off.
-function engineEnabled(gate?: boolean) {
-  return gate === true;
 }
 
 declare module "hono" {
@@ -65,8 +59,7 @@ function recordRoutes(requireAuth: MiddlewareHandler, search: AdapterRecordServi
   return routes;
 }
 
-export function createAdapterRecordRoutes({ store, requireAuth, gate }: RouteOptions) {
-  if (!engineEnabled(gate)) return new Hono();
+export function createAdapterRecordRoutes({ store, requireAuth }: RouteOptions) {
   const service = createRecordService(store);
   return recordRoutes(requireAuth, service.searchRecords, service);
 }
@@ -90,7 +83,6 @@ export function recordSearchRoutes(read: AdapterRecordStore["searchRecords"], re
 
 /** Call before mounting the existing MCP router, once the A2 store is available. */
 export function mountAdapterRecordRoutes(app: Hono, options: RouteOptions) {
-  if (!engineEnabled(options.gate)) return;
   const service = createRecordService(options.store);
   app.route("/api/adapter-records", recordRoutes(options.requireAuth, service.searchRecords, service));
   app.use("/mcp", async (c, next) => {

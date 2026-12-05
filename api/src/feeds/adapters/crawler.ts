@@ -1,5 +1,5 @@
 import { userTimeZone } from "../../lib/scheduleTimeZone.js";
-import { adapterEngineMode, scheduleTimeZone } from "../../lib/cloudResources.js";
+import { scheduleTimeZone } from "../../lib/cloudResources.js";
 import { isSourceStopped } from "../following.js";
 /**
  * Crawler feed sync adapter. Body moved from routes/feeds.ts POST /crawl
@@ -43,14 +43,12 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
     if (feed.feed_type !== "crawler")
       return { status: "error", message: "Not a crawler feed", httpStatus: 400 };
 
-    if (adapterEngineMode() !== "off") {
-      const { routeCrawl } = await import("../../adapterEngine/worker.js");
-      try {
-        const result = await routeCrawl(feed.user_id, feed.id, feed.url);
-        if (result) return result;
-      } catch {
-        return { status: "error", message: "Adapter crawler ingestion failed", httpStatus: 502 };
-      }
+    const { routeCrawl } = await import("../../adapterEngine/worker.js");
+    try {
+      const result = await routeCrawl(feed.user_id, feed.id, feed.url);
+      if (result) return result;
+    } catch {
+      return { status: "error", message: "Adapter crawler ingestion failed", httpStatus: 502 };
     }
 
     // `force` is sent by the manual POST /crawl route (never by cron) and

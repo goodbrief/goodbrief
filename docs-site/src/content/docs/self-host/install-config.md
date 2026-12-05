@@ -162,13 +162,10 @@ These are the installation settings recognized by the renderer. Rows marked “E
 
 ### Features
 
-The engine accepts `off`, `shadow` and `on`. It is experimental and has no reader setup screen. [Gate and binding behavior](/adapters/definitions/#deployment-gate-and-publication)
-
 With `RECAP_MODULES=on`, generation uses modules for owners with saved editions. Other owners keep their legacy recaps. Set `RECAP_MODULES=off` on both the API and the recap job to generate from legacy preferences for everyone while preserving saved editions and modules.
 
 | Setting | Default or fallback | Component |
 | --- | --- | --- |
-| `ADAPTER_ENGINE` | `off` | api |
 | `RECAP_MODULES` | `on` | api, recap-job |
 
 ### Reader build

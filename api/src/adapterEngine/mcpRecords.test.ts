@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mcpRoutes } from "../routes/mcp.js";
 import { queryOne } from "../lib/db.js";
 import { createRecordService } from "./recordService.js";
@@ -17,9 +17,9 @@ function authenticate(user = owner, scope = "articles:read") {
   });
 }
 
-function client(store?: MemoryRecordStore, gate?: boolean) {
+function client(store?: MemoryRecordStore) {
   const app = new Hono();
-  if (store) mountAdapterRecordRoutes(app, { store, gate, requireAuth: vi.fn() });
+  if (store) mountAdapterRecordRoutes(app, { store, requireAuth: vi.fn() });
   app.route("/", mcpRoutes);
   async function rpc(method: string, params?: unknown) {
     const response = await app.request("/mcp", {
@@ -36,7 +36,7 @@ function client(store?: MemoryRecordStore, gate?: boolean) {
 }
 
 beforeEach(() => authenticate());
-afterEach(() => vi.unstubAllEnvs());
+
 
 describe("adapter records on the MCP endpoint", () => {
   it("preserves complete discovery and existing tool output without a binding", async () => {
@@ -44,24 +44,18 @@ describe("adapter records on the MCP endpoint", () => {
     const store = new MemoryRecordStore();
     store.bindings.clear();
     store.records = [];
-    const off = client(store, false);
-    vi.stubEnv("ADAPTER_ENGINE", "on");
-    const envOnly = client(store);
-    const on = client(store, true);
+    const mounted = client(store);
     const existing = await baseline.list();
     expect(existing.some(tool => names.includes(tool.name))).toBe(false);
-    expect(await off.list()).toEqual(existing);
-    expect(await envOnly.list()).toEqual(existing);
-    const tools = await on.list();
+    const tools = await mounted.list();
     expect(tools.filter(tool => !names.includes(tool.name))).toEqual(existing);
     expect(tools.filter(tool => names.includes(tool.name)).map(tool => tool.name)).toEqual(names);
     const ordinary = await baseline.call("describe_library");
     expect(ordinary.isError).toBeUndefined();
-    expect(await off.call("describe_library")).toEqual(ordinary);
-    expect(await on.call("describe_library")).toEqual(ordinary);
-    expect((await on.call(names[0])).structuredContent.records).toEqual([]);
+    expect(await mounted.call("describe_library")).toEqual(ordinary);
+    expect((await mounted.call(names[0])).structuredContent.records).toEqual([]);
     for (const name of names) {
-      expect(await off.call(name)).toMatchObject({ isError: true, content: [{ text: "Unknown tool: " + name }] });
+      expect(await baseline.call(name)).toMatchObject({ isError: true, content: [{ text: "Unknown tool: " + name }] });
     }
   });
 
@@ -69,7 +63,7 @@ describe("adapter records on the MCP endpoint", () => {
     authenticate(owner, "recaps:read");
     const store = new MemoryRecordStore();
     const spies = [vi.spyOn(store, "listRecords"), vi.spyOn(store, "searchRecords"), vi.spyOn(store, "getRecord")];
-    const rpc = client(store, true);
+    const rpc = client(store);
     expect((await rpc.list()).some(tool => names.includes(tool.name))).toBe(false);
     for (const name of names) {
       expect(await rpc.call(name)).toMatchObject({ isError: true, content: [{ text: "Missing OAuth scope: articles:read" }] });
@@ -82,7 +76,7 @@ describe("adapter records on the MCP endpoint", () => {
     store.records[0].title = "Fixture 25%";
     store.records[1].summary = "A 25% entry";
     store.records[2].title = "Other 25%";
-    const rpc = client(store, true);
+    const rpc = client(store);
     const list = await rpc.call("list_adapter_records", { limit: 2 });
     expect(list.structuredContent.records.map(r => r.id)).toEqual([id(24), id(22)]);
     const last = await rpc.call("list_adapter_records", { cursor: list.structuredContent.next_cursor });
@@ -103,7 +97,7 @@ describe("adapter records on the MCP endpoint", () => {
   });
 
   it("rejects caller-supplied identity, search fields and invalid pagination through MCP", async () => {
-    const rpc = client(new MemoryRecordStore(), true);
+    const rpc = client(new MemoryRecordStore());
     for (const [name, args] of [
       ["list_adapter_records", { owner_id: other }], ["search_adapter_records", { q: "entry", fields: ["internal_note"] }],
       ["list_adapter_records", { limit: "2" }], ["search_adapter_records", { q: "a".repeat(257) }],

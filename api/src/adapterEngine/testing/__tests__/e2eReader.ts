@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import type { Pool } from "pg";
 import { expect } from "vitest";
 import { hashOpaque } from "../../../lib/mcpAuth.js";
-import { adapterEngineMode } from "../../../lib/cloudResources.js";
 import { recordParents, recordArticleGuard } from "../../persistence.js";
 import type { AdapterRecordStore, RecordPageQuery, StoredAdapterRecord } from "../../recordService.js";
 
@@ -46,7 +45,7 @@ export async function reader(pool: Pool, owner: string, sessionToken: string) {
   const { mcpRoutes } = await import("../../../routes/mcp.js");
   const { requireAuth } = await import("../../../middleware/auth.js");
   const app = new Hono();
-  mountAdapterRecordRoutes(app, { store: readStore(pool), requireAuth, gate: adapterEngineMode() !== "off" });
+  mountAdapterRecordRoutes(app, { store: readStore(pool), requireAuth });
   app.route("/", mcpRoutes);
   async function rpc(method: string, params?: unknown) {
     const res = await app.request("/mcp", { method: "POST", headers: {

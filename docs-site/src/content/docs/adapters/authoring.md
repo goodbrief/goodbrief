@@ -5,7 +5,7 @@ sidebar:
 description: "Replay a newsletter or crawler proposal on recorded samples, review its result and confirm a version for an owned feed."
 ---
 
-A proposal holds a candidate definition and its test inputs. You can revise and replay it before creating a version that ingestion can use. The API enables authoring when `ADAPTER_ENGINE` is `shadow` or `on`. With the default `off`, the routes and MCP tools are absent. [Deployment gate and publication](/adapters/definitions/#deployment-gate-and-publication)
+A proposal holds a candidate definition and its test inputs. You can revise and replay it before creating a version that ingestion can use. The feed binding controls publication. [Feed bindings and publication](/adapters/definitions/#feed-bindings-and-publication)
 
 ## Save a proposal and replay it
 

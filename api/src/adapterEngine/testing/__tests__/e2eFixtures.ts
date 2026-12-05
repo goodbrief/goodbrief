@@ -49,11 +49,11 @@ export const crawlFixture = { ...snapshot, html: fixture("../fixtures/snapshot/c
 // Recorded projections for the original field-identity issue and the C4
 // source-identity case, including its unresolved third card.
 export const mailCorpora = [
-  { name: "saved alerts", definition: savedDefinition, mail: savedAlerts, off: "off", shadow: "shadow" },
-  { name: "classifieds issues", definition: issueDefinition, off: "classifieds-off", shadow: "classifieds-shadow",
+  { name: "saved alerts", definition: savedDefinition, mail: savedAlerts, unbound: "unbound", shadow: "shadow" },
+  { name: "classifieds issues", definition: issueDefinition, unbound: "classifieds-unbound", shadow: "classifieds-shadow",
     mail: classifieds.map(f => ({ ...f, items: f.expected.publisherRecords.map(r =>
       ({ title: r.title, link: "https://example.com/listings/" + r.key })) })) },
-  { name: "typed alerts", definition: typedDefinition, off: "typed-off", shadow: "typed-shadow",
+  { name: "typed alerts", definition: typedDefinition, unbound: "typed-unbound", shadow: "typed-shadow",
     mail: [{ ...typedAlert, items: [
       { key: "a", title: "Lamp", price: { amount: 40, currency: "EUR" } },
       { key: "a", title: "Lamp", price: { amount: 20, currency: "EUR" } },

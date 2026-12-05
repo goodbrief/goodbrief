@@ -50,7 +50,6 @@ function parserBucket(env) {
 function assertRuntime(raw, profile) {
   const { settings, destinations } = JSON.parse(stdout(['print'], raw));
   withRuntime(profile, () => {
-    assert.equal(cloud.adapterEngineMode(), settings.ADAPTER_ENGINE);
     assert.equal(apiIngress(), settings.API_INGRESS);
     for (const name of ['SCHEDULE_TIME_ZONE', 'VITE_SCHEDULE_TIME_ZONE']) {
       assert.equal(resolveScheduleTimeZone(name, profile[name]), settings[name]);
@@ -251,7 +250,7 @@ test('render keeps the exact hosted OIDC audience and the existing production ed
 });
 
 test('invalid settings fail together, identify each setting and produce no partial output', () => {
-  const bad = { ADAPTER_ENGINE: 'invalid', RECAP_MODULES: 'shadow', GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
+  const bad = { RECAP_MODULES: 'shadow', GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
     SCHEDULER_SERVICE_ACCOUNT: 'bad', BACKUP_API_ENABLED: 'enabled', STORAGE_BUCKET_AUDIO: '127.0.0.1',
     STORAGE_BUCKET_PARSER_INPUTS: 'goog-example', GCS_BUCKET: 'bad-g00gle-name', API_BASE_URL: 'https://api.example.com/a/..',
     ADDITIONAL_READER_ORIGINS: 'https://reader.example.com,', PROVIDER_KEYS_KMS_KEY: '/key', LLM_DAILY_TOKEN_CAP: 'NaN',
@@ -435,21 +434,17 @@ for path in Path('parser').rglob('*.py'):
   }
 });
 
-test('adapter ingestion resolves only the reviewed modes', () => {
-  for (const mode of ['', 'off', 'shadow', 'on']) {
-    const raw = { ADAPTER_ENGINE: mode };
-    assert.equal(withRuntime(raw, cloud.adapterEngineMode), mode || 'off');
-    assert.equal(JSON.parse(stdout(['print'], raw)).settings.ADAPTER_ENGINE, mode || 'off');
-  }
-  assert.throws(() => withRuntime({ ADAPTER_ENGINE: 'invalid' }, cloud.adapterEngineMode), /ADAPTER_ENGINE/);
-});
-
-test('recap modules default on and render the rollback switch for both generation workloads', () => {
-  assert.equal(JSON.parse(stdout(['print'], {})).settings.RECAP_MODULES, 'on');
+test('recap modules default on and render independently of the retired adapter setting', () => {
+  const legacyEnv = { ADAPTER_ENGINE: 'shadow' };
+  const { settings } = JSON.parse(stdout(['print'], legacyEnv));
+  assert.equal(settings.RECAP_MODULES, 'on');
+  assert.ok(!Object.hasOwn(settings, 'ADAPTER_ENGINE'));
   for (const component of ['api', 'recap-job']) {
+    const args = ['render', '--component', component];
+    assert.equal(stdout(args, legacyEnv), '');
     for (const mode of ['on', 'off']) {
-      const rendered = parseEnv(stdout(['render', '--component', component], { RECAP_MODULES: mode }));
-      assert.equal(rendered.RECAP_MODULES, mode);
+      const rendered = parseEnv(stdout(args, { ...legacyEnv, RECAP_MODULES: mode }));
+      assert.deepEqual(rendered, { RECAP_MODULES: mode });
     }
   }
 });

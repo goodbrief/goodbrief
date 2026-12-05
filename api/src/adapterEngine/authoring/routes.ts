@@ -13,8 +13,7 @@ async function json(c: Context) {
     throw new AuthoringError(400, "Expected application/json");
   try { return await c.req.json(); } catch { throw new AuthoringError(400, "Invalid JSON"); }
 }
-export function mountAuthoringRoutes(app: Hono, options: { gate?: boolean; requireAuth: MiddlewareHandler }) {
-  if (options.gate !== true) return;
+export function mountAuthoringRoutes(app: Hono, options: { requireAuth: MiddlewareHandler }) {
   const routes = new Hono();
   routes.use("*", options.requireAuth, async (c, next) => {
     if (!c.get("userId") || c.get("isCron") !== false) return c.json({ error: "Owner session required" }, 403);

@@ -1,6 +1,6 @@
 import type { ClientBase } from "pg";
 import { limits } from "./limits.js";
-import { bindingParents, observationRecordJoin, recordArticleGuard, requireEngine, runnable, transaction } from "./persistence.js";
+import { bindingParents, observationRecordJoin, recordArticleGuard, runnable, transaction } from "./persistence.js";
 import { checkedValue, typedFields, type RecordFields } from "./recordValues.js";
 import { normalizeNetwork } from "./network.js";
 import { projectCurrent, projectIssue } from "./recordProjection.js";
@@ -105,7 +105,7 @@ export async function attachIdentities(c: ClientBase, owner: string, binding: Re
 export function resolveObservation(owner: string, bindingId: string, id: string, resolved: Value) {
   return transaction(async c => {
     const binding = await lockRecordBinding(c, owner, bindingId);
-    if (!binding.enabled || requireEngine() !== "on") throw new Error("Binding inactive");
+    if (!binding.enabled) throw new Error("Binding inactive");
     if (!binding.definition.identity.source) throw new Error("Expected a source identity");
     const name = sourceField(binding.definition);
     const field = binding.definition.fields.find(f => f.name === name);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
 import { LLMKeyRequiredError } from "../../../lib/llmCredentials.js";
 import { callLLM } from "../../../lib/llm.js";
@@ -23,12 +23,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("model proposals and prepaid
   const digest = modelDigest(request);
   const input = { samples, baseRevision: 0 };
   beforeEach(async () => {
-    vi.stubEnv("ADAPTER_ENGINE", "on");
     vi.mocked(callLLM).mockReset();
     owner = randomUUID();
     await db.query("INSERT INTO profiles(user_id,approved) VALUES ($1,true)", [owner]);
   });
-  afterEach(() => vi.unstubAllEnvs());
+
 
   it("replays the saved-search model answer through the production schema prompt and validates it before storage", async () => {
     const replay = await runRecorded({ models: { [digest]: definition } }, async ({ model }) => {

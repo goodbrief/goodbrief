@@ -62,9 +62,3 @@ export function backupApiEnabled(): boolean {
   if (value === "false") return false;
   return invalidDeploymentSetting("BACKUP_API_ENABLED", "true or false");
 }
-
-export function adapterEngineMode(): "off" | "shadow" | "on" {
-  const value = process.env.ADAPTER_ENGINE || "off";
-  if (value === "off" || value === "shadow" || value === "on") return value;
-  return invalidDeploymentSetting("ADAPTER_ENGINE", "off, shadow or on");
-}

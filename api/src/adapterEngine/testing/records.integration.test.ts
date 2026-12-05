@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { Context } from "hono";
 import type { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { chronologicalSearchSql } from "../../lib/articleSearch.js";
 import { reprocessRun } from "../reprocess.js";
@@ -125,8 +125,7 @@ it("uses source identities for dated statistics and keeps pending cards in obser
 
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restored baseline", () => {
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, db => { pool = db; });
-  beforeEach(() => { vi.stubEnv("ADAPTER_ENGINE", "on"); });
-  afterEach(() => vi.unstubAllEnvs());
+
 
   it("reads all display pages at tied timestamps and refuses partial statistics above the view limit", async () => {
     const listing = { version: 1 as const, label: "Workshop listings", card: { title: "title" } };
@@ -403,19 +402,12 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
     await expect(resolveObservation(a.owner,a.binding,pending.id,"a")).rejects.toThrow("unavailable");
     await pauseBinding(a.owner,a.binding);
     await expect(resolveObservation(a.owner,a.binding,pending.id,"x")).rejects.toThrow("inactive");
-    vi.stubEnv("ADAPTER_ENGINE","off");
-    getPool.mockClear();
-    await expect(readListingPopulation(a.owner,a.binding,history)).rejects.toThrow("disabled");
-    await expect(resolveObservation(a.owner,a.binding,pending.id,"x")).rejects.toThrow("disabled");
-    expect(getPool).not.toHaveBeenCalled();
   });
 
   it("preserves ordinary search without bindings and applies opt-in before counts, ranking and clustering", async () => {
     const s = await feed(), scopes = new Set(["articles:read"]);
     await pool.query("INSERT INTO articles(user_id,feed_id,url,title,published_at) VALUES ($1,$2,'https://example.org/ordinary','Lamp',now())", [s.owner,s.feed]);
-    async function search(mode: string) {
-      vi.stubEnv("ADAPTER_ENGINE",mode);
-      vi.resetModules();
+    async function search() {
       const { executeReadTool } = await import("../../lib/mcpReadTools.js");
       const results = [];
       for (const sort of ["newest","relevance"]) {
@@ -424,15 +416,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       }
       return results;
     }
-    const ordinary = await search("off");
+    const ordinary = await search();
     expect(ordinary[0].total).toBe(1);
-    expect(await search("on")).toEqual(ordinary);
     const hidden = await setup(false,s.owner), visible = await setup(true,s.owner);
     const now = new Date().toISOString();
     await deliver(hidden,"one",now,[card("a",1)]);
-    expect(await search("on")).toEqual(ordinary);
+    expect(await search()).toEqual(ordinary);
     await deliver(visible,"one",now,[card("a",2)]);
-    for (const page of await search("on")) {
+    for (const page of await search()) {
       expect(page.total).toBe(3);
       expect(page.hits.map(r => r.feed_id).sort()).toEqual([s.feed,visible.feed,visible.feed].sort());
     }

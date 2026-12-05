@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { syncCrawler } from "../crawler.js";
 const mock = vi.hoisted(() => ({ prefs: vi.fn(), insert: vi.fn() }));
+vi.mock("../../../adapterEngine/worker.js", () => ({ routeCrawl: async () => null }));
 vi.mock("../../../lib/gemini.js", () => ({ getUserPrefs: mock.prefs }));
 vi.mock("../../../lib/db.js", () => ({ query: mock.insert, queryOne: async () => ({ content: "Existing article" }) }));
 vi.mock("../../../lib/firecrawl.js", () => ({

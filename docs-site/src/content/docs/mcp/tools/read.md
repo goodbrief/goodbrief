@@ -514,6 +514,7 @@ Enumerate ALL retained records of one supported collection, newest first. No imp
         "story_metric",
         "source_snapshot",
         "publication_issue",
+        "adapter_record",
         "newsletter",
         "transcript",
         "story_entry",
@@ -567,7 +568,7 @@ Enumerate ALL retained records of one supported collection, newest first. No imp
 
 </details>
 
-<!-- Discovery fingerprint: 6914cd12a4af543a907c17cd3a240e71012f5bf0fcc68c2cf1ef5b3d1f5005de -->
+<!-- Discovery fingerprint: f4f70c2e8b0cc1a6c4185a7eb05a17092b14ce424b98f64ed4616ff6914e9a8e -->
 
 ## list_recaps
 
@@ -1136,6 +1137,7 @@ Search all retained owned content: articles, attached filenames/extracted docume
           "story_metric",
           "source_snapshot",
           "publication_issue",
+          "adapter_record",
           "newsletter",
           "story_entry",
           "story_field",
@@ -1146,7 +1148,7 @@ Search all retained owned content: articles, attached filenames/extracted docume
         ]
       },
       "minItems": 1,
-      "maxItems": 18
+      "maxItems": 19
     },
     "sort": {
       "type": "string",
@@ -1167,4 +1169,4 @@ Search all retained owned content: articles, attached filenames/extracted docume
 
 </details>
 
-<!-- Discovery fingerprint: af3aba299a9b2e75b46488c86c57846101a705d8a57baf74c42e447333b63b80 -->
+<!-- Discovery fingerprint: fba33ac136f1112fce14d6a10370eecef6647f166b11064ace8fd9eb48dafd2a -->

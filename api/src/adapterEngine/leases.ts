@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { adapterEngineMode } from "../lib/cloudResources.js";
 import { attemptCap, recordIncident, recordShadowIncident, retryDelay, storedFailure, type FailureClass } from "./failures.js";
-import { bindingParents, requireEngine, runnable, transaction } from "./persistence.js";
+import { bindingParents, runnable, transaction } from "./persistence.js";
 import type { Definition, PreviewInput } from "./types.js";
 
 export { RunFailure } from "./failures.js";
@@ -27,7 +26,7 @@ export async function takeLease(client: PoolClient, owner?: string, runId?: stri
   // Targeted crawls and the cron queue use the same lock/eligibility predicate.
   const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,run_version.id AS version_id,run_version.definition,
       coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${executionParents}
-    WHERE ${ready} ${requireEngine() === "shadow" ? "AND NOT (j.checkpoint ? 'repairIndices')" : ""} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
+    WHERE ${ready} ${runId ? "AND j.user_id=$1 AND j.id=$2" : ""}
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF b,j SKIP LOCKED`, runId ? [owner, runId] : []);
   if (!row) return null;
   if (row.attempts >= attemptCap) {
@@ -71,7 +70,7 @@ export async function lockedLease(c: PoolClient, owner: string, lease: Lease) {
 export function failLease(owner: string, lease: Lease, category: FailureClass, extracted = 0) {
   return transaction(async c => {
     const binding = await lockedLease(c, owner, lease);
-    const shadow = binding.shadow || binding.mode === "shadow" || adapterEngineMode() === "shadow";
+    const shadow = binding.shadow || binding.mode === "shadow";
     const delay = shadow ? 0 : retryDelay(category, binding.counts.attempts);
     await c.query(`UPDATE adapter_runs SET status=$3,shadow=$7,lease_owner=NULL,lease_expires_at=NULL,error_class=$4,
       available_at=now()+$5::int*interval '1 second',finished_at=CASE WHEN $5=0 THEN now() ELSE NULL END,
