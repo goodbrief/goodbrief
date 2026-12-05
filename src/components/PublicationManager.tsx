@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
@@ -21,6 +22,7 @@ function modelLabel(value: string): string {
 }
 
 export default function PublicationManager({ open, onOpenChange, feeds, onChanged }: { open: boolean; onOpenChange: (open: boolean) => void; feeds: Feed[]; onChanged: () => void }) {
+  const surface = useSettingsSurface();
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
@@ -90,7 +92,7 @@ export default function PublicationManager({ open, onOpenChange, feeds, onChange
     finally { setBusy(null); }
   };
 
-  return <Modal label="Publications" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/40 backdrop-blur-sm sm:items-center sm:p-4">
+  return <Modal enabled={!surface.embedded} label="Publications" onClose={() => onOpenChange(false)}><div className={surface.outer}>
     <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-background shadow-xl sm:rounded-2xl">
       <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="flex items-center gap-2 font-serif text-lg font-semibold"><BookOpen className="h-4 w-4 text-primary" /> Manage publications</h2><p className="mt-0.5 text-xs text-muted-foreground">Source adapters, issue analysis, and scheduled-news-recap participation.</p></div><button onClick={() => onOpenChange(false)} className="rounded-lg p-1 hover:bg-secondary"><X className="h-5 w-5 text-muted-foreground" /></button></div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4">

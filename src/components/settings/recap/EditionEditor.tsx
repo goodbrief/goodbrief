@@ -34,7 +34,7 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
         })} />)}</div></fieldset>
     </> : <Button type="button" variant="outline" className="justify-self-start" onClick={() => change({ schedule: { hour: 8, days: [] } })}>Set schedule</Button>}
     <Toggle label="Send edition by email" checked={value.email_enabled} onChange={email_enabled => change({ email_enabled })} />
-    <Toggle label="Deduplicate against recent recaps" checked={value.deduplicate} onChange={deduplicate => change({ deduplicate })} />
+    <div id={"recap-deduplicate-" + initial.key}><Toggle label="Deduplicate against recent recaps" checked={value.deduplicate} onChange={deduplicate => change({ deduplicate })} /></div>
     <Choice label="Period mode" options={["default", "since_last_run"] as const} value={value.period_mode}
       labels={{ default: "Default window", since_last_run: "Since the last scheduled run" }} onChange={period_mode => change({ period_mode })} />
     <div className="flex flex-wrap gap-2"><Button type="submit">Save edition</Button>{onPreview && <Button type="button" variant="outline"

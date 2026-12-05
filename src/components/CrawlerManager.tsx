@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
@@ -39,6 +40,7 @@ function formatCrawlerSchedule(cfg: Record<string, unknown>): string {
 }
 
 export default function CrawlerManager({ open, onOpenChange, feeds, onFeedsChanged, onArticlesChanged }: Props) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -96,8 +98,8 @@ export default function CrawlerManager({ open, onOpenChange, feeds, onFeedsChang
 
   return (
     <>
-      <Modal label="Web crawlers" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-        <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom shadow-xl">
+      <Modal enabled={!surface.embedded} label="Web crawlers" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+        <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom shadow-xl")}>
           <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
             <div className="flex items-center gap-2.5">
               <Globe className="w-5 h-5 text-primary" />

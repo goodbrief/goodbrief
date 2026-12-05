@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 afterEach(cleanup);
 describe("Shared settings presentation", () => {
   it("uses the same header and body in every settings section", () => {
-    for (const file of ["AISettings","AdminErrorDashboard","AppearanceSettings","FeedImporter","IntegrationsSettings","McpSettings","NavCustomizer","NewsletterSettings","ProfileSettings","SourceHealth","TagManager"]) {
+    for (const file of ["AdminErrorDashboard","AppearanceSettings","FeedImporter","IntegrationsSettings","McpSettings","NavCustomizer","NewsletterSettings","ProfileSettings","SourceHealth","TagManager"]) {
       const source = readFileSync(`${process.cwd()}/src/components/${file}.tsx`, "utf8");
       expect(source, file).toContain("<SettingsSectionHeader");
       expect(source, file).toContain("<SettingsSectionBody");

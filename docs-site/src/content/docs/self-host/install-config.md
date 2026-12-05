@@ -170,6 +170,8 @@ With `RECAP_MODULES=on`, generation uses modules for owners with saved editions.
 
 ### Reader build
 
+Existing configurations can remove `VITE_SHARED_DOMAIN`. It had no effect on the reader.
+
 | Setting | Default or fallback | Component |
 | --- | --- | --- |
 | `VITE_API_URL` | Empty (same-origin requests) | reader-build |
@@ -177,6 +179,5 @@ With `RECAP_MODULES=on`, generation uses modules for owners with saved editions.
 | `VITE_FIREBASE_API_KEY` | — | reader-build |
 | `VITE_FIREBASE_PROJECT_ID` | — | reader-build |
 | `VITE_FIREBASE_AUTH_DOMAIN` | — | reader-build |
-| `VITE_SHARED_DOMAIN` | Hosted shared domain | reader-build |
 | `VITE_DEFAULT_NEWSLETTER_DOMAIN` | Hosted mail domain | reader-build |
 | `VITE_SOURCE_GUIDE_URL` | — | reader-build |

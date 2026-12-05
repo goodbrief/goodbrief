@@ -568,13 +568,6 @@
       "x-secret": false,
       "x-required-for": ["reader authentication"]
     },
-    "VITE_SHARED_DOMAIN": {
-      "$ref": "#/$defs/domain",
-      "default": "goodbrief.co",
-      "x-group": "reader-build",
-      "x-components": ["reader-build"],
-      "x-secret": false
-    },
     "VITE_DEFAULT_NEWSLETTER_DOMAIN": {
       "$ref": "#/$defs/domain",
       "default": "mail.goodbrief.co",

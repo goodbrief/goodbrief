@@ -11,10 +11,12 @@ function Probe() {
   const [settings, showSettings] = useRoutePanel("settings");
   const [ai, showAi] = useRoutePanel("ai");
   const [tab, setTab] = useRouteField("aiTab");
+  const [panel] = useRouteField("panel");
+  const [sub] = useRouteField("sub");
   const location = useLocation();
   const navigate = useNavigate();
   return <>
-    <output data-testid="state">{JSON.stringify({feed, article, tags, settings, ai, tab})}</output>
+    <output data-testid="state">{JSON.stringify({feed, article, tags, settings, ai, tab, panel, sub})}</output>
     <output data-testid="url">{location.search}</output>
     <button onClick={() => { setFeed("feed-2"); setArticle("article-2"); setTags(p => [...p, "tag-2"]); }}>Open</button>
     <button onClick={() => showSettings(true)}>Settings</button>
@@ -38,7 +40,7 @@ describe("URL as the navigation source of truth", () => {
     render(<MemoryRouter initialEntries={["/?panel=settings&mcp_authorize=keep"]}><AppRouteProvider><Probe /></AppRouteProvider></MemoryRouter>);
     expect(state().settings).toBe(true);
     fireEvent.click(screen.getByText("Keys"));
-    await waitFor(() => expect(state()).toMatchObject({settings:false,ai:true,tab:"keys"}));
+    await waitFor(() => expect(state()).toMatchObject({settings:false,panel:"connections",sub:"provider-keys"}));
     expect(screen.getByTestId("url").textContent).toContain("mcp_authorize=keep");
     fireEvent.click(screen.getByText("Back"));
     await waitFor(() => expect(state()).toMatchObject({settings:true,ai:false,tab:"recaps"}));

@@ -9,7 +9,7 @@ import { http } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
 import { syncXFeed } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
-import XImportFollowing from "@/components/XImportFollowing";
+import SettingsLink from "./settings/SettingsLink";
 import AddXNewsSearch from "@/components/AddXNewsSearch";
 
 interface Props {
@@ -29,11 +29,10 @@ export default function AddXAccount({ open, onOpenChange, onAccountAdded }: Prop
   const { toast } = useToast();
   const [handle, setHandle] = useState("");
   const [adding, setAdding] = useState(false);
-  const [showImport, setShowImport] = useState(false);
   const [showNewsSearch, setShowNewsSearch] = useState(false);
 
 
-  if (!open && !showImport && !showNewsSearch) return null;
+  if (!open && !showNewsSearch) return null;
 
   const normalizedHandle = handle.trim().replace(/^@/, "");
 
@@ -74,16 +73,6 @@ export default function AddXAccount({ open, onOpenChange, onAccountAdded }: Prop
   };
 
   // Sub-dialogs rendered on top
-  if (showImport) {
-    return (
-      <XImportFollowing
-        open
-        onOpenChange={(v) => { setShowImport(false); if (!v) onOpenChange(false); }}
-        onImported={() => { setShowImport(false); onAccountAdded(); onOpenChange(false); }}
-      />
-    );
-  }
-
   if (showNewsSearch) {
     return (
       <AddXNewsSearch
@@ -107,8 +96,7 @@ export default function AddXAccount({ open, onOpenChange, onAccountAdded }: Prop
         </div>
         <div className="p-5 space-y-4">
           {/* Import following CTA */}
-          <button
-            onClick={() => setShowImport(true)}
+          <SettingsLink onClick={() => onOpenChange(false)} panel="connections" sub="x"
             className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-primary/30 bg-primary/5 hover:bg-primary/10 transition-colors text-left"
           >
             <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -118,7 +106,7 @@ export default function AddXAccount({ open, onOpenChange, onAccountAdded }: Prop
               <p className="text-sm font-medium text-foreground">Import your following list</p>
               <p className="text-xs text-muted-foreground">Connect X to choose accounts; your saved bearer token powers ongoing feed sync</p>
             </div>
-          </button>
+          </SettingsLink>
 
           {/* News Search CTA */}
           <button

@@ -128,6 +128,7 @@ export default function IntegrationsSettings({ open, onClose, onBack, feeds }: P
         <SettingsSectionHeader title="Integrations" onBack={onBack} onClose={onClose} />
 
         <SettingsSectionBody className="space-y-5">
+          <p className="text-sm"><a href="?panel=sources&sub=manage" className="text-primary underline">Manage sources</a> · <a href="?panel=connections&sub=provider-keys" className="text-primary underline">Provider keys</a></p>
           <div className="space-y-3">
             <div>
               <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><Network className="h-3.5 w-3.5" /> Source adapters</h3>

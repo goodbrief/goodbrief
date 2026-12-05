@@ -47,7 +47,7 @@ export function computeFeedSyncStatus(feed: Feed, nowMs = Date.now()): FeedSyncP
     };
   }
 
-  if(s?.health_state==='suspended')return {level:'paused',label:'Automatic work suspended',detail:'Repeated failures stopped automatic attempts. Open Settings → Source Health to check, fix or retry. History is retained.'};
+  if(s?.health_state==='suspended')return {level:'paused',label:'Automatic work suspended',detail:'Repeated failures stopped automatic attempts. Open Settings → Sources & feeds → Source health to check, fix or retry. History is retained.'};
 
   if (!lastSuccessAt && !lastErrorAt && !lastAttemptAt) {
     return { level: "unknown", label: "Not synced yet", detail: "Waiting for first run." };
@@ -57,7 +57,7 @@ export function computeFeedSyncStatus(feed: Feed, nowMs = Date.now()): FeedSyncP
     return {
       level: "error",
       label: "Source appears unavailable",
-      detail: `${errors} consecutive failures; review in Settings → Source Health${lastErrorMsg ? ` — ${lastErrorMsg}` : ""}${errorAgo ? ` (last ${errorAgo})` : ""}`,
+      detail: `${errors} consecutive failures; review in Settings → Sources & feeds → Source health${lastErrorMsg ? ` — ${lastErrorMsg}` : ""}${errorAgo ? ` (last ${errorAgo})` : ""}`,
     };
   }
 

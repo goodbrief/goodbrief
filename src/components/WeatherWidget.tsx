@@ -58,15 +58,18 @@ async function fetchWeatherNow(lat: number, lon: number): Promise<DayForecast[]>
 }
 
 interface WeatherWidgetProps {
+  editor?: boolean;
+  onOpenSettings?: () => void;
   expanded: boolean;
   onToggle: () => void;
 }
 
-export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps) {
+export default function WeatherWidget({ expanded, onToggle, editor = false, onOpenSettings }: WeatherWidgetProps) {
   const [locations, setLocations] = useState<WeatherLocation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [forecasts, setForecasts] = useState<Record<string, DayForecast[]>>({});
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   const [cityInput, setCityInput] = useState("");
@@ -82,7 +85,7 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
 
         let locs: WeatherLocation[] = wp.locations || [];
         // Migrate legacy single location
-        if (locs.length === 0 && wp.lat && wp.lon && wp.city) {
+        if (!wp.locations && wp.lat != null && wp.lon != null && wp.city) {
           locs = [{ id: "legacy", city: wp.city, lat: wp.lat, lon: wp.lon }];
         }
         if (locs.length === 0) { setLoading(false); return; }
@@ -92,6 +95,7 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
         setActiveId(aid);
 
         // Load cached forecasts, fall back to live fetch for uncached locations
+        if (editor) return;
         const cache = wp.cache || [];
         const fc: Record<string, DayForecast[]> = {};
         for (const c of cache) {
@@ -135,14 +139,15 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
             .catch(() => {});
         }
       })
-      .catch(console.error)
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [editor]);
 
   const savePrefs = async (locs: WeatherLocation[], aid: string | null) => {
     await saveUserPreferences({
       weather: { locations: locs, activeLocationId: aid ?? undefined },
     });
+    if (editor) window.dispatchEvent(new Event("goodbrief:weather-changed"));
   };
 
   const handleAddCity = async () => {
@@ -212,14 +217,7 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
 
   const hasLocations = locations.length > 0;
 
-  const settingsDialog = (
-    <Dialog open={showSettings} onOpenChange={setShowSettings}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Sun className="w-4 h-4 text-[hsl(var(--weather-sun))]" /> Weather Locations
-          </DialogTitle>
-        </DialogHeader>
+  const fields = (
         <div className="space-y-4 pt-1">
           {/* Existing locations */}
           {locations.length > 0 && (
@@ -329,13 +327,24 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
                   onKeyDown={(e) => e.key === "Enter" && handleAddCity()}
                 />
               </div>
-              <Button onClick={handleAddCity} disabled={geocoding || !cityInput.trim()} size="sm">
+              <Button aria-label="Add location" onClick={handleAddCity} disabled={geocoding || !cityInput.trim()} size="sm">
                 {geocoding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
               </Button>
             </div>
             {geoError && <p className="text-xs text-destructive">{geoError}</p>}
           </div>
         </div>
+  );
+  if (editor) return <section id="weather" className="min-h-0 flex-1 overflow-y-auto p-4"><h3 className="font-semibold">Weather locations</h3>{loading ? <p>Loading locations…</p> : loadFailed ? <p role="alert">Could not load weather locations.</p> : fields}</section>;
+  const settingsDialog = (
+    <Dialog open={showSettings} onOpenChange={setShowSettings}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Sun className="w-4 h-4 text-[hsl(var(--weather-sun))]" /> Weather Locations
+          </DialogTitle>
+        </DialogHeader>
+        {fields}
       </DialogContent>
     </Dialog>
   );
@@ -345,7 +354,7 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
       <>
         <div className="pt-2">
           <button
-            onClick={() => setShowSettings(true)}
+            onClick={onOpenSettings ?? (() => setShowSettings(true))}
             className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
           >
             <Sun className="w-3 h-3" /> Weather
@@ -407,7 +416,7 @@ export default function WeatherWidget({ expanded, onToggle }: WeatherWidgetProps
             />
           </button>
           <button
-            onClick={() => setShowSettings(true)}
+            onClick={onOpenSettings ?? (() => setShowSettings(true))}
             className="p-1 mr-2 rounded hover:bg-secondary transition-colors shrink-0"
             title="Weather settings"
           >

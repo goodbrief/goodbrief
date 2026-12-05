@@ -28,7 +28,7 @@ export default function ArticleAttachments({ articleId, targetId }: { articleId:
   const { displayZone: timeZone } = useReaderTimeZone();
   const [openFile,setOpenFile]=useRouteField("file");
   const [panel,setPanel]=useRouteField("panel");
-  const [,setAiTab]=useRouteField("aiTab");
+  const [,setSub]=useRouteField("sub");
   const [files, setFiles] = useState<ArticleFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -75,7 +75,7 @@ export default function ArticleAttachments({ articleId, targetId }: { articleId:
     timer=setTimeout(()=>void advance(),1000);
     return()=>{active=false;clearTimeout(timer);};
   },[base,activeOcrIds]);
-  function openOcrSettings(){setPanel("ai");setAiTab("prompts");}
+  function openOcrSettings(){setPanel("models");setSub("features");}
   useEffect(() => { if (!loading && targetId) target.current?.scrollIntoView({block:"center"}); }, [loading, targetId]);
 
   async function upload(file?: File) {

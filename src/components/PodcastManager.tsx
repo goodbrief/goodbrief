@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
@@ -21,6 +22,7 @@ export default function PodcastManager({ open, onOpenChange, feeds, onFeedsChang
   feeds: Feed[];
   onFeedsChanged: () => void;
 }) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -53,8 +55,8 @@ export default function PodcastManager({ open, onOpenChange, feeds, onFeedsChang
   }, "Podcast AI settings saved");
 
   return (
-    <Modal label="Podcasts" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col safe-bottom">
+    <Modal enabled={!surface.embedded} label="Podcasts" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col safe-bottom")}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-border"><div><h2 className="font-serif text-lg font-semibold flex items-center gap-2"><Headphones className="w-4 h-4 text-primary" /> Manage Podcasts</h2><p className="text-xs text-muted-foreground">Dedicated Episode Brief automation and prompts; scheduled news recap controls are labelled separately.</p></div><button onClick={() => onOpenChange(false)} className="p-1.5 rounded hover:bg-secondary"><X className="w-5 h-5" /></button></div>
         <div className="overflow-y-auto p-3 space-y-2">
           {!feeds.length && <p className="text-sm text-muted-foreground text-center py-10">No podcasts followed yet.</p>}

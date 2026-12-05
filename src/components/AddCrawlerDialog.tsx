@@ -130,7 +130,7 @@ export default function AddCrawlerDialog({ open, onClose, onAdded, editFeed }: P
     if (!selectedFetcherReady) {
       toast({
         title: `${fetchVia === "brightdata" ? "Bright Data" : "Firecrawl"} key required`,
-        description: "Add your personal key in Settings → AI → API Keys, then retry.",
+        description: "Add your personal key in Settings → Connections → Provider keys, then retry.",
         variant: "destructive",
       });
       return;
@@ -244,8 +244,8 @@ export default function AddCrawlerDialog({ open, onClose, onAdded, editFeed }: P
               {fetchVia === "brightdata"
                 ? "Uses only your personal Bright Data API key and zone; no shared fallback."
                 : "Uses only your personal Firecrawl API key; no shared fallback. Use Bright Data when Firecrawl cannot access the page."}
-              {fetchVia === "brightdata" && hasBrightDataKey === false && " Add a Bright Data key in Settings → AI → API Keys to enable it."}
-              {fetchVia === "firecrawl" && hasFirecrawlKey === false && " Add a Firecrawl key in Settings → AI → API Keys to enable it."}
+              {fetchVia === "brightdata" && hasBrightDataKey === false && " Add a Bright Data key in Settings → Connections → Provider keys to enable it."}
+              {fetchVia === "firecrawl" && hasFirecrawlKey === false && " Add a Firecrawl key in Settings → Connections → Provider keys to enable it."}
             </p>
           </div>
 

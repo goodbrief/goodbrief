@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
@@ -36,6 +37,7 @@ function fmtSchedule(cfg: Record<string, unknown>): string {
 }
 
 export default function PolymarketManager({ open, onOpenChange, feeds, onFeedsChanged, onArticlesChanged }: Props) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [editFeed, setEditFeed] = useState<Feed | null>(null);
   const [busy, setBusy] = useState<{ id: string; action: "run" | "delete" | "exclude" } | null>(null);
@@ -88,9 +90,9 @@ export default function PolymarketManager({ open, onOpenChange, feeds, onFeedsCh
   };
 
   return (
-    <Modal label="Prediction markets" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => onOpenChange(false)}>
+    <Modal enabled={!surface.embedded} label="Prediction markets" onClose={() => onOpenChange(false)}><div className={surface.outer} onClick={surface.embedded ? undefined : () => onOpenChange(false)}>
       <div
-        className="bg-background rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col"
+        className={surface.inner("bg-background rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between p-4 border-b border-border">

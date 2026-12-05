@@ -1,6 +1,8 @@
-import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode, type SetStateAction } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { readRoute, writeRouteField, type AppRoute } from "@/lib/navigation";
+
+import { canonicalSettings } from "@/lib/settingsNavigation";
 
 type Change = <K extends keyof AppRoute>(key: K, value: SetStateAction<AppRoute[K]>, replace?: boolean) => void;
 const RouteContext = createContext<{ route: AppRoute; change: Change } | null>(null);
@@ -25,10 +27,16 @@ export function AppRouteProvider({ children }: { children: ReactNode }) {
       const next = pending.current;
       pending.current = null;
       if (!next || next.base !== current.current.key || next.search === current.current.search) return;
-      navigate({ pathname: current.current.pathname, search: next.search, hash: current.current.hash }, { replace: next.replace });
+      const panelChanged = new URLSearchParams(next.search).get("panel") !== new URLSearchParams(current.current.search).get("panel");
+      const target = canonicalSettings(next.search, panelChanged ? "" : current.current.hash);
+      navigate({ pathname: current.current.pathname, ...target }, { replace: next.replace });
     });
   }, [navigate]);
-  const route = useMemo(() => readRoute(location.search), [location.search]);
+  const { search, hash } = canonicalSettings(location.search, location.hash);
+  useEffect(() => {
+    if (search !== location.search || hash !== location.hash) navigate({ pathname: location.pathname, search, hash }, { replace: true });
+  }, [location, search, hash, navigate]);
+  const route = useMemo(() => readRoute(search), [search]);
   return <RouteContext.Provider value={{ route, change }}>{children}</RouteContext.Provider>;
 }
 

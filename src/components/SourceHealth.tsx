@@ -1,3 +1,4 @@
+import SettingsLink from "./settings/SettingsLink";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { errorMessage } from "@/lib/errorMessage";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
@@ -14,7 +15,7 @@ import type { HealthDecision, HealthReview, ReviewRow } from '@/lib/sourceHealth
 
 const reasons:Record<string,string>={healthy:'Working normally',unavailable:'Source could not be found',credentials:'Key, permission or billing needs attention',access:'Publisher blocked access',quota:'Quota or budget reached',size:'Source exceeds the download size limit',format:'Source format could not be processed',temporary:'Repeated processing or network failures'};
 const count=(v: number) =>Number(v||0).toLocaleString();
-export default function SourceHealth({onClose,onChanged,onBack}:{onClose:()=>void;onChanged:()=>void;onBack?:()=>void}) {
+export default function SourceHealth({onClose,onChanged,onBack,section}:{section?: "health" | "source-review";onClose:()=>void;onChanged:()=>void;onBack?:()=>void}) {
   const { displayZone: timeZone } = useReaderTimeZone();
   const date=(v: string) =>v?new Date(v).toLocaleDateString(undefined,{ timeZone,day:'numeric',month:'short',year:'numeric'}):'Not yet';
  const [data,setData]=useState<HealthReview | null>(null),[days,setDays]=useState(90);
@@ -49,6 +50,21 @@ export default function SourceHealth({onClose,onChanged,onBack}:{onClose:()=>voi
  const actionLabels:Record<string,string>={stop:'Stop following; keep history',keep:'Keep for now',check:'Queue availability check',retry:'Allow one processing retry'};
  const totalTokens=(data?.usage||[]).reduce((n:number,r)=>n+Number(r.tokens),0);
  const usageByFeature=Object.entries((data?.usage||[]).reduce<Record<string,number>>((a,r)=>{a[r.feature]=(a[r.feature]||0)+Number(r.tokens);return a;},{})).sort((a,b)=>b[1]-a[1]);
+ async function saveReviewSettings() {
+   // This route replaces the cadence/cleanup pair. Read its companion value at save time.
+   const {settings} = await http.get<HealthReview>('/api/source-health',{query:{days},timeoutMs:25000});
+   return http.patch('/api/source-health/settings',{
+     cadence: section === "health" ? settings.cadence : cadence,
+     auto_apply: section === "source-review" ? settings.auto_apply : auto,
+   });
+ }
+ if (section === "source-review") return <SettingsSectionBody>
+  {error && <p role="alert">{error}</p>}
+  {data ? <section className="space-y-4">
+     <div className="flex flex-wrap items-center gap-4"><label className="text-sm flex gap-2 items-center">Email me<select aria-label="Review email interval" value={cadence} onChange={e=>setCadence(e.target.value)} className="rounded-md bg-background border border-border p-2"><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select></label><span className="text-xs text-muted-foreground">Next review: {date(data.settings.next_report_at)}</span></div>
+    <Button disabled={!!busy || cadence === data.settings.cadence} onClick={()=>void run('settings',saveReviewSettings)}>Save preferences</Button>
+  </section> : !error && <p role="status">Loading review settings…</p>}
+ </SettingsSectionBody>;
  return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="max-w-[1200px] w-[calc(100%-1rem)] h-[94dvh] p-0 gap-0 flex flex-col overflow-hidden [&>button]:hidden">
   <SettingsSectionHeader dialogTitle title="Source Health" onBack={onBack} onClose={onClose} description="Source reliability and cleanup"/>
   <SettingsSectionBody className="space-y-7">
@@ -64,10 +80,12 @@ export default function SourceHealth({onClose,onChanged,onBack}:{onClose:()=>voi
     </section>
     <section aria-labelledby="health-settings" className="bg-secondary/40 rounded-xl p-4 sm:p-5">
      <h3 id="health-settings" className="font-semibold mb-3">Your housekeeping preferences</h3>
+     {section ? <SettingsLink panel="delivery" sub="source-review">Review email cadence</SettingsLink> : <>
      <div className="flex flex-wrap items-center gap-4"><label className="text-sm flex gap-2 items-center">Email me<select aria-label="Review email interval" value={cadence} onChange={e=>setCadence(e.target.value)} className="rounded-md bg-background border border-border p-2"><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select></label><span className="text-xs text-muted-foreground">Next review: {date(data.settings.next_report_at)}</span></div>
+     </>}
      <label className="flex items-start gap-3 mt-4 text-sm cursor-pointer"><input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={auto} onChange={e=>setAuto(e.target.checked)}/><span><strong>Apply safe cleanup after 14 days without a decision</strong><span className="block text-muted-foreground mt-1">After an emailed notice, stop sources repeatedly confirmed missing. We recheck before acting and retain all history. Silence, broken keys and temporary errors never qualify for automatic stopping. You can cancel any pending action below.</span></span></label>
      <p className="text-xs text-muted-foreground mt-3">Failed automatic work is suspended after its recovery budget, regardless of email frequency. Keeping a source cancels cleanup for 90 days; it does not enable endless retries.</p>
-     <Button className="mt-3" size="sm" disabled={!!busy||(cadence===data.settings.cadence&&auto===data.settings.auto_apply)} onClick={()=>void run('settings',()=>http.patch('/api/source-health/settings',{cadence,auto_apply:auto}))}>Save preferences</Button>
+     <Button className="mt-3" size="sm" disabled={!!busy||(cadence===data.settings.cadence&&auto===data.settings.auto_apply)} onClick={()=>void run('settings',saveReviewSettings)}>Save preferences</Button>
     </section>
     <div role="status" className="text-xs text-muted-foreground">
      {updatedAt&&<>Updated {updatedAt.toLocaleTimeString(undefined, { timeZone })}.</>} {loading?'Refreshing…':pendingResults?(autoRefreshExpired?'Automatic refresh paused after ten minutes. Refresh status to check again.':'Refreshing every 30 seconds while this page is visible; no processing is triggered.'):'No actions waiting for an outcome.'}

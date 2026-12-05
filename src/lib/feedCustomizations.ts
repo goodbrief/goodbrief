@@ -5,7 +5,7 @@ import { newsletters } from "@/adapters/registry";
 // Two tiers:
 //   1. INTEGRATIONS  — capabilities that span feeds: proxy fetchers (Bright Data,
 //                      Firecrawl), image-URL rewriters (Rokka, IL). Surfaced in
-//                      Settings → Integrations, configured globally per feed.
+//                      Settings → Sources & feeds → Integrations, configured globally per feed.
 //   2. DEEP_HANDLERS — post-ingestion transformations that are not feed sync
 //                      adapters.
 //
@@ -45,7 +45,7 @@ export const INTEGRATIONS: IntegrationDef[] = [
       "Routes feed XML and binary images through Bright Data's residential pool. The current default for any " +
       "blocked feed. Opt-in by feed via fetch_via='brightdata'. Pair with min_hours_between_syncs to throttle. " +
       "Every request uses the feed owner's personal Bright Data key; GoodBrief has no shared fallback.",
-    credentialRequirement: "Personal Bright Data key (Settings → AI → API Keys)",
+    credentialRequirement: "Personal Bright Data key (Settings → Connections → Provider keys)",
     costPerCall: "~$0.0015 / successful request (CPM $1.50)",
     supportsBinary: true,
     feedKeys: ["fetch_via", "min_hours_between_syncs"],
@@ -93,7 +93,7 @@ export const INTEGRATIONS: IntegrationDef[] = [
       "Used by crawler feeds for prompt-driven diff extraction (extraction_prompt + json_schema). " +
       "Was the original proxy-fetch route for blocked RSS before Bright Data; surviving feeds still " +
       "honor fetch_via='firecrawl'. Every scrape uses the feed owner's personal key; GoodBrief has no shared fallback. Does NOT handle binary images.",
-    credentialRequirement: "Personal Firecrawl key (Settings → AI → API Keys)",
+    credentialRequirement: "Personal Firecrawl key (Settings → Connections → Provider keys)",
     costPerCall: "~1 credit / scrape (plan: 1,000/month)",
     supportsBinary: false,
     feedKeys: ["fetch_via", "extraction_prompt", "json_schema"],
@@ -140,7 +140,7 @@ export interface DeepHandlerDef {
 
 export const DEEP_HANDLERS = newsletters.map(n => n.catalog);
 
-// Lookup helpers used by Settings → Integrations + FeedManager Advanced.
+// Lookup helpers used by Settings → Sources & feeds → Integrations + FeedManager Advanced.
 
 export function getIntegration(id: IntegrationId): IntegrationDef | undefined {
   return INTEGRATIONS.find((i) => i.id === id);

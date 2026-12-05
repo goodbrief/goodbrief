@@ -87,6 +87,15 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const [automaticSearchQuery, setAutomaticSearchQuery] = useState<string | null>(null);
   const [panel, setPanel] = useRouteField("panel");
   const settingsActive = isSettingsPanel(panel);
+  const [, setSettingsSub] = useRouteField("sub", true);
+  const [, replacePanel] = useRouteField("panel", true);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (approved && !panel && query.has("code") && query.has("state") && sessionStorage.getItem("x_oauth_pkce")) {
+      replacePanel("connections");
+      setSettingsSub("x");
+    }
+  }, [approved, panel, replacePanel, setSettingsSub]);
   const [messageId, setMessageId] = useRouteField("message");
   const [fileId, setFileId] = useRouteField("file");
   const [, setFileQuery] = useRouteField("fileQuery");

@@ -35,7 +35,7 @@ Edit the copy. Keep only identifiers, public Firebase web settings and Secret Ma
 | Six `STORAGE_BUCKET_*` names | Choose six different globally unique bucket names in your project. |
 | `PROVIDER_KEYS_KMS_KEY`, `AUTH_RECOVERY_KMS_KEY` | Choose two distinct key names in the same regional key ring and project. Follow the full resource path in the example. |
 | `DB_PASSWORD_SECRET_REF`, `CRON_SECRET_REF` | Choose two different secrets in this project and version `1` for each. These are the two bindings used below. |
-| `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_API_KEY` | Fill from the registered web app in step 3. Leave pending values empty. Use your own domain for `VITE_SHARED_DOMAIN`, `DEFAULT_NEWSLETTER_DOMAIN` and `VITE_DEFAULT_NEWSLETTER_DOMAIN`. Mail can stay unconfigured. |
+| `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_API_KEY` | Fill from the registered web app in step 3. Leave pending values empty. Use your own newsletter domain for `DEFAULT_NEWSLETTER_DOMAIN` and `VITE_DEFAULT_NEWSLETTER_DOMAIN`. Mail can stay unconfigured. |
 
 Validation checks supplied values. The table also includes values that particular workloads need. Use the [install config reference](/self-host/install-config/) for accepted values and the [architecture](/self-host/architecture/) for the request paths.
 
@@ -644,9 +644,9 @@ Expect `Administrator role, approval and Firebase claim verified.` Retry for the
 
 **Human step.** Sign out and back in. Use a second test account to check the full path.
 
-1. Sign up and verify the second email. Confirm the account is pending. In the administrator's **Settings → Administration → Users**, approve that exact signup. Open the reader as the approved user.
+1. Sign up and verify the second email. Confirm the account is pending. In the administrator's **Settings → Administration → Access**, approve that exact signup. Open the reader as the approved user.
 2. In **Add Feed**, preview and follow a reachable RSS feed. Sync and open a saved item. Attach a small synthetic PDF containing a known phrase to that article, index it and find the phrase on the expected page. This exercises a signed upload and the private parser without paid OCR. [First feed](/start/first-source/) · [Document indexing](/processing/documents/)
-3. In **Settings → AI Connections**, enable MCP, copy this installation's `/mcp` URL and connect a remote HTTP client. Complete browser consent with article-read scope. Run `list_tags` with `{"limit":1}` and expect a page from this account, including an empty page. [Connect a client](/mcp/connect/)
+3. In **Settings → Connections → AI assistants**, enable MCP, copy this installation's `/mcp` URL and connect a remote HTTP client. Complete browser consent with article-read scope. Run `list_tags` with `{"limit":1}` and expect a page from this account, including an empty page. [Connect a client](/mcp/connect/)
 4. With the operator's approval, trigger the existing feed and backup schedules once. Wait for completion. A Scheduler success for the backup means only that Run accepted it. Before repeating, inspect last attempts and executions so a backup or paid feed check cannot overlap.
 
 ```bash

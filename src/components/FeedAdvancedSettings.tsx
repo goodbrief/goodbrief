@@ -147,7 +147,7 @@ export default function FeedAdvancedSettings({ feed, onFeedsChanged }: Props) {
     const needsFirecrawl = draft.fetch_via === "firecrawl";
     if ((needsBrightData && providerKeys?.brightdata !== true) || (needsFirecrawl && providerKeys?.firecrawl !== true)) {
       const provider = needsFirecrawl ? "Firecrawl" : "Bright Data";
-      toast({ title: `${provider} key required`, description: "Add your personal key in Settings → AI → API Keys before enabling this route.", variant: "destructive" });
+      toast({ title: `${provider} key required`, description: "Add your personal key in Settings → Connections → Provider keys before enabling this route.", variant: "destructive" });
       return;
     }
     setSaving(true);
@@ -219,7 +219,7 @@ export default function FeedAdvancedSettings({ feed, onFeedsChanged }: Props) {
         <div className="space-y-2">
           <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground/70">Proxy fetch</div>
           <div className="grid grid-cols-[140px_1fr] gap-2 items-center">
-            <FieldLabel label="Proxy fetcher" hint="Bright Data and Firecrawl each require your personal key in Settings → AI → API Keys. No shared provider key is used." />
+            <FieldLabel label="Proxy fetcher" hint="Bright Data and Firecrawl each require your personal key in Settings → Connections → Provider keys. No shared provider key is used." />
             <select
               value={draft.fetch_via}
               onChange={(e) => setDraft({ ...draft, fetch_via: e.target.value as DraftState["fetch_via"] })}

@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
 import { useState, useEffect } from "react";
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged }: Props) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editField, setEditField] = useState<"title" | "category">("title");
@@ -146,7 +148,7 @@ export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged 
     if (next && hasBrightDataKey !== true) {
       toast({
         title: "Bright Data key required",
-        description: "Add your personal key in Settings → AI → API Keys before enabling proxy fetch.",
+        description: "Add your personal key in Settings → Connections → Provider keys before enabling proxy fetch.",
         variant: "destructive",
       });
       return;
@@ -174,8 +176,8 @@ export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged 
   };
 
   return (
-    <Modal label="Feeds" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom">
+    <Modal enabled={!surface.embedded} label="Feeds" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom")}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="font-serif text-lg font-semibold">Manage Feeds</h2>
           <button onClick={() => onOpenChange(false)} className="p-1 rounded-lg hover:bg-secondary transition-colors">

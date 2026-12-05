@@ -1,3 +1,5 @@
+import { useNavigate } from "react-router-dom";
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import { useState, useEffect, useCallback } from "react";
@@ -48,6 +50,8 @@ interface Props {
 const STORAGE_KEY = "x_oauth_pkce";
 
 export default function XImportFollowing({ open, onOpenChange, onImported }: Props) {
+  const navigate = useNavigate();
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [step, setStep] = useState<Step>("idle");
   const [following, setFollowing] = useState<Account[]>([]);
@@ -83,8 +87,8 @@ export default function XImportFollowing({ open, onOpenChange, onImported }: Pro
     const url = new URL(window.location.href);
     url.searchParams.delete("code");
     url.searchParams.delete("state");
-    window.history.replaceState({}, "", url.toString());
-  }, []);
+    navigate({pathname:url.pathname,search:url.search,hash:url.hash},{replace:true});
+  }, [navigate]);
 
   // On mount / open, check if we're returning from X OAuth
   useEffect(() => {
@@ -154,8 +158,8 @@ export default function XImportFollowing({ open, onOpenChange, onImported }: Pro
   if (!open) return null;
 
   return (
-    <Modal label="Import X following" onClose={() => onOpenChange(false)} closeDisabled={importing}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col safe-bottom shadow-xl">
+    <Modal enabled={!surface.embedded} label="Import X following" onClose={() => onOpenChange(false)} closeDisabled={importing}><div className={surface.outer}>
+      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col safe-bottom shadow-xl")}>
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
           <h2 className="font-serif text-lg font-semibold flex items-center gap-2">

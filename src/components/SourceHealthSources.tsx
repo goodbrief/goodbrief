@@ -93,7 +93,7 @@ export default function SourceHealthSources({data,busy,decisions,choose,recommen
        {!f.story&&!f.unassigned&&f.review_mode!=='collection'&&<Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>setEdit({id:f.id,url:f.url,days:f.expected_days||45})}>Edit source / timing</Button>}
        {f.paused&&!f.story&&<Button size="sm" variant="outline" disabled={!!busy} onClick={()=>void run(f.id,()=>http.patch(`/api/feeds/${f.id}`,{extraction_config_patch:{paused:false}}))}>Resume following</Button>}
        {!f.unassigned&&<a className="text-sm text-primary underline p-2" href={f.story?`?story=${f.id}`:`?feed=${f.id}`}>{f.story?'Open story & settings':'Open source'}</a>}
-       {['credentials','quota'].includes(f.reason)&&f.state!=='healthy'&&<a className="text-sm text-primary underline p-2" href="?panel=ai&aiTab=keys">Review keys or budget</a>}
+       {['credentials','quota'].includes(f.reason)&&f.state!=='healthy'&&<a className="text-sm text-primary underline p-2" href={f.reason==="quota" ? "?panel=models&sub=budgets" : "?panel=connections&sub=provider-keys"}>{f.reason==="quota" ? "Review budget" : "Review provider keys"}</a>}
       </div>
      </div>
      {(f.items.length>0||f.processing_failures>0)&&<details className="mt-4 border-l-2 border-border pl-4" open={f.attention&&f.items.some((w) =>w.needs_attention)||!!search.trim()}>
@@ -107,7 +107,7 @@ export default function SourceHealthSources({data,busy,decisions,choose,recommen
        {w.kind==='podcast'&&<p className="text-xs text-muted-foreground">{w.transcript_saved?'Transcript saved; recap did not finish.':'No completed transcript saved.'}</p>}
        <p className="text-sm text-muted-foreground">{w.retry_blocked_reason||(w.state==='suspended'?'Automatic processing suspended; no further attempts until you allow recovery.':'Bounded recovery is pending.')}</p>
        {w.recommendation&&<p className="text-xs"><strong>Recommended: {w.recommendation.label}.</strong> {w.recommendation.explanation}</p>}
-       {['credentials','quota'].includes(w.reason)&&<a className="text-sm text-primary underline" href="?panel=ai&aiTab=keys">Review current keys & budget</a>}
+       {['credentials','quota'].includes(w.reason)&&<a className="text-sm text-primary underline" href={w.reason==="quota" ? "?panel=models&sub=budgets" : "?panel=connections&sub=provider-keys"}>{w.reason==="quota" ? "Review budget" : "Review provider keys"}</a>}
       </div>)}</div>
       {f.processing_failures>f.items.length&&<p className="text-sm text-muted-foreground mt-2">{f.processing_failures-f.items.length} additional failed items are outside this page’s loaded history. Open the source to review them.</p>}
      </details>}

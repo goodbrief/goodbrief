@@ -297,7 +297,7 @@ export default function AddFeedDialog({ open, onOpenChange, onFeedAdded }: Props
       const isYcLaunches = isYcLaunchesFeedUrl(feedUrl);
       const isSrfBilder = useSrfBilderPreset && isSrfBilderFeedUrl(feedUrl);
       if (useProxyFetch && hasBrightDataKey !== true) {
-        throw new Error("Add your Bright Data key in Settings → AI → API Keys before enabling proxy fetch.");
+        throw new Error("Add your Bright Data key in Settings → Connections → Provider keys before enabling proxy fetch.");
       }
       const feedTitle = title.trim() || (isYcLaunches
         ? "Y Combinator Launches"
@@ -698,7 +698,7 @@ export default function AddFeedDialog({ open, onOpenChange, onFeedAdded }: Props
                 />
                 <div className="text-[11px] text-muted-foreground leading-snug">
                   <span className="font-medium text-foreground">Route via Bright Data</span> — for sources that block datacenter IPs (you'll see "fetch failed" otherwise). Polls every 24h by default. Costs ~$0.0015 per fetch and always uses your key.
-                  {hasBrightDataKey === false && <span className="mt-1 block text-amber-600">Add your key first in Settings → AI → API Keys.</span>}
+                  {hasBrightDataKey === false && <span className="mt-1 block text-amber-600">Add your key first in Settings → Connections → Provider keys.</span>}
                   {hasBrightDataKey === null && <span className="mt-1 block">Checking your saved key…</span>}
                 </div>
               </label>

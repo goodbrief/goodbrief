@@ -21,7 +21,7 @@ describe("Agent News manager", () => {
   });
   it("keeps channel controls and permission instructions discoverable",()=>{
     render(<AgentNewsManager open onOpenChange={vi.fn()} feeds={[{id:"f",title:"Grok daily",url:"agent-news://f",category:"Agent News",icon:"🤖",feedType:"agent_news"}]} onFeedsChanged={vi.fn()} />);
-    expect(screen.getByRole("link",{name:"MCP settings"})).toHaveAttribute("href","?panel=mcp");
+    expect(screen.getByRole("link",{name:"MCP settings"})).toHaveAttribute("href","?panel=connections&sub=assistants");
     expect(screen.getByLabelText("Channel name: Grok daily")).toBeTruthy();
     expect(screen.getByLabelText("Delete Grok daily and history")).toBeTruthy();
     expect(screen.getByText("Delivery controls")).toBeTruthy();

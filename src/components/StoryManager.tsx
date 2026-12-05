@@ -1,6 +1,8 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { X, Pencil, Trash2, Check, Loader2, Archive, ArchiveRestore } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,13 +12,27 @@ import type { Story } from "@/types/stories";
 import StoryScheduleControl from './stories/StoryScheduleControl';
 
 interface Props {
+  selectedStory?: string | null;
+  charts?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   stories: Story[];
   onStoriesChanged: () => void;
 }
 
-export default function StoryManager({ open, onOpenChange, stories, onStoriesChanged }: Props) {
+function StorySettingsLink({ story, charts }: { story: Story; charts?: boolean }) {
+  const location = useLocation();
+  const current = new URLSearchParams(location.search);
+  const sameStory = current.get("story") === story.id;
+  const tab = charts ? "metrics" : (sameStory && current.get("storyTab")) || "ai";
+  const target = new URLSearchParams({ story: story.id, storyTab: tab });
+  const metric = current.get("metric");
+  if (sameStory && metric) target.set("metric", metric);
+  return <Link className="text-sm font-medium underline" to={{ search: "?" + target, hash: sameStory ? location.hash : "" }}>{story.name}</Link>;
+}
+
+export default function StoryManager({ open, onOpenChange, stories, selectedStory, charts, onStoriesChanged }: Props) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editField, setEditField] = useState<"name" | "description">("name");
@@ -81,8 +97,8 @@ export default function StoryManager({ open, onOpenChange, stories, onStoriesCha
   };
 
   return (
-    <Modal label="Manage stories" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom">
+    <Modal enabled={!surface.embedded} label="Manage stories" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom")}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="font-serif text-lg font-semibold">Manage Stories</h2>
           <button onClick={() => onOpenChange(false)} className="p-1 rounded-lg hover:bg-secondary transition-colors">
@@ -95,7 +111,7 @@ export default function StoryManager({ open, onOpenChange, stories, onStoriesCha
             <p className="text-sm text-muted-foreground text-center py-8">No stories yet</p>
           ) : (
             <div className="space-y-1">
-              {stories.filter(s => !s.archived).map((story) => (
+              {stories.filter(s => !s.archived).sort((a,b) => Number(b.id === selectedStory) - Number(a.id === selectedStory)).map((story) => (
                 <div key={story.id} className="flex flex-col gap-1 px-3 py-2.5 rounded-lg hover:bg-secondary/50 transition-colors group">
                   <div className="flex items-center gap-2">
                     {editingId === story.id ? (
@@ -119,7 +135,7 @@ export default function StoryManager({ open, onOpenChange, stories, onStoriesCha
                       <>
                         <span className="text-sm flex-shrink-0">{story.icon}</span>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{story.name}</p>
+                          {surface.embedded ? <StorySettingsLink story={story} charts={charts} /> : <p className="text-sm font-medium truncate">{story.name}</p>}
                           <p className="text-xs text-muted-foreground truncate">
                             {story.description || "No description"}
                           </p>

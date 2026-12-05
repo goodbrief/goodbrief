@@ -123,7 +123,7 @@ export interface UiAdapter {
 <!-- /source -->
 
 - `newsletter.nav`, `Icon` and `emptyText` describe the sidebar and empty state. `Add` creates a feed and notifies the parent. `View` receives the selected feed’s article list, loading state and callbacks for selection, starring and pagination.
-- `newsletter.catalog` is the settings catalog entry defined by `DeepHandlerDef` in `src/lib/feedCustomizations.ts`. `prompt` supplies the preference key, label, description, fallback text and help for AI settings.
+- `newsletter.catalog` is the settings catalog entry defined by `DeepHandlerDef` in `src/lib/feedCustomizations.ts`. `prompt` supplies the preference key, label, description, fallback text and help for Settings → Models & advanced → Feature prompts.
 - `tickers` supplies initial watchlist entries. `legacyRecap` supplies the identity, labels, icon, days and default feature configuration for a legacy edition. Align corresponding API and reader defaults.
 
 [Build a classifieds adapter](/adapters/classifieds/) · [MCP tool discovery](/mcp/tools/)

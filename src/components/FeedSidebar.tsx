@@ -1,41 +1,31 @@
+import { useLocation,useNavigate } from "react-router-dom";
+import { settingsDestination } from "@/lib/settingsNavigation";
 import { isSettingsPanel } from "@/lib/settingsNavigation";
-import AgentNewsManager from "./AgentNewsManager";
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { useRoutePanel, useRouteField } from "@/hooks/useAppRoute";
-import { Newspaper, Eye, Star, Tag, Rss, ChevronDown, LogOut, Mail, BookOpen, Plus, Settings, Bookmark, Upload, Sparkles, Bot, Youtube, Headphones, Globe, NotebookPen, FileUp, Folder, FolderOpen, Search, X, LineChart } from "lucide-react";
+import { useState,useEffect,useCallback,useRef,Suspense } from "react";
+import { useRoutePanel,useRouteField } from "@/hooks/useAppRoute";
+import { Newspaper,Eye,Star,Rss,ChevronDown,LogOut,Mail,BookOpen,Plus,Settings,Bookmark,Upload,Sparkles,Bot,Youtube,Headphones,Globe,NotebookPen,FileUp,Folder,FolderOpen,Search,X,LineChart } from "lucide-react";
 // Settings are owned by the main workspace; heavy source dialogs load on demand.
 import MarketWidget from "./MarketWidget";
 import WeatherWidget from "./WeatherWidget";
 import AddNewsletter from "./AddNewsletter";
-import { newsletters, newsletterFor } from "@/adapters/registry";
+import { newsletters,newsletterFor } from "@/adapters/registry";
 import AddFeedDialog from "./AddFeedDialog";
-import FeedManager from "./FeedManager";
 import BookmarkImporter from "./BookmarkImporter";
-import BookmarksManager from "./BookmarksManager";
 import CreateStoryDialog from "./CreateStoryDialog";
-import StoryManager from "./StoryManager";
 import QuickAddUrl from "./QuickAddUrl";
 import AddYouTubeChannel from "./AddYouTubeChannel";
-import NewsletterManager from "./NewsletterManager";
-import YouTubeManager from "./YouTubeManager";
 import AddPodcastDialog from "./AddPodcastDialog";
-import PodcastManager from "./PodcastManager";
 import AddPublicationDialog from "./AddPublicationDialog";
-import PublicationManager from "./PublicationManager";
 import AddXAccount from "./AddXAccount";
-import XManager from "./XManager";
 import AddCrawlerDialog from "./AddCrawlerDialog";
 import AddPolymarketDialog from "./AddPolymarketDialog";
-import PolymarketManager from "./PolymarketManager";
-const CrawlerManager = lazy(() => import("./CrawlerManager")); // pulls CrawlerDataView (recharts)
 import NoteEditor from "./NoteEditor";
 import NotesImporter from "./NotesImporter";
-import NotesManager from "./NotesManager";
 import { DEFAULT_ORDER } from "./NavCustomizer";
-import { getOrCreateNotesFeed, getNoteFolders } from "@/lib/notesApi";
+import { getOrCreateNotesFeed,getNoteFolders } from "@/lib/notesApi";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchUserPreferences, saveUserPreferences, type SidebarSectionState } from "@/lib/preferencesApi";
-import type { Feed, Tag as TagType, Article, ViewMode } from "@/types/rss";
+import { fetchUserPreferences,saveUserPreferences,type SidebarSectionState } from "@/lib/preferencesApi";
+import type { Feed,Tag as TagType,Article,ViewMode } from "@/types/rss";
 import type { Story } from "@/types/stories";
 
 interface FeedSidebarProps {
@@ -78,36 +68,36 @@ export default function FeedSidebar({
   const [showCreateStory, setShowCreateStory] = useState(false);
   const [showAddFeed, setShowAddFeed] = useState(false);
   const [showAddYouTube, setShowAddYouTube] = useState(false);
-  const [showFeedManager, setShowFeedManager] = useRoutePanel("feeds");
-  const [showNewsletterManager, setShowNewsletterManager] = useRoutePanel("newsletters");
-  const [showYouTubeManager, setShowYouTubeManager] = useRoutePanel("youtube");
+  const [, setShowFeedManager] = useRoutePanel("feeds");
+  const [, setShowNewsletterManager] = useRoutePanel("newsletters");
+  const [, setShowYouTubeManager] = useRoutePanel("youtube");
   const [showAddPodcast, setShowAddPodcast] = useState(false);
-  const [showAgentNewsManager, setShowAgentNewsManager] = useRoutePanel("agent-news");
+  const [, setShowAgentNewsManager] = useRoutePanel("agent-news");
   const [agentNewsExpanded, setAgentNewsExpanded] = useState(true);
-  const [showPodcastManager, setShowPodcastManager] = useRoutePanel("podcasts");
+  const [, setShowPodcastManager] = useRoutePanel("podcasts");
   const [showAddPublication, setShowAddPublication] = useState(false);
-  const [showPublicationManager, setShowPublicationManager] = useRoutePanel("publications");
+  const [, setShowPublicationManager] = useRoutePanel("publications");
   const [showAddXAccount, setShowAddXAccount] = useState(false);
-  const [showXManager, setShowXManager] = useRoutePanel("x");
-  const [showCrawlerManager, setShowCrawlerManager] = useRoutePanel("crawlers");
+  const [, setShowXManager] = useRoutePanel("x");
+  const [, setShowCrawlerManager] = useRoutePanel("crawlers");
   const [showAddCrawler, setShowAddCrawler] = useState(false);
   const [showAddPolymarket, setShowAddPolymarket] = useState(false);
-  const [showPolymarketManager, setShowPolymarketManager] = useRoutePanel("predictions");
+  const [, setShowPolymarketManager] = useRoutePanel("predictions");
   const [predictionsExpanded, setPredictionsExpanded] = useState(true);
   const [, setShowTagManager] = useRoutePanel("tags");
   const [showBookmarkImporter, setShowBookmarkImporter] = useState(false);
-  const [showBookmarksManager, setShowBookmarksManager] = useRoutePanel("bookmarks");
+  const [, setShowBookmarksManager] = useRoutePanel("bookmarks");
   const [, setShowSettings] = useRoutePanel("settings");
   const [showNoteEditor, setShowNoteEditor] = useState(false);
   const [showNotesImporter, setShowNotesImporter] = useState(false);
-  const [showNotesManager, setShowNotesManager] = useRoutePanel("notes");
+  const [, setShowNotesManager] = useRoutePanel("notes");
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [notesFeedId, setNotesFeedId] = useState<string | null>(null);
   const [noteFolders, setNoteFolders] = useState<string[]>([]);
   const [noteEditorFolder, setNoteEditorFolder] = useState<string | null>(null);
   const [noteImporterFolder, setNoteImporterFolder] = useState<string | null>(null);
   const [showQuickAddUrl, setShowQuickAddUrl] = useState(false);
-  const [showStoryManager, setShowStoryManager] = useRoutePanel("stories");
+  const [, setShowStoryManager] = useRoutePanel("stories");
   const [feedsExpanded, setFeedsExpanded] = useState(true);
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const [newslettersExpanded, setNewslettersExpanded] = useState(true);
@@ -126,6 +116,15 @@ export default function FeedSidebar({
   const navOrder = navigationOrder;
   const navHidden = navigationHidden;
   const [panel, setPanel] = useRouteField("panel");
+  const navigate = useNavigate(), location = useLocation();
+  const [weatherRevision,refreshWeather] = useState(0), [marketRevision,refreshMarket] = useState(0);
+  useEffect(() => {
+    const weather = () => refreshWeather(n => n+1), market = () => refreshMarket(n => n+1);
+    window.addEventListener("goodbrief:weather-changed",weather);
+    window.addEventListener("goodbrief:watchlist-changed",market);
+    return () => { window.removeEventListener("goodbrief:weather-changed",weather); window.removeEventListener("goodbrief:watchlist-changed",market); };
+  }, []);
+  const openWidget = (id: string) => { navigate(settingsDestination(location.search, "recaps", "sections", "#" + id)); onClose?.(); };
   const navigationRef = useRef({ navOrder, navHidden });
   navigationRef.current = { navOrder, navHidden };
   const prefsLoaded = useRef(false);
@@ -303,7 +302,7 @@ export default function FeedSidebar({
         {navItem("Starred", <Star className="w-4 h-4" />, viewMode === "starred", () => { onSetViewMode("starred"); onSelectFeed(null); })}
 
         {/* Weather widget — always visible, not customizable */}
-        <WeatherWidget
+        <WeatherWidget key={weatherRevision} onOpenSettings={() => openWidget("weather")}
           expanded={weatherExpanded}
           onToggle={() => setWeatherExpanded((v) => !v)}
         />
@@ -314,8 +313,7 @@ export default function FeedSidebar({
           switch (key) {
             case "markets":
               return (
-                <MarketWidget
-                  key="markets"
+                <MarketWidget key={"markets-" + marketRevision} onOpenSettings={() => openWidget("watchlist")}
                   expanded={marketsExpanded}
                   onToggle={() => toggleSection("markets", marketsExpanded, setMarketsExpanded)}
                   onFeedsChanged={onFeedsChanged}
@@ -332,7 +330,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${storiesExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowCreateStory(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="New Story"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowStoryManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Stories"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowStoryManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Stories"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {storiesExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -355,7 +353,7 @@ export default function FeedSidebar({
                     </button>
                     <button onClick={() => setShowQuickAddUrl(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Quick Add URL"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
                     <button onClick={() => setShowBookmarkImporter(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Import Bookmarks"><Upload className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowBookmarksManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Bookmark Sources"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowBookmarksManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Bookmark Sources"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {bookmarksExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -376,7 +374,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${feedsExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddFeed(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add Feed"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowFeedManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Feeds"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowFeedManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Feeds"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {feedsExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -438,7 +436,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${newslettersExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowNewsletter(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add Newsletter"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowNewsletterManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Newsletters"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowNewsletterManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Newsletters"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {newslettersExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -458,7 +456,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${youtubeExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddYouTube(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add YouTube Channel"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowYouTubeManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage YouTube Channels"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowYouTubeManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage YouTube Channels"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {youtubeExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -475,8 +473,8 @@ export default function FeedSidebar({
                   <button onClick={() => toggleSection("agent_news", agentNewsExpanded, setAgentNewsExpanded)} className="flex-1 flex items-center gap-2 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <Bot className="w-3 h-3" /> Agent News <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${agentNewsExpanded ? "" : "-rotate-90"}`} />
                   </button>
-                  <button onClick={() => setShowAgentNewsManager(true)} title="Create Agent News channel" className="p-1 rounded hover:bg-secondary"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                  <button onClick={() => setShowAgentNewsManager(true)} title="Manage Agent News" className="p-1 mr-2 rounded hover:bg-secondary"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                  <button onClick={() => { setShowAgentNewsManager(true); onClose?.(); }} title="Create Agent News channel" className="p-1 rounded hover:bg-secondary"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                  <button onClick={() => { setShowAgentNewsManager(true); onClose?.(); }} title="Manage Agent News" className="p-1 mr-2 rounded hover:bg-secondary"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                 </div>
                 {agentNewsExpanded && <div className="space-y-0.5 mt-1">
                   {navItem("All Agent News", <Bot className="w-4 h-4" />, selectedCategory === "__type:agent_news" && !selectedFeedId, () => onSelectCategory("__type:agent_news"))}
@@ -492,7 +490,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${podcastsExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddPodcast(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Follow Podcast"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowPodcastManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Podcasts"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowPodcastManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Podcasts"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {podcastsExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -512,7 +510,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${publicationsExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddPublication(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add publication"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowPublicationManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage publications"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowPublicationManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage publications"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {publicationsExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -532,7 +530,7 @@ export default function FeedSidebar({
                         <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${xExpanded ? "" : "-rotate-90"}`} />
                       </button>
                       <button onClick={() => setShowAddXAccount(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add X Account"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                      <button onClick={() => setShowXManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage X Accounts"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                      <button onClick={() => { setShowXManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage X Accounts"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                     </div>
                     {xExpanded && (
                       <div className="space-y-0.5 mt-1">
@@ -552,7 +550,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${crawlersExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddCrawler(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Add Crawler"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowCrawlerManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Crawlers"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowCrawlerManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Crawlers"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {crawlersExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -571,7 +569,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${predictionsExpanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => setShowAddPolymarket(true)} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Track Polymarket event"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setShowPolymarketManager(true)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage prediction trackers"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowPolymarketManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage prediction trackers"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {predictionsExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -591,7 +589,7 @@ export default function FeedSidebar({
                     </button>
                     <button onClick={async () => { const id = await ensureNotesFeed(); if (id) { setNoteEditorFolder(selectedNoteFolder); setShowNoteEditor(true); } }} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="New Note"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
                     <button onClick={async () => { const id = await ensureNotesFeed(); if (id) { setNoteImporterFolder(selectedNoteFolder); setShowNotesImporter(true); } }} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Import Notes"><FileUp className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={async () => { await ensureNotesFeed(); setShowNotesManager(true); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Notes"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={async () => { await ensureNotesFeed(); setShowNotesManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Notes"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {notesExpanded && (
                     <div className="space-y-0.5 mt-1">
@@ -634,7 +632,7 @@ export default function FeedSidebar({
                       <adapter.Icon className="w-3 h-3" /> {adapter.nav.label}
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${expanded ? "" : "-rotate-90"}`} />
                     </button>
-                    <button onClick={() => setShowNewsletterManager(true)} className="p-1 rounded hover:bg-secondary transition-colors" title={`Manage newsletters and ${adapter.nav.label.toLowerCase()}`}><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowNewsletterManager(true); onClose?.(); }} className="p-1 rounded hover:bg-secondary transition-colors" title={`Manage newsletters and ${adapter.nav.label.toLowerCase()}`}><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                     <button onClick={() => setAddingSubtype(adapter.subtype)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title={`Add ${adapter.nav.label} Feed`}><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {expanded && (
@@ -667,21 +665,10 @@ export default function FeedSidebar({
       {showAddYouTube && <AddYouTubeChannel open={showAddYouTube} onOpenChange={setShowAddYouTube} onChannelAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
       {showAddPodcast && <AddPodcastDialog open={showAddPodcast} onOpenChange={setShowAddPodcast} onPodcastAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
       {showAddPublication && <AddPublicationDialog open={showAddPublication} onOpenChange={setShowAddPublication} feeds={feeds} onAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showFeedManager && <FeedManager open={showFeedManager} onOpenChange={setShowFeedManager} feeds={feeds} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showNewsletterManager && <NewsletterManager open={showNewsletterManager} onOpenChange={setShowNewsletterManager} feeds={feeds.filter(f => f.feedType === "newsletter")} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showXManager && <XManager open={showXManager} onOpenChange={setShowXManager} feeds={feeds.filter(f => f.feedType === "x")} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showYouTubeManager && <YouTubeManager open={showYouTubeManager} onOpenChange={setShowYouTubeManager} feeds={feeds.filter(f => f.feedType === "youtube")} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showAgentNewsManager && <AgentNewsManager open={showAgentNewsManager} onOpenChange={setShowAgentNewsManager} feeds={feeds} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showPodcastManager && <PodcastManager open={showPodcastManager} onOpenChange={setShowPodcastManager} feeds={feeds.filter(f => f.feedType === "podcast")} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showPublicationManager && <PublicationManager open={showPublicationManager} onOpenChange={setShowPublicationManager} feeds={feeds} onChanged={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showCrawlerManager && <Suspense fallback={null}><CrawlerManager open={showCrawlerManager} onOpenChange={setShowCrawlerManager} feeds={feeds} onFeedsChanged={() => { onFeedsChanged(); onArticlesChanged(); }} onArticlesChanged={onArticlesChanged} /></Suspense>}
       {showAddCrawler && <AddCrawlerDialog open={showAddCrawler} onClose={() => setShowAddCrawler(false)} onAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
       {showAddPolymarket && <AddPolymarketDialog open={showAddPolymarket} onClose={() => setShowAddPolymarket(false)} onAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showPolymarketManager && <PolymarketManager open={showPolymarketManager} onOpenChange={setShowPolymarketManager} feeds={feeds} onFeedsChanged={onFeedsChanged} onArticlesChanged={onArticlesChanged} />}
       {showAddXAccount && <AddXAccount open={showAddXAccount} onOpenChange={setShowAddXAccount} onAccountAdded={() => { onFeedsChanged(); onArticlesChanged(); }} />}
       {showBookmarkImporter && <BookmarkImporter onClose={() => setShowBookmarkImporter(false)} onImported={() => { onFeedsChanged(); onArticlesChanged(); }} />}
-      {showBookmarksManager && <BookmarksManager open={showBookmarksManager} onOpenChange={setShowBookmarksManager} feeds={feeds} onFeedsChanged={onFeedsChanged} onArticlesChanged={onArticlesChanged} />}
-      {showNotesManager && <NotesManager open={showNotesManager} onOpenChange={setShowNotesManager} feeds={feeds} onFeedsChanged={onFeedsChanged} onArticlesChanged={onArticlesChanged} />}
       {showCreateStory && (
         <CreateStoryDialog
           open={showCreateStory}
@@ -689,7 +676,6 @@ export default function FeedSidebar({
           onCreated={(s) => { loadStories(); onSelectStory(s.id); onClose?.(); }}
         />
       )}
-      {showStoryManager && <StoryManager open={showStoryManager} onOpenChange={setShowStoryManager} stories={stories} onStoriesChanged={loadStories} />}
       {showQuickAddUrl && (
         <QuickAddUrl
           open={showQuickAddUrl}

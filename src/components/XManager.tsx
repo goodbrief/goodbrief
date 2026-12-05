@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
@@ -25,13 +26,10 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   feeds: Feed[];
   onFeedsChanged: () => void;
-  /** Feed IDs included in custom recap mode (undefined = not in custom mode) */
-  customRecapFeedIds?: string[] | null;
-  onCustomRecapFeedIdsChange?: (ids: string[]) => void;
-  showCustomRecapColumn?: boolean;
 }
 
-export default function XManager({ open, onOpenChange, feeds, onFeedsChanged, customRecapFeedIds, onCustomRecapFeedIdsChange, showCustomRecapColumn }: Props) {
+export default function XManager({ open, onOpenChange, feeds, onFeedsChanged }: Props) {
+  const surface = useSettingsSurface();
   const { toast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -132,17 +130,9 @@ export default function XManager({ open, onOpenChange, feeds, onFeedsChanged, cu
     }
   };
 
-  const toggleCustomRecap = (feedId: string) => {
-    if (!customRecapFeedIds || !onCustomRecapFeedIdsChange) return;
-    const next = customRecapFeedIds.includes(feedId)
-      ? customRecapFeedIds.filter((id) => id !== feedId)
-      : [...customRecapFeedIds, feedId];
-    onCustomRecapFeedIdsChange(next);
-  };
-
   return (
-    <Modal label="XManager" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom">
+    <Modal enabled={!surface.embedded} label="XManager" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom")}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h2 className="font-serif text-lg font-semibold flex items-center gap-2">
             <XLogo className="w-4 h-4" /> Manage X Sources
@@ -161,7 +151,6 @@ export default function XManager({ open, onOpenChange, feeds, onFeedsChanged, cu
                 const isNewsFeed = feed.feedSubtype === "news" || feed.url.startsWith("x-news://");
                 const newsQuery = feed.extractionConfig?.news_query || feed.url.replace("x-news://", "");
                 const handle = isNewsFeed ? null : feed.url.replace("x://@", "@");
-                const inCustomRecap = customRecapFeedIds?.includes(feed.id) ?? false;
                 return (
                   <div key={feed.id} className="flex flex-col gap-1 px-3 py-2.5 rounded-lg hover:bg-secondary/50 transition-colors group">
                     <div className="flex items-center gap-2">
@@ -245,17 +234,6 @@ export default function XManager({ open, onOpenChange, feeds, onFeedsChanged, cu
 
                         <FeedRecapPolicy feed={feed} onFeedsChanged={onFeedsChanged} />
 
-                        {showCustomRecapColumn && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] w-3 text-center flex-shrink-0">📰</span>
-                            <span className="text-[11px] text-muted-foreground">Include in custom X selection</span>
-                            <Switch
-                              checked={inCustomRecap}
-                              onCheckedChange={() => toggleCustomRecap(feed.id)}
-                              className="h-4 w-7 ml-auto"
-                            />
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>

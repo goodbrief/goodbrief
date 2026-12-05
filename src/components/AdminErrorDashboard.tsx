@@ -60,6 +60,7 @@ interface Stats {
 }
 
 interface AdminErrorDashboardProps {
+  section?: string;
   open: boolean;
   onClose: () => void;
   onBack?: () => void;
@@ -100,7 +101,7 @@ function formatDate(iso: string,timeZone?: string): string {
   return new Date(iso).toLocaleDateString("en-US", { timeZone, year: "numeric", month: "short", day: "numeric" });
 }
 
-export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErrorDashboardProps) {
+export default function AdminErrorDashboard({ open, onClose, onBack, section }: AdminErrorDashboardProps) {
   const { displayZone: timeZone } = useReaderTimeZone();
   const surface = useSettingsSurface();
   const { toast } = useToast();
@@ -112,7 +113,7 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
   const [approvalEmail, setApprovalEmail] = useState("");
   const [approving, setApproving] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "logs" | "api" | "cron" | "auth" | "client" | "pwa" | "users" | "llm">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "logs" | "api" | "cron" | "auth" | "client" | "pwa" | "users" | "llm">(section === "access" ? "users" : "overview");
   const [filterLevel, setFilterLevel] = useState<string>("");
   const [includeManaged,setIncludeManaged]=useState(false);
   const [filterSource, setFilterSource] = useState<string>("");
@@ -370,7 +371,7 @@ export default function AdminErrorDashboard({ open, onClose, onBack }: AdminErro
         <label className="px-6 py-2 text-xs text-muted-foreground flex gap-2 items-center border-b border-border"><input type="checkbox" checked={includeManaged} onChange={e=>setIncludeManaged(e.target.checked)}/>Include automatically managed source problems (retained in Source Health)</label>
         {/* Tabs */}
         <div className="flex gap-1 px-6 pt-3 border-b border-border flex-shrink-0 overflow-x-auto scrollbar-hide">
-          {TABS.map(tab => (
+          {TABS.filter(tab => !section || (section === "access") === (tab.id === "users")).map(tab => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}

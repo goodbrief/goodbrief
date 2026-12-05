@@ -25,13 +25,14 @@ import {
 } from "@/components/ui/alert-dialog";
 
 interface Props {
+  section?: string;
   open: boolean;
   onClose: () => void;
   onBack?: () => void;
   onAccountDeleted: () => Promise<void>;
 }
 
-export default function ProfileSettings({ open, onClose, onBack, onAccountDeleted }: Props) {
+export default function ProfileSettings({ open, onClose, onBack, onAccountDeleted, section }: Props) {
   const { onSave } = useReaderTimeZone();
   const [zone, setZone] = useState("");
   const [originalZone, setOriginalZone] = useState("");
@@ -166,7 +167,7 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
             </div>
           ) : (
             <>
-              {/* Profile section */}
+              {(!section || section === "profile") && <>
               <div className="space-y-3">
                 <div className="flex items-center gap-2 mb-1">
                   <User className="w-4 h-4 text-muted-foreground" />
@@ -180,15 +181,6 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
                     onChange={e => setDisplayName(e.target.value)}
                     placeholder="Your name"
                     className="w-full text-sm bg-secondary rounded-lg px-3 py-2.5 outline-none ring-1 ring-transparent focus:ring-primary"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1.5">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    disabled
-                    className="w-full text-sm bg-secondary/50 rounded-lg px-3 py-2.5 outline-none text-muted-foreground cursor-not-allowed"
                   />
                 </div>
                 <button
@@ -215,11 +207,22 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
                   className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Save time zone</button>
               </div>
 
-              <AccountSecuritySettings />
+              </>}
+              {(!section || section === "security") && <AccountSecuritySettings />}
 
               <div className="border-t border-border" />
 
-              {/* Password section */}
+              {(!section || section === "sign-in") && <>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1.5">Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    disabled
+                    className="w-full text-sm bg-secondary/50 rounded-lg px-3 py-2.5 outline-none text-muted-foreground cursor-not-allowed"
+                  />
+                </div>
+
               <div className="space-y-3">
                 <div className="flex items-center gap-2 mb-1">
                   <Lock className="w-4 h-4 text-muted-foreground" />
@@ -264,7 +267,8 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
 
               <div className="border-t border-border" />
 
-              <div className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/[0.035] p-4">
+              </>}
+              {(!section || section === "security") && <div id="delete-account" className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/[0.035] p-4">
                 <div className="flex items-start gap-3">
                   <div className="mt-0.5 rounded-full bg-destructive/10 p-2">
                     <Trash2 className="h-4 w-4 text-destructive" />
@@ -283,7 +287,7 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
                 >
                   Delete account…
                 </button>
-              </div>
+              </div>}
             </>
           )}
         </SettingsSectionBody>

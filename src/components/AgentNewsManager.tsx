@@ -1,3 +1,4 @@
+import { useSettingsSurface } from "./settings/SettingsSurface";
 import { errorMessage } from "@/lib/errorMessage";
 import { Modal } from "@/components/ui/modal";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import type { Feed } from "@/types/rss";
 export default function AgentNewsManager({ open, onOpenChange, feeds, onFeedsChanged }: {
   open: boolean; onOpenChange: (open: boolean) => void; feeds: Feed[]; onFeedsChanged: () => void;
 }) {
+  const surface = useSettingsSurface();
   const [title, setTitle] = useState("");
   const [drafts, setDrafts] = useState<Record<string,string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -26,8 +28,8 @@ export default function AgentNewsManager({ open, onOpenChange, feeds, onFeedsCha
     catch (error: unknown) { toast({ title: "Could not update Agent News", description: errorMessage(error), variant: "destructive" }); }
     finally { setBusy(null); }
   };
-  return <Modal label="Agent News" onClose={() => onOpenChange(false)}><div className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
-    <section aria-labelledby="agent-news-heading" className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-xl max-h-[90dvh] flex flex-col safe-bottom">
+  return <Modal enabled={!surface.embedded} label="Agent News" onClose={() => onOpenChange(false)}><div className={surface.outer}>
+    <section aria-labelledby="agent-news-heading" className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-xl max-h-[90dvh] flex flex-col safe-bottom")}>
       <header className="p-5 border-b border-border flex items-start gap-3">
         <Bot className="w-5 h-5 text-primary mt-1" />
         <div className="flex-1"><h2 id="agent-news-heading" className="text-lg font-semibold">Agent News</h2>
@@ -36,7 +38,7 @@ export default function AgentNewsManager({ open, onOpenChange, feeds, onFeedsCha
       </header>
       <div className="p-4 overflow-y-auto space-y-4">
         <p className="text-xs text-muted-foreground leading-relaxed">
-          Enable <strong>Deliver Agent News</strong> for your client in <a href="?panel=mcp" className="text-primary underline">MCP settings</a>.
+          Enable <strong>Deliver Agent News</strong> for your client in <a href="?panel=connections&sub=assistants" className="text-primary underline">MCP settings</a>.
           {" "}Channel management requires the separate Sources permission. Existing connections are not granted new rights automatically.
         </p>
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (title.trim()) void run("new", async () => {

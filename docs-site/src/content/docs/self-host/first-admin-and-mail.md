@@ -14,7 +14,7 @@ answer: "Sign up in the reader, verify your email with Firebase, then run the op
 node dist/scripts/promoteFirstAdmin.js --email reader@example.com
 ```
 
-To select by UID, replace `--email reader@example.com` with `--uid '<firebase-uid>'`. Sign out and back in to refresh the Firebase token, then open **Settings → Administration → Users**.
+To select by UID, replace `--email reader@example.com` with `--uid '<firebase-uid>'`. Sign out and back in to refresh the Firebase token, then open **Settings → Administration → Access**.
 
 The command checks existing database roles and Firebase admin claims. It approves the selected profile, clears its pending link and records the role and audit entry in one transaction. It then adds the Firebase `admin` claim while preserving other claims. If the claim update fails, the database role already grants access. Rerun for the same account after restoring Firebase access. A completed run can be repeated.
 
@@ -25,7 +25,7 @@ If another admin exists, the command stops. Use `--force` only for an intentiona
 Firebase handles email verification independently of Resend. A verified signup stays pending until approved. Its approval window ends 24 hours after signup. Daily cleanup rejects and deletes expired requests.
 
 - With signup mail configured, GoodBrief sends a review link to `SIGNUP_APPROVAL_EMAIL`. Open the link and confirm the decision. GoodBrief sends an approval confirmation to the verified user.
-- Without the `RESEND_API_KEY` secret or a signup approval recipient, open **Settings → Administration → Users**. Enter the exact pending signup email and choose **Approve signup**. The reader checks for approval while the user waits. With the Resend key absent, GoodBrief skips signup notifications and logs a notice.
+- Without the `RESEND_API_KEY` secret or a signup approval recipient, open **Settings → Administration → Access**. Enter the exact pending signup email and choose **Approve signup**. The reader checks for approval while the user waits. With the Resend key absent, GoodBrief skips signup notifications and logs a notice.
 
 For signup review mail, mount an independent secret with at least 32 random bytes through `SIGNUP_DECISION_KEY_SECRET_REF`. Use the same version across API instances. Keep that version until all pending mail attempts finish or expire so retried messages retain their original links.
 

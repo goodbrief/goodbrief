@@ -294,7 +294,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
           return;
         }
       }
-      toast({ title: "Podcast processing failed", description: episode?.error || errorMessage(err) || "Check your speech and recap model keys in AI Settings.", variant: "destructive" });
+      toast({ title: "Podcast processing failed", description: episode?.error || errorMessage(err) || "Check your speech and recap model keys in Connections → Provider keys.", variant: "destructive" });
     } finally {
       setPodcastLoading(false);
     }
@@ -659,7 +659,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
 
             {podcastEpisode?.status === "failed" && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {podcastEpisode.error || "Processing failed. Check your selected speech-to-text provider and recap model keys in AI Settings."}
+                {podcastEpisode.error || "Processing failed. Check your selected speech-to-text provider and recap model keys in Connections → Provider keys."}
               </div>
             )}
 

@@ -197,6 +197,14 @@ test('component renders and the example file use only explicit bindings from the
   }
 });
 
+test('reader builds keep the newsletter domain when an installation still supplies the retired shared domain', () => {
+  const reader = { VITE_DEFAULT_NEWSLETTER_DOMAIN: 'mail.example.com' };
+  const result = cli(['render', '--component', 'reader-build'], { ...reader, VITE_SHARED_DOMAIN: 'example.com' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(parseEnv(result.stdout), reader);
+  assert.match(result.stderr, /Warning: unknown installation setting VITE_SHARED_DOMAIN/);
+});
+
 test('empty values are unset and overrides match the real feature resolvers', () => {
   const empty = Object.fromEntries(Object.keys(props).map(key => [key, '']));
   assert.equal(stdout(['print'], empty), stdout(['print']));

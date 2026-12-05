@@ -1,21 +1,11 @@
 # Handoff
 
-Branch `feat/recap-modules-ui` at `85c1bd8` has a pending merge from
-`origin/main` at `709da03` for PR #116. HANDOFF.md was the sole conflict.
-The linked worktree metadata was read-only. The resolved merge is staged in a
-separate local Git directory that uses the same working files.
+The feat/settings-ia worktree has uncommitted reader and documentation changes on 85c1bd8, stacked on feat/recap-modules-ui.
 
-Settings > Recap sections manages editions, ordered modules, input bindings,
-draft previews and revision rollback. The reader files match the feature tip.
-The adapter engine, idempotent newsletter handling and install schema match
-main. This reader branch has no install-config flag for recap modules.
+Settings now groups controls by task in eight categories. Edition, audio and schedule settings live in Recaps. The sidebar links to the shared weather and watchlist editors. Legacy URLs resolve before editor selection, retaining the requested control and reader context. Administration checks the role before loading its tools.
 
-All 2,568 API tests passed on disposable PostgreSQL 17.12. All 449 reader tests
-passed with one worker, including 17 recap settings tests. The first reader run
-had one listing test timeout. Playwright passed at 390px and 1440px against
-synthetic HTTP responses. Both typechecks and builds, the API startup smoke
-test and all 15 install-config tests passed. Lint recorded 44 warnings and zero
-errors. Both docs generators reproduced main. The docs build and link check passed.
+The split preference pages save changed fields. Versioned edits carry the expected version. Legacy replacement groups still use the existing endpoints. Shared recap and episode saves reapply edits to the newest stored group. The source-review and cleanup editors reread the companion value required by their endpoint. Model presets now link to separately owned billing and fallback settings.
 
-Recording the merge in the linked worktree, hosted CI and verification with
-the separate recap API implementation remain pending.
+Local lint passed with 42 warnings and zero errors. Root and API typechecks and builds passed. All 501 reader tests passed in 92 files. Offline Chromium passed at 390px and 1440px. The docs build produced 187 pages and the link checker validated 39,200 references. The whitespace check passed.
+
+Hosted CI and full integration with the parallel settings API remain pending. Atomic field-level writes for legacy replacement groups require API support.

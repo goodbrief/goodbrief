@@ -1,11 +1,12 @@
 // Address-bar state only: never credentials, drafts, or fetched/private content.
-export const panels = ["settings", "recap-sections", "source-health", "ai", "profile", "appearance", "integrations", "mcp", "newsletter", "navigation", "admin", "tags", "feeds", "newsletters", "youtube", "podcasts", "publications", "agent-news", "x", "crawlers", "predictions", "bookmarks", "notes", "stories", "import-feeds"] as const;
+export const panels = ["recaps", "sources", "connections", "delivery", "reading", "account", "models", "settings", "recap-sections", "source-health", "ai", "profile", "appearance", "integrations", "mcp", "newsletter", "navigation", "admin", "tags", "feeds", "newsletters", "youtube", "podcasts", "publications", "agent-news", "x", "crawlers", "predictions", "bookmarks", "notes", "stories", "import-feeds"] as const;
 export const routeDefaults = {
   view: "all" as "all" | "unread" | "starred" | "tag" | "story" | "whatsnew",
   feed: null as string | null, article: null as string | null,
   story: null as string | null, category: null as string | null,
   folder: null as string | null, tags: [] as string[], q: "",
   panel: null as typeof panels[number] | null,
+  sub: "", kind: "", control: "",
   aiTab: "recaps" as "keys" | "prompts" | "recaps" | "schedules" | "usage" | "audio",
   storyTab: "ai", articleTab: "ai" as "ai" | "notes" | "files",
   digest: null as string | null, message: null as string | null,
@@ -54,8 +55,11 @@ export function writeRouteField<K extends keyof AppRoute>(search: string, key: K
   if (key === "view" && value !== "whatsnew") {
     params.delete("digest"); params.delete("action"); params.delete("recapKind");
   }
+  if (key === "panel" && value !== params.get("panel")) {
+    for (const child of ["sub", "kind", "control", "aiTab"]) params.delete(child);
+  }
   params.delete(key);
   if (Array.isArray(value)) [...new Set(value)].forEach(item => params.append(key, item));
-  else if (value !== null && value !== "" && value !== routeDefaults[key]) params.set(key, String(value));
+  else if (value !== null && value !== "" && (value !== routeDefaults[key] || key === "aiTab")) params.set(key, String(value));
   return params.toString() ? `?${params}` : "";
 }

@@ -90,7 +90,7 @@ function AuthorizationForm({ requestId }: { requestId: string }) {
               </div>
               <div className="flex gap-2.5 rounded-xl bg-secondary/60 px-4 py-3 text-xs text-muted-foreground leading-relaxed">
                 <ShieldCheck className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-                <span>{permissions.length ? "Only the editing categories you enable are granted. " : "With editing rights off, this connection is read-only. "}GoodBrief never shares your API keys or admin controls. You can change permissions or revoke access in Settings → AI Connections. Removing a permission takes effect immediately; adding tools later may require reconnecting the client.</span>
+                <span>{permissions.length ? "Only the editing categories you enable are granted. " : "With editing rights off, this connection is read-only. "}GoodBrief never shares your API keys or admin controls. You can change permissions or revoke access in Settings → Connections → AI assistants. Removing a permission takes effect immediately; adding tools later may require reconnecting the client.</span>
               </div>
             </>
           )}

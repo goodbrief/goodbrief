@@ -1,11 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
-import { AppRouteProvider } from "@/hooks/useAppRoute";
+import { cleanup,fireEvent,render,screen,waitFor,within } from "@testing-library/react";
+import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
 import { http } from "@/lib/http";
-import type { Edition, ModuleInput, ModuleTypeInfo, RecapModule } from "@/lib/recapModulesApi";
+import type { Edition,ModuleInput,ModuleTypeInfo,RecapModule } from "@/lib/recapModulesApi";
 import RecapSections from "./RecapSections";
-import RecapSectionsLink from "./RecapSectionsLink";
 
 vi.mock("@/lib/http", () => ({ http: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }));
 const base = "/api/recap-modules";
@@ -116,9 +113,9 @@ describe("Recap sections", () => {
     await start(); click("Edition settings"); change("Edition label", "Evening edition");
     change("Scheduled hour (0–23)", "18"); fireEvent.click(screen.getByLabelText("Monday")); fireEvent.click(screen.getByLabelText("Send edition by email"));
     change("Period mode", "since_last_run"); click("Save edition");
-    await waitFor(() => expect(http.patch).toHaveBeenCalledWith(editionPath, expect.objectContaining({
+    await waitFor(() => expect(http.patch).toHaveBeenCalledWith(editionPath, {
       label: "Evening edition", schedule: { hour: 18, days: [1] }, email_enabled: true, period_mode: "since_last_run", expected_version: 3,
-    })));
+    }));
   });
   it("creates a first edition without changing legacy settings", async () => {
     editions = []; open(); await screen.findByText(/No editions yet/); click("New edition");
@@ -149,9 +146,13 @@ describe("Recap sections", () => {
     click("Add section"); expect(screen.getByText("Custom", { exact: true })).toBeVisible();
     expect(screen.getByLabelText("Custom template")).toBeVisible();
   });
-  it("shows the edition state beside the link from legacy settings", async () => {
-    render(<MemoryRouter><AppRouteProvider><RecapSectionsLink /></AppRouteProvider></MemoryRouter>);
-    expect(await screen.findByText("Daily edition (enabled)")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Sections moved to Settings > Recap sections" })).toHaveAttribute("href", "?panel=recap-sections");
+  it("keeps edition settings in Editions and module settings in Sections", async () => {
+    const props = { feeds: [], onBack: vi.fn(), onClose: vi.fn() };
+    const view = render(<RecapSections {...props} mode="editions"/>);
+    expect(await screen.findByRole("button",{name:"Edition settings"})).toBeVisible();
+    expect(screen.queryByRole("list",{name:"Ordered sections"})).toBeNull();
+    view.rerender(<RecapSections {...props} mode="sections"/>);
+    expect(await screen.findByRole("button",{name:"Edit Summary"})).toBeVisible();
+    expect(screen.queryByRole("button",{name:"New edition"})).toBeNull();
   });
 });

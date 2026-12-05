@@ -27,6 +27,9 @@ interface Quote extends TickerItem {
 }
 
 interface MarketWidgetProps {
+  editor?: boolean;
+  onOpenSettings?: () => void;
+  onCloseEditor?: () => void;
   expanded: boolean;
   onToggle: () => void;
   onFeedsChanged?: () => void;
@@ -97,6 +100,7 @@ function TrendBadge({
 // ─── Ticker Editor ───────────────────────────────────────────────────────────
 
 interface EditorProps {
+  embedded?: boolean;
   tickers: TickerItem[];
   showMinMax: boolean;
   feeds: { id: string; url: string; excludeFromAll?: boolean }[];
@@ -109,7 +113,7 @@ function tickerFeedUrl(symbol: string) {
   return `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(symbol)}&region=US&lang=en-US`;
 }
 
-export function TickerEditor({ tickers, showMinMax: initShowMinMax, feeds, automaticSources, onChange, onClose }: EditorProps) {
+export function TickerEditor({ embedded = false, tickers, showMinMax: initShowMinMax, feeds, automaticSources, onChange, onClose }: EditorProps) {
   const [list, setList] = useState<TickerItem[]>(tickers);
   const [showMinMax, setShowMinMax] = useState(initShowMinMax);
   const [symbol, setSymbol] = useState("");
@@ -189,8 +193,8 @@ export function TickerEditor({ tickers, showMinMax: initShowMinMax, feeds, autom
   };
 
   return (
-    <Modal label="Edit watchlist" onClose={onClose} closeDisabled={saving}><div role="dialog" aria-modal="true" aria-label="Edit watchlist" className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-foreground/40 backdrop-blur-sm">
-      <div data-testid="watchlist-panel" className="bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-sm flex flex-col max-h-[85dvh] overflow-hidden shadow-lg">
+    <Modal enabled={!embedded} label="Edit watchlist" onClose={onClose} closeDisabled={saving}><div role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="Edit watchlist" className={embedded ? "min-h-0 flex flex-1 flex-col" : "fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-foreground/40 backdrop-blur-sm"}>
+      <div data-testid="watchlist-panel" className={embedded ? "min-h-0 flex flex-1 flex-col" : "bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-sm flex flex-col max-h-[85dvh] overflow-hidden shadow-lg"}>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
           <h3 className="font-serif font-semibold text-base">Edit Watchlist</h3>
@@ -363,13 +367,14 @@ export function TickerEditor({ tickers, showMinMax: initShowMinMax, feeds, autom
 }
 
 
-export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSelectFeed, feeds = [] }: MarketWidgetProps) {
+export default function MarketWidget({ editor = false, onOpenSettings, onCloseEditor, expanded, onToggle, onFeedsChanged, onSelectFeed, feeds = [] }: MarketWidgetProps) {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(false);
   const [timeframe, setTimeframe] = useState<Timeframe>("ytd");
   const [tickers, setTickers] = useState<TickerItem[]>(DEFAULT_SYMBOLS);
   const [showMinMax, setShowMinMax] = useState(true);
   const [showEditor, setShowEditor] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const fetchedFor = useRef<string>("");
   const fetchedAt = useRef(0);
@@ -380,16 +385,16 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
   useEffect(() => {
     fetchUserPreferences().then((p) => {
       const mw = p.market_watchlist;
-      const loadedTickers: TickerItem[] = mw?.tickers?.length ? mw.tickers : DEFAULT_SYMBOLS;
-      if (mw?.tickers?.length) setTickers(mw.tickers);
+      const loadedTickers: TickerItem[] = mw?.tickers ?? DEFAULT_SYMBOLS;
+      setTickers(loadedTickers);
       if (mw?.timeframe) setTimeframe(mw.timeframe);
       if (mw?.showMinMax !== undefined) setShowMinMax(mw.showMinMax);
       // Backfill: ensure every ticker has a feed (no-op if already exists)
-      Promise.allSettled(loadedTickers.map((t) => addTickerFeed(t.symbol, t.label)))
+      if (!editor) Promise.allSettled(loadedTickers.map((t) => addTickerFeed(t.symbol, t.label)))
         .then(() => onFeedsChanged?.())
         .catch(console.error);
       setPrefsLoaded(true);
-    }).catch(() => setPrefsLoaded(true));
+    }).catch(() => { setLoadFailed(true); setPrefsLoaded(true); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
 
@@ -421,8 +426,8 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
   }, []);
 
   useEffect(() => {
-    if (expanded && prefsLoaded) fetchData(tickers, timeframe);
-  }, [expanded, prefsLoaded, tickers, timeframe]); // eslint-disable-line react-hooks/exhaustive-deps
+    if ((expanded || editor) && prefsLoaded && !loadFailed && tickers.length) fetchData(tickers, timeframe);
+  }, [expanded, editor, loadFailed, prefsLoaded, tickers, timeframe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => { requestId.current++; pending.current = null; }, []);
 
@@ -466,6 +471,7 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
       }),
     ]).then(() => onFeedsChanged?.()).catch(console.error);
 
+    if (editor) window.dispatchEvent(new Event("goodbrief:watchlist-changed"));
     setTickers(newTickers);
     setShowMinMax(newShowMinMax);
     fetchedFor.current = "";
@@ -478,9 +484,10 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
   };
 
 
+  if (editor && (!prefsLoaded || loadFailed)) return <p role="status" className="p-4">{loadFailed ? "Could not load watchlist." : "Loading watchlist…"}</p>;
   return (
     <>
-      <div className="pt-4">
+      {!editor && <div className="pt-4">
         {/* Header row */}
         <div className="flex items-center">
           <button
@@ -502,7 +509,7 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
                 <RefreshCw className={`w-3.5 h-3.5 text-muted-foreground ${loading ? "animate-spin" : ""}`} />
               </button>
               <button
-                onClick={() => setShowEditor(true)}
+                onClick={onOpenSettings ?? (() => setShowEditor(true))}
                 className="p-1 mr-2 rounded hover:bg-secondary transition-colors"
                 title="Edit watchlist"
               >
@@ -586,16 +593,17 @@ export default function MarketWidget({ expanded, onToggle, onFeedsChanged, onSel
             <p className="text-[9px] text-muted-foreground/50 px-2 pt-1 pb-0.5">{TF_NOTE[timeframe]}</p>
           </div>
         )}
-      </div>
+      </div>}
 
-      {showEditor && (
+      {(editor || showEditor) && (
         <TickerEditor
+          embedded={editor}
           tickers={tickers}
           automaticSources={Object.fromEntries(quotes.filter(q => q.automaticOffHours).map(q => [q.symbol, q.automaticOffHours!]))}
           showMinMax={showMinMax}
           feeds={feeds}
           onChange={handleEditorSave}
-          onClose={() => setShowEditor(false)}
+          onClose={onCloseEditor ?? (() => setShowEditor(false))}
         />
       )}
     </>

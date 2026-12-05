@@ -1,3 +1,4 @@
+import SettingsLink from "./settings/SettingsLink";
 import { Modal } from "@/components/ui/modal";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import SettingsSectionHeader from "./settings/SettingsSectionHeader";
@@ -10,16 +11,18 @@ import { useToast } from "@/hooks/use-toast";
 const DEFAULT_NEWSLETTER_DOMAIN = import.meta.env.VITE_DEFAULT_NEWSLETTER_DOMAIN || "mail.goodbrief.co";
 
 interface Props {
+  credential?: boolean;
   open: boolean;
   onClose: () => void;
   onBack?: () => void;
 }
 
-export default function NewsletterSettings({ open, onClose, onBack }: Props) {
+export default function NewsletterSettings({ open, onClose, onBack, credential = false }: Props) {
   const surface = useSettingsSurface();
   const { toast } = useToast();
   const [config, setConfig] = useState<NewsletterConfig>({});
   const [showResendKey, setShowResendKey] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -29,14 +32,14 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
     setLoading(true);
     fetchUserPreferences()
       .then((p) => setConfig(p.newsletter_config || {}))
-      .catch(console.error)
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, [open]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveUserPreferences({ newsletter_config: config });
+      await saveUserPreferences({ newsletter_config: credential ? { resend_api_key: config.resend_api_key } : { inbound_email_domain: config.inbound_email_domain || "" } });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       toast({ title: "Saved", description: "Newsletter settings updated." });
@@ -57,6 +60,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
 
         {/* Content */}
         <SettingsSectionBody className="space-y-4">
+          {loadFailed && <p role="alert">Could not load newsletter settings. Reopen this page to retry.</p>}
           {loading ? (
             <div className="flex items-center justify-center py-8">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -64,9 +68,10 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                By default, newsletter emails are delivered via <strong>{DEFAULT_NEWSLETTER_DOMAIN}</strong>. You can override this with your own Resend domain and API key below.
+                By default, newsletter emails are delivered via <strong>{DEFAULT_NEWSLETTER_DOMAIN}</strong>. You can override this with your own Resend domain and provider key.
               </p>
 
+              <SettingsLink panel={credential ? "sources" : "connections"} sub={credential ? "newsletter-inbox" : "provider-keys"} hash={credential ? "" : "#newsletter"}>{credential ? "Newsletter inbox" : "Newsletter provider key"}</SettingsLink>
               {/* Setup guide */}
               <details className="border-b border-border pb-4 space-y-3">
                 <summary className="cursor-pointer text-sm font-medium">Set up a custom newsletter domain</summary>
@@ -85,7 +90,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
                     Create an API key in{" "}
                     <a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Resend → API Keys</a>
                   </li>
-                  <li>Enter both below and save</li>
+                  <li>Save the domain in Newsletter inbox and the key in Newsletter provider</li>
                   <li>
                     Set up a webhook in{" "}
                     <a href="https://resend.com/webhooks" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Resend → Webhooks</a>:
@@ -114,7 +119,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
                 </div>
               </details>
 
-              {/* Resend API Key */}
+              {credential ? <>
               <div>
                 <label className="text-sm font-medium text-foreground mb-1.5 block">Resend API Key</label>
                 <div className="relative">
@@ -139,7 +144,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
                 <p className="text-xs text-muted-foreground mt-2">Saved keys are not displayed. Leave the saved-key placeholder unchanged to keep it, replace it to rotate, or clear it and save to remove.</p>
               </div>
 
-              {/* Inbound domain */}
+              </> : <>
               <div>
                 <label className="text-sm font-medium text-foreground mb-1.5 block">Inbound Email Domain</label>
                 <input
@@ -153,6 +158,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
                   Must match the domain verified in Resend.
                 </p>
               </div>
+              </>}
             </>
           )}
         </SettingsSectionBody>
@@ -161,7 +167,7 @@ export default function NewsletterSettings({ open, onClose, onBack }: Props) {
         <div className="px-4 py-3 sm:px-6 border-t border-border flex-shrink-0 flex justify-end">
           <button
             onClick={handleSave}
-            disabled={saving || loading}
+            disabled={saving || loading || loadFailed}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
           >
             {saved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}

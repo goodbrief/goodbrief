@@ -119,7 +119,7 @@ export default function ByokOnboarding({ onDone }: { onDone: () => void }) {
               <b>Simplest option.</b> One key covers text features, YouTube summaries, and PDF import.
               Create a free key in {aiStudioLink}. Search-grounded features (article chat,
               including its fact-check action, article-content fallback, and story auto-enrichment) require billing and the
-              Search Grounding checkbox in AI Settings; otherwise add OpenRouter there later.
+              Search Grounding checkbox in Connections → Provider keys; otherwise add OpenRouter there later.
             </p>
             <input
               type="password"
@@ -182,7 +182,7 @@ export default function ByokOnboarding({ onDone }: { onDone: () => void }) {
           </button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Changeable anytime in Settings → AI → API Keys. Reading feeds works without any key —
+          Changeable anytime in Settings → Connections → Provider keys. Reading feeds works without any key —
           only AI features need one.
         </p>
       </div>

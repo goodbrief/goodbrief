@@ -6,7 +6,7 @@ answer: "Try another registered passkey or a trusted authenticator app. If every
 
 A passkey on another device can still sign you in. Choose the phone or QR code option in the browser’s passkey prompt. If you enrolled an authenticator app in GoodBrief, you can also sign in with your password and its code. Resetting your password keeps two-factor protection in place.
 
-Keep a second passkey on another device. Operators can enable the TOTP provider in Identity Platform so owners can enroll an app under **Settings → Account security** while they still have access.
+Keep a second passkey on another device. Operators can enable the TOTP provider in Identity Platform so owners can enroll an app under **Settings → Account & security → Security** while they still have access.
 
 ## Operator reset
 
