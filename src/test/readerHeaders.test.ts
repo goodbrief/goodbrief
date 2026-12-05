@@ -88,3 +88,28 @@ it("renders Firebase Hosting from the built Pages headers for the example and cu
     expect(hosting.rewrites).toEqual([{ source: "!/assets/**", destination: "/index.html" }]);
   }
 });
+
+it("includes the private reporting form and policy in the reader's well-known file", async () => {
+  const record = await readFile("public/.well-known/security.txt", "utf8");
+  const redirects = await readFile("public/_redirects", "utf8");
+  const rules = redirects.split("\n").filter(line => line.startsWith("/"));
+  const route = "/.well-known/security.txt";
+  const firstMatch = rules.find(line => [route, "/*"].includes(line.split(/\s+/)[0]));
+  expect(firstMatch?.split(/\s+/)).toEqual([route, route, "200"]);
+  const policy = await readFile("SECURITY.md", "utf8");
+  const contact = /^Contact: (https:\/\/\S+)$/m.exec(record)?.[1];
+  expect(contact).toBe("https://github.com/goodbrief/goodbrief/security/advisories/new");
+  expect(policy).toContain(contact);
+  expect(record).toContain("Policy: https://github.com/goodbrief/goodbrief/blob/main/SECURITY.md");
+  expect(record).toMatch(/^Expires: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/m);
+});
+
+it("includes only the reporting file from hidden paths in the example Hosting config", async () => {
+  const { hosting } = JSON.parse(await readFile("infra/firebase-hosting/firebase.example.json", "utf8"));
+  const ignored = (file: string) => hosting.ignore.some((rule: string) => path.matchesGlob(file, rule));
+  expect(ignored(".well-known/security.txt")).toBe(false);
+  for (const file of [".hidden", ".hidden/file", "assets/.hidden/file", "nested/.well-known/security.txt",
+    ".well-known/.hidden", ".well-known/other.txt", ".well-known/subdir/file"]) {
+    expect(ignored(file), file).toBe(true);
+  }
+});

@@ -3,7 +3,9 @@
     "public": "dist",
     "ignore": [
       "firebase.json",
-      "**/.*",
+      ".!(well-known){,/**}",
+      "*/**/.*{,/**}",
+      ".well-known/{.*,!(security.txt)}{,/**}",
       "**/node_modules/**",
       "_headers",
       "_redirects"

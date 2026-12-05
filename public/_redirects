@@ -9,5 +9,6 @@
 # Static assets that DO exist on disk are served before _redirects is consulted,
 # so this only catches genuinely missing /assets/* requests and returns a real
 # 404 instead of fall-through HTML.
+/.well-known/security.txt  /.well-known/security.txt  200
 /assets/*  /404.html  404
 /*         /index.html  200

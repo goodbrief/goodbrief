@@ -80,3 +80,25 @@ for name, prefix in [("llms.txt", "-"), ("llms-full.txt", "##")]:
     if set(links) != canonical:
         sys.exit(f"{name} and HTML canonical URLs differ")
 print(f"Verified robots.txt, sitemap and both text indexes for {len(canonical)} canonical pages.")
+
+# Pages reads header rules from the root of the published directory.
+rules = (root / "_headers").read_text().splitlines()
+start = rules.index("/*") + 1
+headers = {}
+for line in rules[start:]:
+    if line.startswith("/"):
+        break
+    if line.strip() and not line.lstrip().startswith("#"):
+        if not line.startswith((" ", "\t")):
+            sys.exit("Expected an indented Pages header")
+        key, value = line.strip().split(": ", 1)
+        headers[key.lower()] = value
+directives = [d.strip() for d in headers.get("content-security-policy", "").split(";")]
+if "frame-ancestors 'none'" not in directives:
+    sys.exit("Expected a site-wide frame-ancestors policy")
+if headers.get("x-frame-options") != "DENY":
+    sys.exit("Expected a site-wide X-Frame-Options policy")
+if headers.get("referrer-policy") != "strict-origin-when-cross-origin":
+    sys.exit("Expected the docs referrer policy")
+if headers.get("permissions-policy") != "camera=(), microphone=(), geolocation=()":
+    sys.exit("Expected the docs permissions policy")

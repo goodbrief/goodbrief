@@ -24,7 +24,11 @@ const reader = "!/assets/**";
 headers.push({ source: reader, headers: [{ key: "Cache-Control", value: "no-cache" }] });
 const hosting = {
   public: "dist",
-  ignore: ["firebase.json", "**/.*", "**/node_modules/**", "_headers", "_redirects"],
+  // Include only the reporting file from the reader's hidden paths.
+  ignore: [
+    "firebase.json", ".!(well-known){,/**}", "*/**/.*{,/**}",
+    ".well-known/{.*,!(security.txt)}{,/**}", "**/node_modules/**", "_headers", "_redirects",
+  ],
   headers,
   rewrites: [{ source: reader, destination: "/index.html" }],
 };

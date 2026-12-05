@@ -58,34 +58,34 @@ Local emulator settings, test connections, platform variables and recap executio
 
 ## Settings by workload
 
-These are the 63 installation settings recognized by the renderer. A dash means the contract supplies no value. “Empty” is an explicit empty-string default. The examples in the install guide choose explicit origins, buckets and identities for a new project. For the literal hosted fallbacks and the effective destinations on your checkout, run `print` locally. [Install schema](https://github.com/goodbrief/goodbrief/blob/main/config/install.schema.json) · [Bucket and origin fallback order](/self-host/deployment-settings/)
+These are the 63 installation settings recognized by the renderer. Rows marked “Example” show values to replace with your own. A dash means the contract supplies no value. “Empty” is an explicit empty-string default. The examples in the install guide choose explicit origins, buckets and identities for a new project. For the runtime fallbacks and the effective destinations on your checkout, run `print` locally. [Install schema](https://github.com/goodbrief/goodbrief/blob/main/config/install.schema.json) · [Bucket and origin fallback order](/self-host/deployment-settings/)
 
 ### Google Cloud project and region
 
-| Setting | Default or fallback | Component |
+| Setting | Default, fallback or example | Component |
 | --- | --- | --- |
 | `GCP_PROJECT` | — | api, recap-job, backup-job |
-| `GCP_REGION` | `europe-west6` | api |
+| `GCP_REGION` | Example: `us-central1` | api |
 
 ### Services
 
-| Setting | Default or fallback | Component |
+| Setting | Default, fallback or example | Component |
 | --- | --- | --- |
-| `RECAP_JOB_NAME` | `goodbrief-recap-worker` | api, recap-job |
+| `RECAP_JOB_NAME` | Example: `example-recap` | api, recap-job |
 | `RECAP_BACKGROUND_ENABLED` | `false` | api |
-| `PDF_WORKER_SERVICE` | `goodbrief-parser` | api |
+| `PDF_WORKER_SERVICE` | Example: `example-parser` | api |
 | `PDF_WORKER_URL` | — | api |
 
 ### Storage
 
-| Setting | Default or fallback | Component |
+| Setting | Default, fallback or example | Component |
 | --- | --- | --- |
-| `STORAGE_BUCKET_ATTACHMENTS` | `goodbrief-attachments` | api, recap-job |
-| `STORAGE_BUCKET_IMPORTS` | `goodbrief-imports` | api |
-| `STORAGE_BUCKET_PARSER_INPUTS` | `goodbrief-parser-inputs` | api, parser |
-| `STORAGE_BUCKET_AUDIO` | `goodbrief-podcast` | api, recap-job |
-| `STORAGE_BUCKET_BACKUPS` | `goodbrief-backups` | api, backup-job |
-| `STORAGE_BUCKET_RECOVERY_VAULT` | `goodbrief-recovery-vault` | api, backup-job |
+| `STORAGE_BUCKET_ATTACHMENTS` | Example: `example-project-attachments` | api, recap-job |
+| `STORAGE_BUCKET_IMPORTS` | Example: `example-project-imports` | api |
+| `STORAGE_BUCKET_PARSER_INPUTS` | Example: `example-project-parser-inputs` | api, parser |
+| `STORAGE_BUCKET_AUDIO` | Example: `example-project-audio` | api, recap-job |
+| `STORAGE_BUCKET_BACKUPS` | Example: `example-project-backups` | api, backup-job |
+| `STORAGE_BUCKET_RECOVERY_VAULT` | Example: `example-project-vault` | api, backup-job |
 | `GCS_BUCKET` | — | api, recap-job |
 | `GCS_ATTACHMENTS_BUCKET` | — | api |
 | `GCS_IMPORTS_BUCKET` | — | api |
@@ -115,18 +115,18 @@ These are the 63 installation settings recognized by the renderer. A dash means 
 
 ### Scheduling
 
-| Setting | Default or fallback | Component |
+| Setting | Default, fallback or example | Component |
 | --- | --- | --- |
-| `STORY_TASKS_QUEUE` | `goodbrief-stories` | api |
-| `SCHEDULER_SERVICE_ACCOUNT` | `goodbrief-api@${GCP_PROJECT}.iam.gserviceaccount.com` | api |
+| `STORY_TASKS_QUEUE` | Example: `example-stories` | api |
+| `SCHEDULER_SERVICE_ACCOUNT` | Example: `<scheduler-account>@<project-id>.iam.gserviceaccount.com` | api |
 | `SCHEDULE_TIME_ZONE` | `Europe/Zurich` | api, recap-job |
 
 ### Database
 
-| Setting | Default or fallback | Component |
+| Setting | Default, fallback or example | Component |
 | --- | --- | --- |
-| `DB_USER` | `goodbrief_app` | api, recap-job |
-| `DB_NAME` | `goodbrief` | api, recap-job |
+| `DB_USER` | Example: `example_runtime` | api, recap-job |
+| `DB_NAME` | Example: `example_database` | api, recap-job |
 | `CLOUD_SQL_CONNECTION_NAME` | — | api, recap-job |
 | `DB_HOST` | `/cloudsql/${CLOUD_SQL_CONNECTION_NAME}` | api, recap-job |
 | `DB_PASSWORD_SECRET_REF` | — | api, recap-job |

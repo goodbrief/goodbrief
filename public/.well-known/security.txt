@@ -1,0 +1,3 @@
+Contact: https://github.com/goodbrief/goodbrief/security/advisories/new
+Expires: 2027-12-01T00:00:00Z
+Policy: https://github.com/goodbrief/goodbrief/blob/main/SECURITY.md

@@ -1,25 +1,27 @@
 # Handoff
 
-Branch docs/remove-hosted-app-mentions starts at 40ddcdd on origin/main.
-This is a local documentation change, not a release.
+PR #101 on docs/security-headers-and-placeholders includes main at 8b9f533.
+The stack starts from main 8b9f533.
 
-The README directs readers to install GoodBrief in their own Google Cloud
-project. The docs homepage links to the self-hosting requirements. The first
-feed guide starts in the reader on that installation and walks through
-previewing, following and syncing a feed, then tagging a saved article.
-The marketing page gives the MIT license in its access line. Its visible FAQ
-and structured data give the same answer about running GoodBrief yourself.
+The docs site sets a framing policy. Self-hosting guides use example resource
+names. The reader serves /.well-known/security.txt with the reporting form and
+policy. Renew it before 1 December 2027.
 
-The security policy covers defects in the published software and limits testing
-to installations the reporter owns or has permission to assess. The existing
-private reporting paths, disclosure process and safe harbor remain in place.
+Public guides use the self-hosted setup introduced in #108.
 
-A repository search found no remaining instances of the retired wording and
-no test assertions that needed updating. The docs prebuild snippet check passed.
-All 18 local Markdown links in the edited pages resolve to repository targets.
-Playwright verified the access line and expanded the self-hosting FAQ at 1440
-and 390 pixels. The visible answer matched the JSON-LD at both widths.
+The documentation checks cover both generated text indexes, internal links and
+MCP tool discovery. The hosting example and renderer include the reporting
+file. Search and guide navigation are covered at desktop and mobile widths.
 
-The checkout lacks the docs dependencies and rendered output. The Astro build
-and rendered-site link check remain for CI. The history privacy scanner may need a deeper clone than this checkout.
-The remaining work is to open the PR and merge after CI passes.
+When preparing a release, rebuild the docs and reader and regenerate the
+Firebase Hosting config. Check the headers and reporting file on the served
+sites.
+
+The reader shows Listings for a newsletter or crawler feed when the
+owner-scoped binding probe succeeds. The adapter engine defaults off. Listing
+pagination uses immutable creation time and record ID. The PostgreSQL store
+and app mount, comparison runs and cutover remain tracked in #61, #63 and #64.
+
+The docs branch previously passed its link and MCP reference checks, reader
+hosting tests, and desktop and mobile navigation tests. PR checks track the
+integrated commit.

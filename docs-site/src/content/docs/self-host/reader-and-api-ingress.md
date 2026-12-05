@@ -12,6 +12,8 @@ The example in `infra/firebase-hosting/firebase.example.json` serves the root bu
 
 After building, run `node infra/firebase-hosting/render-config.mjs` from the repository root. Use its output as the Hosting configuration in your installation's root `firebase.json`. Repeat after changing the reader build or its API origin. The formatter reads `dist/_headers`, the Cloudflare Pages rules that Vite renders from `public/_headers`. It carries the security headers, CSP and reporting destinations into Firebase's JSON format. Firebase applies its own HSTS policy on default Hosting subdomains and honors the configured value on custom domains. [Firebase Hosting configuration](https://firebase.google.com/docs/hosting/full-config)
 
+The reader serves `/.well-known/security.txt` as a static file. Confirm its reporting channel and policy apply to your installation, and renew the file before its `Expires` date.
+
 ## Public API on Cloud Run
 
 1. Set `API_INGRESS=load-balancer` on the API service. Select **Internal** ingress and **Allow traffic from external Application Load Balancers** (`internal-and-cloud-load-balancing`). Keep the default service URL enabled. Allow unauthenticated invocation at the Cloud Run IAM layer for this API so its public endpoints and application-level bearer authentication work. Keep the parser private. [Cloud Run ingress](https://docs.cloud.google.com/run/docs/securing/ingress)

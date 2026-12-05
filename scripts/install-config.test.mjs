@@ -328,6 +328,21 @@ test('deployment settings tables list the documented schema groups', () => {
     'GCP_REGION', 'STORY_TASKS_QUEUE', 'SCHEDULER_SERVICE_ACCOUNT']) assert.ok(rows.has(name), name);
 });
 
+test('public guides use installation-specific cloud resource examples', () => {
+  const settings = Object.entries(props).filter(([name]) => name.startsWith('STORAGE_BUCKET_')
+    || ['STORY_TASKS_QUEUE', 'PDF_WORKER_SERVICE', 'RECAP_JOB_NAME', 'SCHEDULER_SERVICE_ACCOUNT'].includes(name));
+  for (const dir of ['docs', 'docs-site/src/content/docs']) {
+    const base = join(root, dir);
+    for (const file of readdirSync(base, { recursive: true }).filter(file => file.endsWith('.md'))) {
+      const content = readFileSync(join(base, file), 'utf8');
+      for (const [name, spec] of settings) {
+        const resource = spec.default ?? spec['x-default-template'].split('@')[0] + '@';
+        assert.ok(!content.includes(resource), `${dir}/${file} should use a placeholder for ${name}`);
+      }
+    }
+  }
+});
+
 test('all environment reads are covered by config/install.schema.json or its explained exclusions', () => {
   const seen = new Set();
   const missing = new Set();
