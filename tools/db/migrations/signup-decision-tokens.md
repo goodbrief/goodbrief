@@ -57,4 +57,26 @@ Apply `signup-decision-tokens.down.sql` before starting the previous revision. A
 commit, route exclusively to that revision, verify both reader states, then reopen.
 Eligible pending signups receive fresh UUIDs and the next verified status poll sends
 replacement mail. Previously issued links must be replaced. A lock timeout leaves the
-starting schema intact in either direction.
+starting schema intact in either direction. Dropping the digest column also drops its index.
+
+## Deferred index creation
+
+If the table owner lacks `CREATE` on schema `public`, the index step emits a notice and
+the migration commits its column and data changes. All other index errors abort the
+transaction. Token lookups can scan the table until the index is available. While the
+digest index is absent, the database does not enforce digest uniqueness.
+
+If the columns have already been migrated, run only the statement for the current
+schema as a table owner with schema `CREATE`. Allow for the index build to block writes.
+
+### After upgrade
+
+```sql
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_approval_token_digest ON public.profiles (approval_token_digest) WHERE approval_token_digest IS NOT NULL;
+```
+
+### After rollback
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_profiles_approval_token ON public.profiles (approval_token) WHERE approval_token IS NOT NULL;
+```

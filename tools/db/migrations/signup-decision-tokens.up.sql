@@ -31,6 +31,11 @@ SET approval_token_digest = CASE
 WHERE NOT approved AND signup_rejected_at IS NULL;
 
 ALTER TABLE public.profiles DROP COLUMN approval_token;
-CREATE UNIQUE INDEX idx_profiles_approval_token_digest ON public.profiles (approval_token_digest)
-    WHERE approval_token_digest IS NOT NULL;
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_approval_token_digest ON public.profiles (approval_token_digest)
+        WHERE approval_token_digest IS NOT NULL;
+EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE 'Create idx_profiles_approval_token_digest with a table owner role that has CREATE on schema public.';
+END $$;
 COMMIT;

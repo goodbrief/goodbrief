@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
@@ -26,6 +27,68 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("signup decision migration",
     await pool.query(migration("down"));
     await pool.query(migration("up"));
     expect(await columns()).toEqual(fresh);
+  });
+
+  it.each([false, true])("round-trips as a table owner with schema CREATE = %s", async canCreate => {
+    const owner = "fixture_" + randomUUID().replaceAll("-", "");
+    const token = randomUUID();
+    const userId = "migration-" + randomUUID();
+    const fresh = await columns();
+    await pool.query(migration("down"));
+    const legacy = await columns();
+    await pool.query(`INSERT INTO profiles (user_id, approval_token, approval_email_sent)
+      VALUES ($1, $2, true)`, [userId, token]);
+
+    const client = await pool.connect();
+    const notices: string[] = [];
+    client.on("notice", notice => { if (notice.message) notices.push(notice.message); });
+    const checkIndex = async (column: "approval_token" | "approval_token_digest") => {
+      const { rows } = await client.query(`SELECT indexrelid::regclass::text AS name, indisunique AS unique,
+        pg_get_expr(indpred, indrelid) AS predicate FROM pg_index WHERE indrelid = 'public.profiles'::regclass
+        AND indexrelid IN (to_regclass('public.idx_profiles_approval_token'),
+                           to_regclass('public.idx_profiles_approval_token_digest'))`);
+      expect(rows).toEqual(canCreate ? [{
+        name: "idx_profiles_" + column, unique: column === "approval_token_digest",
+        predicate: `(${column} IS NOT NULL)`,
+      }] : []);
+      if (!canCreate) expect(notices.splice(0).join("\n")).toContain(
+        `Create idx_profiles_${column} with a table owner role that has CREATE on schema public`);
+    };
+    try {
+      await client.query(`CREATE ROLE ${owner} NOSUPERUSER;
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        ALTER TABLE public.profiles OWNER TO ${owner}`);
+      if (canCreate) await client.query(`GRANT CREATE ON SCHEMA public TO ${owner}`);
+      await client.query(`SET ROLE ${owner}`);
+      expect((await client.query("SELECT has_schema_privilege('public', 'CREATE') AS allowed")).rows)
+        .toEqual([{ allowed: canCreate }]);
+
+      await client.query(migration("up"));
+      await checkIndex("approval_token_digest");
+      expect((await client.query(`SELECT approval_token_digest = encode(sha256(convert_to($2, 'UTF8')), 'hex') AS retained
+        FROM profiles WHERE user_id = $1`, [userId, token])).rows).toEqual([{ retained: true }]);
+
+      await client.query(migration("down"));
+      await checkIndex("approval_token");
+      expect(await columns()).toEqual(legacy);
+      expect((await client.query(`SELECT approval_token <> $2::uuid AS replaced, approval_email_sent AS sent
+        FROM profiles WHERE user_id = $1`, [userId, token])).rows).toEqual([{ replaced: true, sent: false }]);
+
+      await client.query(migration("up"));
+      await checkIndex("approval_token_digest");
+      expect(await columns()).toEqual(fresh);
+      expect((await client.query(`SELECT approval_token_digest, approval_email_sent,
+        approval_expires_at = created_at + interval '24 hours' AS anchored FROM profiles WHERE user_id = $1`,
+      [userId])).rows).toEqual([{ approval_token_digest: null, approval_email_sent: false, anchored: true }]);
+    } finally {
+      try {
+        await client.query(`ROLLBACK; RESET ROLE; ALTER TABLE public.profiles OWNER TO CURRENT_USER;
+          REVOKE CREATE ON SCHEMA public FROM ${owner}; DROP ROLE ${owner}`);
+        await client.query("DELETE FROM profiles WHERE user_id = $1", [userId]);
+      } finally {
+        client.release(true);
+      }
+    }
   });
 
   it("keeps only mailed live decisions and anchors pending deadlines", async () => {

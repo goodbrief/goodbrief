@@ -1,24 +1,17 @@
 # Handoff
 
-Branch fix/passkey-removal starts at 2abb63d on origin/main. This local
-checkpoint covers passkey removal and operator recovery.
+Branch harden/migration-index-privileges starts at 5015861 on main.
 
-Settings require a registered passkey when it is the only strong method.
-Trusted authenticator users can verify with a password and code. Firebase
-enrollment uses its own password proof in memory. Cancelling setup preserves
-the reader session. A removal denial stays visible across a gate recheck.
-Successful removal updates the list and explains the required sign-in.
+Both signup decision migrations keep the profile changes in one transaction.
+An index permission error emits an operator notice. Other errors still roll
+back the migration. The runbook includes the index statement for each schema.
+The API uses equality lookups and conditional writes for signup decisions.
 
-Factor writes check revocation, recency and factor trust under the account
-lock. Preauthorized TOTP completion still consumes its single-use ticket.
-The recovery gate uses session method availability and links to the
-Lost passkey recovery guide. The operator CLI clears one profile’s factors
-and challenges, verifies Firebase unenrollment and revokes refresh tokens
-before committing the database changes. It requires explicit confirmation.
+PostgreSQL 17 tests covered upgrade, rollback and upgrade again as a table
+owner with and without schema CREATE. Both deferred index statements worked
+on repeat. A separate index error rolled back each migration.
 
-Both typechecks and builds passed. Lint reported warnings only. All 417
-reader tests and 2,455 API tests passed, including PostgreSQL integration.
-Playwright exercised registration, the recovery gate, cancelled TOTP setup,
-passkey removal and the next password sign-in at 1440 and 390 pixels.
-The docs build and rendered link check passed. Docker image jobs still
-need CI. Publication and PR creation remain with the coordinator.
+Both builds and typechecks passed. Lint reported 44 warnings and zero errors.
+The focused API tests passed all 27 cases. The full API suite passed 2,569
+with one skipped. The reader suite passed 427 with five skipped.
+The pull request tracks CI and awaits maintainer review.
