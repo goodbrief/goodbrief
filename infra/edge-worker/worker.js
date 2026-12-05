@@ -47,7 +47,7 @@ export default {
     req.headers.set("X-Edge-Token", env.EDGE_TOKEN);
     return fetch(
       req,
-      immutableImage ? { cf: { cacheEverything: true, cacheTtl: 2592000 } } : undefined,
+      immutableImage ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 2592000, "300-599": -1 } } } : undefined,
     );
   },
 };

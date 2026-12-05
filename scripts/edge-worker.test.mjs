@@ -72,12 +72,12 @@ test('actual authenticated requests still forward unchanged, overriding a caller
   assert.equal(seen.req.headers.get('X-Edge-Token'),'synthetic-edge');
   assert.equal(seen.options,undefined);
 });
-test('immutable image cache and non-CORS OPTIONS forwarding stay unchanged', async () => {
+test('only successful cached-image responses get the shared image TTL', async () => {
   let options, calls=0;
   globalThis.fetch = async (_req,opts) => {calls++;options=opts;return new Response('ok');};
   const env={ORIGIN_HOST:'origin.example.com',EDGE_TOKEN:'synthetic'};
   await worker.fetch(new Request('https://api-app.goodbrief.co/api/storage/cached-image/hash'),env);
-  assert.equal(options.cf.cacheTtl,2592000);
+  assert.deepEqual(options.cf, { cacheEverything: true, cacheTtlByStatus: { '200-299': 2592000, '300-599': -1 } });
   await worker.fetch(new Request('https://api-app.goodbrief.co/health',{method:'OPTIONS'}),env);
   assert.equal(calls,2);assert.equal(options,undefined);
 });

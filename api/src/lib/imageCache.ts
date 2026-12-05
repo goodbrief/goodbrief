@@ -4,39 +4,19 @@
 //
 // Pattern: SHA-1 the source URL → cached-images/<hash><ext> in the attachments bucket.
 // The article's image_url is rewritten to a public Cloud Run route that streams
-// the GCS object. Idempotent — re-uploading the same URL is a no-op (we check
-// existence before fetching).
+// the verified GCS object.
 
 import { storageBuckets } from "./storageBuckets.js";
 import { createHash } from "crypto";
 import { fetchBinaryViaBrightData, type BrightDataCredential } from "./brightdata.js";
 import { imageApiOrigin } from "./publicOrigins.js";
+import { detectRasterType, openStoredRaster, rasterExtension, rasterMediaType, rasterTypeForPath } from "./rasterImage.js";
 import { safeFetch } from "./ssrf.js";
 
 
 async function getStorage() {
   const { Storage } = await import("@google-cloud/storage");
   return new Storage();
-}
-
-function extFromContentType(ct: string): string {
-  const main = ct.split(";")[0].trim().toLowerCase();
-  switch (main) {
-    case "image/jpeg": return ".jpg";
-    case "image/png":  return ".png";
-    case "image/webp": return ".webp";
-    case "image/gif":  return ".gif";
-    case "image/avif": return ".avif";
-    case "image/svg+xml": return ".svg";
-    default: return ".bin";
-  }
-}
-
-function extFromUrl(url: string): string | null {
-  const m = url.match(/\.(jpg|jpeg|png|webp|gif|avif|svg)(?:$|\?)/i);
-  if (!m) return null;
-  const e = m[1].toLowerCase();
-  return e === "jpeg" ? ".jpg" : `.${e}`;
 }
 
 function cacheKey(sourceUrl: string): string {
@@ -133,36 +113,34 @@ async function fetchBinaryDirect(url: string): Promise<{ bytes: Buffer; contentT
   return { bytes, contentType };
 }
 
-/** Cache-or-upload core shared by every fetch strategy. Idempotent — if the
- *  object already exists, no network call is made. */
+/** Reuse verified cache entries before fetching from the source. */
 async function cacheImage(sourceUrl: string, fetcher: BinaryFetcher): Promise<string> {
   const hash = cacheKey(sourceUrl);
-  const probableExt = extFromUrl(sourceUrl) || ".jpg";
+  const probableType = rasterTypeForPath(new URL(sourceUrl).pathname);
+  const probableExt = probableType ? rasterExtension(probableType) : ".jpg";
 
   const storage = await getStorage();
   const bucket = storage.bucket(storageBuckets.notesAndImages());
 
-  // If the object already exists at the probable extension, reuse it (skip the
-  // network round-trip entirely on re-sync).
   const probableFile = bucket.file(objectPath(hash, probableExt));
   const [existsProbable] = await probableFile.exists();
-  if (existsProbable) {
+  const existing = existsProbable && await openStoredRaster(probableFile);
+  if (existing) {
     if (!/(^|\.)netcarshow\.com$/i.test(new URL(sourceUrl).hostname)) {
       return publicUrl(hash, probableExt);
     }
-    // Older GoodBrief versions cached NetCarShow's valid-looking decoys. Check
-    // those existing objects once on repair/backfill; remove only a positively
-    // identified poison object so it cannot be reused indefinitely.
-    const [cachedBytes] = await probableFile.download();
-    if (!isKnownSourceImageDecoy(sourceUrl, cachedBytes)) {
-      return publicUrl(hash, probableExt);
-    }
-    await probableFile.delete({ ignoreNotFound: true });
+    const [cachedBytes] = await existing.file.download();
+    if (!isKnownSourceImageDecoy(sourceUrl, cachedBytes)) return publicUrl(hash, probableExt);
+    await existing.file.delete({ ignoreNotFound: true });
   }
 
-  const { bytes, contentType } = await fetcher(sourceUrl);
+  const { bytes, contentType: declared } = await fetcher(sourceUrl);
+  const contentType = detectRasterType(bytes);
+  if (!contentType || contentType !== rasterMediaType(declared)) {
+    throw new Error("Unsupported image format");
+  }
   assertNotKnownSourceDecoy(sourceUrl, bytes);
-  const ext = extFromContentType(contentType);
+  const ext = rasterExtension(contentType);
   await bucket.file(objectPath(hash, ext)).save(bytes, {
     contentType,
     metadata: {
@@ -187,13 +165,13 @@ export function cacheImageViaDirectFetch(sourceUrl: string): Promise<string> {
   return cacheImage(sourceUrl, fetchBinaryDirect);
 }
 
+export class CachedImageNotFound extends Error {}
+
 /** Streaming read for the public /cached-image route. Throws if not found. */
-export async function readCachedImage(hash: string, ext: string): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
+export async function readCachedImage(hash: string, ext: string) {
   const storage = await getStorage();
   const file = storage.bucket(storageBuckets.notesAndImages()).file(objectPath(hash, ext));
-  const [exists] = await file.exists();
-  if (!exists) throw new Error("not found");
-  const [metadata] = await file.getMetadata();
-  const ct = (metadata.contentType as string) || "application/octet-stream";
-  return { stream: file.createReadStream(), contentType: ct };
+  const raster = await openStoredRaster(file);
+  if (!raster) throw new CachedImageNotFound("not found");
+  return { stream: raster.file.createReadStream(), contentType: raster.contentType };
 }

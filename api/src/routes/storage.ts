@@ -4,8 +4,9 @@
 import { proxyBucket } from "../lib/storageBuckets.js";
 import { Hono } from "hono";
 import { Readable } from "stream";
+import { once } from "node:events";
 import { requireAuth } from "../middleware/auth.js";
-import { readCachedImage } from "../lib/imageCache.js";
+import { CachedImageNotFound, readCachedImage } from "../lib/imageCache.js";
 import { validateAttachment, AttachmentInputError } from "../lib/articleAttachments.js";
 import { readPrivateObject } from "../lib/boundedStorage.js";
 
@@ -191,28 +192,37 @@ storageRoutes.get("/signed-url", requireAuth, async (c) => {
 });
 
 // ─── Public cached-image proxy ──────────────────────────────────────────────
-// Serves images we cached from blocked hosts (see api/src/lib/imageCache.ts).
-// Public — no auth — because <img src=...> can't send auth headers. Safe because
-// the path is a SHA-1 of the original URL: callers can't enumerate, and the
-// content is whatever we already stored after explicitly fetching it.
+// Existing article and recap URLs use the source hash and raster extension.
+
+const cachedImageHeaders = {
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+  "cache-control": "no-store",
+};
 
 storageRoutes.get("/cached-image/:filename", async (c) => {
   const filename = c.req.param("filename") || "";
   const m = filename.match(/^([a-f0-9]{40})(\.[a-z]+)$/i);
-  if (!m) return c.json({ error: "bad filename" }, 400);
+  if (!m) return c.json({ error: "bad filename" }, 400, cachedImageHeaders);
   try {
     const { stream, contentType } = await readCachedImage(m[1], m[2].toLowerCase());
-    // readCachedImage types its stream as NodeJS.ReadableStream; GCS actually
-    // returns a node Readable, which toWeb requires.
-    return new Response(Readable.toWeb(stream as Readable) as ReadableStream, {
+    // Wait for the pinned storage read to open before publishing immutable headers.
+    if (!stream.readableLength) await once(stream, "readable");
+    if (!stream.readableLength) return c.json({ error: "Image storage unavailable" }, 503, cachedImageHeaders);
+    return new Response(Readable.toWeb(stream) as ReadableStream, {
       status: 200,
       headers: {
+        ...cachedImageHeaders,
+        "content-disposition": "inline",
         "content-type": contentType,
         "cache-control": "public, max-age=2592000, immutable",
       },
     });
-  } catch {
-    return c.json({ error: "not found" }, 404);
+  } catch (error) {
+    if (error instanceof CachedImageNotFound || (error as { code?: number })?.code === 404) {
+      return c.json({ error: "not found" }, 404, cachedImageHeaders);
+    }
+    return c.json({ error: "Image storage unavailable" }, 503, cachedImageHeaders);
   }
 });
 

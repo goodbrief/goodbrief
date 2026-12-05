@@ -1,7 +1,7 @@
 # Handoff
 
-PR #105 on security/projection-log-export-hygiene includes #103 at 8f63405.
-The stack starts from main 8b9f533.
+PR #106 on security/raster-only-image-cache includes #105 at f559294. The
+stack starts from main 8b9f533.
 
 The docs site sets a framing policy. Self-hosting guides use example resource
 names. The reader serves /.well-known/security.txt with the reporting form and
@@ -26,3 +26,8 @@ disablement on the updated API for owners who must stay disconnected.
 
 MCP limits feed and health projections. Both admin CSV exports write literal
 cells. Both signup paths audit only newly inserted profiles.
+
+The image cache checks raster type and signature on write, reuse and read.
+Install the edge policy and drain old API revisions, then purge all shared
+cached-image entries. Browsers may retain prior responses for their original
+30-day lifetime.
