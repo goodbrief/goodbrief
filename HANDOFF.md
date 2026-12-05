@@ -1,17 +1,19 @@
 # Handoff
 
-Branch harden/migration-index-privileges starts at 5015861 on main.
+State of main after the signup migration hardening.
 
-Both signup decision migrations keep the profile changes in one transaction.
-An index permission error emits an operator notice. Other errors still roll
-back the migration. The runbook includes the index statement for each schema.
-The API uses equality lookups and conditional writes for signup decisions.
+- Signup decision tokens are stored as digests. Both migrations
+  (`tools/db/migrations/signup-decision-tokens.*`) keep column and data steps
+  strict and transactional. Index creation tolerates a missing schema CREATE
+  privilege and prints a notice; the runbook gives the one-line statement for a
+  privileged role afterwards.
+- Edge Worker rate limits are configured per route and the reader sets one-year
+  HSTS without preload.
+- Commit identities are checked by `scripts/scan/scan.py` against
+  `security/commit-identities.json`, in CI and in
+  `scripts/check-ff-landing.sh`. Land PRs only as fast-forwards of green heads.
+- Passkey management keeps sessions through factor changes and has an operator
+  recovery command.
 
-PostgreSQL 17 tests covered upgrade, rollback and upgrade again as a table
-owner with and without schema CREATE. Both deferred index statements worked
-on repeat. A separate index error rolled back each migration.
-
-Both builds and typechecks passed. Lint reported 44 warnings and zero errors.
-The focused API tests passed all 27 cases. The full API suite passed 2,569
-with one skipped. The reader suite passed 427 with five skipped.
-The pull request tracks CI and awaits maintainer review.
+Next: none queued in this repo. Check open issues for the task list. Run both
+typechecks, the API suite against PostgreSQL and the scan checks before landing.
