@@ -32,6 +32,50 @@ function extractImageFromHtml(html: string): string | null {
   return match?.[1] || null;
 }
 
+async function newsletterFeedForRecipients(toList: string[]): Promise<FeedRow | null> {
+  const recipients = toList.filter(addr => typeof addr === "string").map(addr => {
+    const trimmed = addr.trim();
+    return trimmed.match(/<([^>]+)>/)?.[1] ?? trimmed;
+  });
+  const folded = recipients.map(addr => addr.toLowerCase());
+  // Keep the historical indexed lookup, including legacy address formats and feed types.
+  const exact = await queryOne<FeedRow & { recipient_position: number }>(
+    `SELECT *, array_position($1::text[], newsletter_address) AS recipient_position
+     FROM feeds WHERE newsletter_address = ANY($1::text[]) ORDER BY recipient_position LIMIT 1`,
+    [folded],
+  );
+  const earlier = exact ? recipients.slice(0, exact.recipient_position - 1) : recipients;
+
+  // Compare domains without changing the stored local part. For each recipient,
+  // try its original local part before the case-folded spelling used by older callers.
+  const mailboxes = earlier.filter(addr => addr.includes("@")).flatMap(addr => [addr, addr.toLowerCase()]);
+  if (!mailboxes.length) return exact;
+  const prefixes = mailboxes.map(addr => addr.slice(0, addr.lastIndexOf("@") + 1));
+  const domainMatches = await queryRows<FeedRow>(
+    `SELECT * FROM (
+       SELECT f.* FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS r(address, local_prefix, position)
+       JOIN feeds f ON lower(f.newsletter_address) = lower(r.address)
+                   AND starts_with(f.newsletter_address, r.local_prefix)
+       WHERE f.feed_type = 'newsletter'
+       ORDER BY r.position FETCH FIRST ROW WITH TIES
+     ) AS first_recipient LIMIT 2`,
+    [mailboxes, prefixes],
+  );
+  if (domainMatches.length === 1) return domainMatches[0];
+  if (exact || domainMatches.length) return exact;
+
+  const localParts = folded.filter(addr => /^[^@\s<>]+@[^@\s<>]+$/.test(addr)).map(addr => addr.split("@")[0]);
+  if (!localParts.length) return null;
+  const migrated = await queryRows<FeedRow>(
+    `SELECT * FROM feeds WHERE feed_type = 'newsletter'
+       AND split_part(newsletter_address, '@', 1) = ANY($1::text[])
+       AND newsletter_address ~ '^[^@[:space:]<>]+@[^@[:space:]<>]+$'
+     LIMIT 2`,
+    [localParts],
+  );
+  return migrated.length === 1 ? migrated[0] : null;
+}
+
 contentRoutes.post("/newsletter", async (c) => {
   let stage: "verify" | "resolve-source" | "load-content" | "persist" = "verify";
   try {
@@ -74,27 +118,7 @@ contentRoutes.post("/newsletter", async (c) => {
       return c.json({ error: "No recipient" }, 400);
     }
 
-    let feed: FeedRow | null = null;
-    for (const addr of toList) {
-      const cleanAddr = addr.toLowerCase().trim();
-      const emailMatch = cleanAddr.match(/<([^>]+)>/)?.[1] || cleanAddr;
-      // Try exact match first, then match by slug (local part) to handle domain migration
-      let row = await queryOne<FeedRow>(
-        `SELECT * FROM feeds WHERE newsletter_address = $1`,
-        [emailMatch],
-      );
-      if (!row) {
-        const localPart = emailMatch.split("@")[0];
-        if (localPart) {
-          row = await queryOne<FeedRow>(
-            `SELECT * FROM feeds WHERE newsletter_address LIKE $1`,
-            [`${localPart}@%`],
-          );
-        }
-      }
-      if (row) { feed = row; break; }
-    }
-
+    const feed = await newsletterFeedForRecipients(toList);
     if (!feed) {
       console.warn("Newsletter delivery did not match a source");
       return c.json({ error: "No matching feed" }, 404);

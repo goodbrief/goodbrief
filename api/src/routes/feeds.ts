@@ -731,7 +731,7 @@ function toPgValue(val: unknown): unknown {
 // AddYouTubeChannel, AddCrawlerDialog, BookmarkImporter, QuickAddUrl).
 const FEED_INSERT_COLUMNS = [
   "title", "url", "category", "icon", "feed_type", "feed_subtype",
-  "newsletter_address", "exclude_from_all", "include_in_recaps",
+  "exclude_from_all", "include_in_recaps",
   "recap_signal_only", "recap_prompt", "recap_priority", "recap_placement", "extraction_config",
 ] as const;
 
@@ -778,19 +778,20 @@ feedsRoutes.post("/", requireAuth, async (c) => {
     const userId = c.get("userId");
     const body = await c.req.json();
     if (body?.feed_type === "agent_news") body.url = agentNewsUrl();
-    if (body?.feed_type === 'newsletter' && !body.url) {
-      // UI and MCP use one creation path. The server owns the opaque inbound
-      // address; no caller-supplied recipient or credentials are accepted here.
-      const profile=await queryOne('SELECT preferences FROM profiles WHERE user_id=$1',[userId]);
-      const cfg=profile?.preferences?.newsletter_config;
+    let newsletterAddress: string | undefined;
+    if (body?.feed_type === "newsletter") {
+      const profile = await queryOne("SELECT preferences FROM profiles WHERE user_id = $1", [userId]);
+      const cfg = profile?.preferences?.newsletter_config;
       const domain=cfg?.inbound_email_domain&&cfg?.resend_api_key?cfg.inbound_email_domain:
         process.env.INBOUND_EMAIL_DOMAIN||process.env.DEFAULT_NEWSLETTER_DOMAIN||'mail.goodbrief.co';
-      const slug=randomUUID();
-      body.url=`newsletter://${slug}`;
-      body.newsletter_address=`newsletter-${slug}@${domain}`;
-      body.icon=newsletterFor(body.feed_subtype)?.icon ?? '📧';
-      body.exclude_from_all=!!body.feed_subtype;
-      body.include_in_recaps=!body.feed_subtype;
+      const slug = randomUUID();
+      newsletterAddress = `newsletter-${slug}@${domain.toLowerCase()}`;
+      if (!body.url) {
+        body.url = `newsletter://${slug}`;
+        body.icon = newsletterFor(body.feed_subtype)?.icon ?? "📧";
+        body.exclude_from_all = !!body.feed_subtype;
+        body.include_in_recaps = !body.feed_subtype;
+      }
     }
     if (typeof body?.title !== "string" || !body.title.trim() ||
         typeof body?.url !== "string" || !body.url.trim()) {
@@ -868,6 +869,10 @@ feedsRoutes.post("/", requireAuth, async (c) => {
 
     const cols: string[] = ["user_id"];
     const values: unknown[] = [userId];
+    if (effectiveFeedType === "newsletter" && newsletterAddress) {
+      cols.push("newsletter_address");
+      values.push(newsletterAddress);
+    }
     for (const col of FEED_INSERT_COLUMNS) {
       if (body[col] === undefined) continue;
       cols.push(col);
