@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 // Cloud Run fetches the latest Secret Manager version when the mounted file is
 // read. Keep the existing bounded cache, never startup-only env values in prod.
 export const SERVICE_SECRET_NAMES = [
-  "CRON_SECRET", "EDGE_TOKEN", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET",
+  "CRON_SECRET", "EDGE_TOKEN", "SIGNUP_DECISION_KEY", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET",
   "YOUTUBE_API_KEY", "X_CLIENT_ID", "X_CLIENT_SECRET",
 ] as const;
 const names = new Set<string>(SERVICE_SECRET_NAMES);

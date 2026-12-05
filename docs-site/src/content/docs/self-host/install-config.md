@@ -110,6 +110,7 @@ These are the 63 installation settings recognized by the renderer. Rows marked �
 | `INBOUND_EMAIL_DOMAIN` | `DEFAULT_NEWSLETTER_DOMAIN` | api |
 | `ADMIN_ALERT_EMAIL` | — | api, recap-job |
 | `SIGNUP_APPROVAL_EMAIL` | — | api |
+| `SIGNUP_DECISION_KEY_SECRET_REF` | — | api |
 | `RESEND_API_KEY_SECRET_REF` | — | api, recap-job |
 | `RESEND_WEBHOOK_SECRET_REF` | — | api |
 

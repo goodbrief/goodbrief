@@ -12,7 +12,8 @@ import { logError } from "../lib/errorLogger.js";
 import { llmCapStatus } from "../lib/llmUsage.js";
 import { deleteUserAccount, deletionAuditId } from "../lib/userDeletion.js";
 import { signupRequestMail } from "../lib/signupMail.js";
-import { APPROVAL_WINDOW_SQL, rejectExpiredSignups } from "../lib/rejectedSignup.js";
+import { APPROVAL_WINDOW_SQL } from "../lib/signupDecision.js";
+import { rejectExpiredSignups } from "../lib/rejectedSignup.js";
 import { adminHealthSnapshot } from '../lib/adminHealthReport.js';
 import { adminIncidentState } from '../lib/adminIncidentState.js';
 import {NOTIFICATION_BACKLOG_SQL} from '../lib/notificationHealth.js';
@@ -38,8 +39,9 @@ adminRoutes.post("/approve-signup", requireAuth, requireAdmin, async (c) => {
       return c.json({ error: "Approval requires an enabled account with a verified email." }, 409);
     }
     const { rows } = await query(
-      `UPDATE profiles SET approved = true, approval_token = NULL
-       WHERE user_id = $1 AND approved = false AND approval_token IS NOT NULL AND ${APPROVAL_WINDOW_SQL}
+      `UPDATE profiles SET approved = true, approval_token_digest = NULL, approval_expires_at = NULL,
+         approval_mail_attempt = NULL, approval_mail_retry_at = NULL
+       WHERE user_id = $1 AND approved = false AND ${APPROVAL_WINDOW_SQL}
        RETURNING user_id, display_name`, [user.uid],
     );
     if (!rows.length) return c.json({ error: "This signup is no longer pending or has expired." }, 409);

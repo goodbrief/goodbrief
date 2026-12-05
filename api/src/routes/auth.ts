@@ -2,7 +2,7 @@ import { readerOrigin } from "../lib/publicOrigins.js";
 import { noticeMissingSignupMail, signupMailKey, signupRequestMail } from "../lib/signupMail.js";
 import { requiredEnv } from "../lib/deploymentEnv.js";
 import { Hono } from "hono";
-import crypto from "node:crypto";
+import { APPROVE_SIGNUP_SQL, dispatchSignupDecision, pendingSignupForToken } from "../lib/signupDecision.js";
 import { requireAuth, requireAuthUnverified } from "../middleware/auth.js";
 import { query, queryOne, queryRows } from "../lib/db.js";
 import { getSecret } from "../lib/secrets.js";
@@ -16,7 +16,7 @@ import { validateRecapDeduplicationSettings } from "../lib/recapDeduplication.js
 import { XKeyRequiredError, resolveUserXBearerToken } from "../lib/xCredentials.js";
 import { xFetch } from "../lib/xUsage.js";
 import { deleteUserAccount, deletionAuditId } from "../lib/userDeletion.js";
-import { rejectSignup, APPROVAL_WINDOW_SQL } from "../lib/rejectedSignup.js";
+import { rejectSignup } from "../lib/rejectedSignup.js";
 import { getAuth } from "../lib/firebase.js";
 import { escapeHtml } from "../lib/html.js";
 import { storedTimeZone } from "../lib/scheduleTimeZone.js";
@@ -718,12 +718,12 @@ authRoutes.post("/profile", requireAuthUnverified, async (c) => {
   );
 
   if (!existing) {
-    const approvalToken = crypto.randomUUID();
     const signupAt=new Date((await getAuth().getUser(userId)).metadata.creationTime).toISOString();
     console.log(`profile-create: userId=${userId} email=${userEmail}`);
     await query(
-      `INSERT INTO profiles (user_id, display_name, approved, approval_token, created_at) VALUES ($1, $2, $3, $4, $5::timestamptz)`,
-      [userId, display_name || "User", false, approvalToken, signupAt],
+      `INSERT INTO profiles (user_id, display_name, approved, created_at, approval_expires_at) VALUES ($1, $2, false, $3::timestamptz, $3::timestamptz + interval '24 hours')
+       ON CONFLICT (user_id) DO NOTHING`,
+      [userId, display_name || "User", signupAt],
     );
 
     // Admin approval email is sent later, after the user verifies their email
@@ -739,7 +739,7 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
   const userId = c.get("userId");
   const userEmail = c.get("userEmail");
   let profile = await queryOne(
-    `SELECT approved, approval_token, approval_email_sent, display_name, created_at,
+    `SELECT approved, approval_expires_at, approval_email_sent, display_name, created_at,
             NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL AS has_gemini_key,
             (NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL OR
              NULLIF(preferences->'api_keys'->>'openrouter', '') IS NOT NULL) AS has_ai_key
@@ -753,12 +753,12 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
   if (!profile) {
     const signupAt=new Date((await getAuth().getUser(userId)).metadata.creationTime).toISOString();
     await query(
-      `INSERT INTO profiles (user_id, display_name, approved, approval_token, created_at) VALUES ($1, $2, $3, $4, $5::timestamptz)
+      `INSERT INTO profiles (user_id, display_name, approved, created_at, approval_expires_at) VALUES ($1, $2, false, $3::timestamptz, $3::timestamptz + interval '24 hours')
        ON CONFLICT (user_id) DO NOTHING`,
-      [userId, (userEmail ? userEmail.split("@")[0] : "User"), false, crypto.randomUUID(), signupAt],
+      [userId, (userEmail ? userEmail.split("@")[0] : "User"), signupAt],
     );
     profile = await queryOne(
-      `SELECT approved, approval_token, approval_email_sent, display_name, created_at,
+      `SELECT approved, approval_expires_at, approval_email_sent, display_name, created_at,
               NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL AS has_gemini_key,
               (NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL OR
                NULLIF(preferences->'api_keys'->>'openrouter', '') IS NOT NULL) AS has_ai_key
@@ -776,7 +776,7 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
     has_gemini_key: !!(profile)?.has_gemini_key,
   });
 
-  if (new Date(profile.created_at).getTime()+24*60*60*1000<=Date.now()) {
+  if (new Date(profile.created_at).getTime() + 24 * 60 * 60 * 1000 <= Date.now()) {
     return c.json({approved:false,expired:true});
   }
 
@@ -794,7 +794,7 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
   if (!emailVerified) return c.json({ approved: false });
 
   // Email is verified but not approved — send admin approval email (once)
-  if (!profile.approval_email_sent && profile.approval_token) {
+  if (!profile.approval_email_sent && profile.approval_expires_at) {
     try {
       const mail = await signupRequestMail();
       if (!mail) {
@@ -803,27 +803,31 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
       }
       const resendKey = mail.key;
       const baseUrl = requiredEnv("API_BASE_URL");
-      const approveUrl = `${baseUrl}/api/auth/approve/${profile.approval_token}`;
-      const denyUrl = `${baseUrl}/api/auth/deny/${profile.approval_token}`;
-      const safeDisplayName = escapeHtml(profile.display_name || "User");
-      const safeUserEmail = escapeHtml(userEmail || "no email");
-      await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await dispatchSignupDecision(userId, token => {
+        const approveUrl = `${baseUrl}/api/auth/approve/${token}`;
+        const denyUrl = `${baseUrl}/api/auth/deny/${token}`;
+        const safeDisplayName = escapeHtml(profile.display_name || "User");
+        const safeUserEmail = escapeHtml(userEmail || "no email");
+        return JSON.stringify({
           from: "GoodBrief <accounts@example.com>",
           to: [mail.recipient],
           subject: `New signup needs approval: ${userEmail || profile.display_name}`,
           html: `<p><strong>${safeDisplayName}</strong> (${safeUserEmail}) signed up for GoodBrief and verified their email.</p>
-<p>Approval expires 24 hours after signup, at ${escapeHtml(new Date(new Date(profile.created_at).getTime()+24*60*60*1000).toISOString())}. Unapproved requests are automatically rejected and deleted during daily cleanup.</p>
+<p>Approval expires 24 hours after signup, at ${escapeHtml(new Date(profile.approval_expires_at).toISOString())}. Unapproved requests are automatically rejected and deleted during daily cleanup.</p>
 <p><a href="${approveUrl}" style="display:inline-block;padding:12px 24px;background:#111;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Approve Account</a></p>
 <p><a href="${denyUrl}" style="display:inline-block;padding:10px 20px;background:#fff;color:#b91c1c;border:1px solid #b91c1c;border-radius:8px;text-decoration:none;font-weight:600">Deny &amp; Send Rejection</a></p>
 <p style="color:#888;font-size:12px;margin-top:16px">Approve: ${approveUrl}<br>Deny: ${denyUrl}</p>`,
-        }),
+        });
+      }, async (body, idempotencyKey) => {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST", signal: AbortSignal.timeout(15000),
+          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+          body,
+        });
+        if (!response.ok) throw new Error("Signup mail delivery failed");
       });
-      await query(`UPDATE profiles SET approval_email_sent = true WHERE user_id = $1`, [userId]);
-    } catch (emailErr) {
-      console.error("Failed to send approval email:", emailErr);
+    } catch {
+      console.error("Failed to send signup approval email");
     }
   }
 
@@ -836,10 +840,7 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
 // prefetching its link. A human must submit the confirmation form below.
 authRoutes.get("/approve/:token", async (c) => {
   const token = c.req.param("token");
-  const pending = await queryOne(
-    `SELECT display_name FROM profiles WHERE approval_token = $1 AND approved = false AND ${APPROVAL_WINDOW_SQL}`,
-    [token],
-  );
+  const pending = await pendingSignupForToken(token);
 
   if (!pending) {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
@@ -861,10 +862,7 @@ authRoutes.post("/approve/:token", async (c) => {
   const token = c.req.param("token");
 
   // Look up the profile first (don't approve yet)
-  const pending = await queryOne(
-    `SELECT user_id, display_name FROM profiles WHERE approval_token = $1 AND approved = false AND ${APPROVAL_WINDOW_SQL}`,
-    [token],
-  );
+  const pending = await pendingSignupForToken(token);
 
   if (!pending) {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
@@ -898,12 +896,7 @@ authRoutes.post("/approve/:token", async (c) => {
   }
 
   // Now approve
-  const profile = await queryOne(
-    `UPDATE profiles SET approved = true, approval_token = NULL
-     WHERE approval_token = $1 AND approved = false AND ${APPROVAL_WINDOW_SQL}
-     RETURNING user_id, display_name`,
-    [token],
-  );
+  const profile = await queryOne(APPROVE_SIGNUP_SQL, [pending.user_id, pending.approval_token_digest]);
 
   if (!profile) {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
@@ -956,10 +949,7 @@ export async function sendApprovalConfirmation(userId: string, displayName: stri
 // signup merely by prefetching the button URL. The operator must submit POST.
 authRoutes.get("/deny/:token", async (c) => {
   const token = c.req.param("token");
-  const pending = await queryOne(
-    `SELECT display_name FROM profiles WHERE approval_token = $1 AND approved = false`,
-    [token],
-  );
+  const pending = await pendingSignupForToken(token);
 
   if (!pending) {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
@@ -980,10 +970,7 @@ authRoutes.get("/deny/:token", async (c) => {
 authRoutes.post("/deny/:token", async (c) => {
   const token = c.req.param("token");
 
-  const profile = await queryOne(
-    `SELECT user_id,display_name FROM profiles WHERE approval_token=$1 AND approved=false`,
-    [token],
-  );
+  const profile = await pendingSignupForToken(token);
 
   if (!profile) {
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
@@ -993,7 +980,7 @@ authRoutes.post("/deny/:token", async (c) => {
   }
 
   try {
-    const result=await rejectSignup(profile.user_id,token);
+    const result=await rejectSignup(profile.user_id,profile.approval_token_digest);
     return c.html(`<html><body style="font-family:system-ui;max-width:480px;margin:80px auto;text-align:center">
       <h2>${result ? "Account Denied" : "Already handled or in progress"}</h2>
       ${result ? `<p>The signup, login and associated data have been deleted.</p><p>${result.emailSent ? "A rejection email was sent." : result.mailUnavailable ? "Signup mail is not configured." : "No email was sent to an unverified or unavailable address."}</p>` : "<p>No additional action was taken.</p>"}
@@ -1036,7 +1023,7 @@ authRoutes.get("/me", requireAuth, async (c) => {
 // GET /api/auth/profile — the caller's own profile (replaces the
 // /api/db?table=profiles read in ProfileSettings + preferencesApi). Selects
 // only display_name + preferences, so the proxy's profiles STRIP_COLUMNS
-// (approval_token, podcast_feed_token, approval_email_sent) can never appear.
+// (approval_token_digest, podcast_feed_token, approval_email_sent) can never appear.
 // preferences.api_keys is redacted — same nested-redaction rule as db.ts
 // stripInternal; the AI Settings key editor uses the dedicated endpoint.
 authRoutes.get("/profile", requireAuth, async (c) => {

@@ -253,6 +253,17 @@
       "x-secret": false,
       "x-required-for": ["sending this notification"]
     },
+    "SIGNUP_DECISION_KEY_SECRET_REF": {
+      "$ref": "#/$defs/secretRef",
+      "x-binding": {
+        "name": "SIGNUP_DECISION_KEY",
+        "via": "mount"
+      },
+      "description": "Secret Manager version resource for the SIGNUP_DECISION_KEY binding.",
+      "x-group": "mail",
+      "x-components": ["api"],
+      "x-secret": false
+    },
     "RESEND_API_KEY_SECRET_REF": {
       "$ref": "#/$defs/secretRef",
       "x-binding": {
@@ -581,6 +592,11 @@
     }
   },
   "x-excluded": {
+    "SIGNUP_DECISION_KEY": {
+      "x-components": ["api"],
+      "x-secret": true,
+      "description": "Production reads an allowlisted Secret Manager mount. Only local development reads the raw environment value."
+    },
     "RESEND_API_KEY": {
       "x-components": ["api", "recap-job"],
       "x-secret": true,

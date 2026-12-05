@@ -4,23 +4,23 @@ import {getAuth} from "./firebase.js";
 import {noticeMissingSignupMail, signupMailKey} from "./signupMail.js";
 import {escapeHtml} from "./html.js";
 import {logError} from "./errorLogger.js";
+import { APPROVAL_WINDOW_SQL } from "./signupDecision.js";
 
-export const APPROVAL_INTERVAL_SQL = "INTERVAL '24 hours'";
-export const APPROVAL_WINDOW_SQL = `created_at > NOW() - ${APPROVAL_INTERVAL_SQL} AND signup_rejected_at IS NULL`;
 export const REJECTION_CLAIM_SQL = `UPDATE profiles
-  SET approval_token=NULL, approval_email_sent=true,
+  SET approval_token_digest=NULL, approval_expires_at=NULL, approval_email_sent=true,
+      approval_mail_attempt=NULL, approval_mail_retry_at=NULL,
       signup_rejected_at=COALESCE(signup_rejected_at,NOW()), updated_at=NOW()
   WHERE user_id=$1 AND approved=false AND (
-    ($2::uuid IS NOT NULL AND approval_token=$2::uuid) OR
-    ($2::uuid IS NULL AND (created_at<=NOW()-INTERVAL '24 hours' OR signup_rejected_at IS NOT NULL)))
+    ($2::text IS NOT NULL AND approval_token_digest=$2 AND ${APPROVAL_WINDOW_SQL}) OR
+    ($2::text IS NULL AND (created_at<=NOW()-INTERVAL '24 hours' OR signup_rejected_at IS NOT NULL)))
   RETURNING user_id,display_name,rejection_email_sent_at`;
 
 /** Only the already-claimed denial state is eligible. Pending approvals and
  * real users must never be purged by the rejection path. The caller invalidates
  * the approval capability and disables Firebase before sending the email. */
 export async function purgeRejectedSignup(userId:string) {
-  const profile=await queryOne("SELECT approved,approval_token FROM profiles WHERE user_id=$1",[userId]);
-  if(!profile || profile.approved!==false || profile.approval_token!==null) {
+  const profile=await queryOne("SELECT approved,signup_rejected_at FROM profiles WHERE user_id=$1",[userId]);
+  if(!profile || profile.approved!==false || !profile.signup_rejected_at) {
     throw new Error("Account is not a confirmed rejected signup");
   }
   // Preserve the profile as durable retry state until Firebase deletion has
@@ -31,7 +31,7 @@ export async function purgeRejectedSignup(userId:string) {
 }
 
 /** The token-based operator path and scheduled expiry share this exact flow. */
-export async function rejectSignup(userId:string,token:string|null=null) {
+export async function rejectSignup(userId:string,tokenDigest:string|null=null) {
   const client=await getPool().connect();
   let locked=false;
   const auditId=deletionAuditId(userId);
@@ -40,7 +40,7 @@ export async function rejectSignup(userId:string,token:string|null=null) {
     if(!locked) return null;
     // This UPDATE competes atomically with approval: whichever wins makes the
     // other predicate false. Never act on an earlier, non-locking approval read.
-    const profile=await queryOne(REJECTION_CLAIM_SQL,[userId,token]);
+    const profile=await queryOne(REJECTION_CLAIM_SQL,[userId,tokenDigest]);
     if(!profile) return null;
     let firebaseUser;
     try { firebaseUser=await getAuth().getUser(userId); }
@@ -71,11 +71,11 @@ export async function rejectSignup(userId:string,token:string|null=null) {
     }
     await purgeRejectedSignup(userId);
     await logError({source:"api",functionName:"audit-deny-user-complete",level:"warn",
-      message:`Signup rejected and erased (${auditId})`,details:{audit_id:auditId,automatic:token===null,rejection_email_sent:emailSent,account_deleted:true}});
+      message:`Signup rejected and erased (${auditId})`,details:{audit_id:auditId,automatic:tokenDigest===null,rejection_email_sent:emailSent,account_deleted:true}});
     return {displayName:profile.display_name,emailSent,...(mailUnavailable && {mailUnavailable:true})};
   } catch(error:unknown) {
     await logError({source:"api",functionName:"audit-deny-user-purge-failed",level:"error",
-      message:`Signup rejection needs retry (${auditId})`,details:{audit_id:auditId,automatic:token===null}});
+      message:`Signup rejection needs retry (${auditId})`,details:{audit_id:auditId,automatic:tokenDigest===null}});
     throw error;
   } finally {
     let discard=false;

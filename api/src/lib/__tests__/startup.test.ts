@@ -15,7 +15,7 @@ describe("bounded startup telemetry and security readiness",()=>{
   it("keeps the MFA schema check before listening and maintenance in its existing request",()=>{
     const entry=readFileSync(new URL('../../index.ts',import.meta.url),'utf8');
     expect(entry.indexOf('step("security_schema"')).toBeLessThan(entry.indexOf('step("listen"'));
-    expect(entry).toContain('auth_passkeys p, auth_totp_factors t, auth_security_challenges c WHERE false');
+    expect(entry).toContain('step("security_schema", () => query(SECURITY_SCHEMA_SQL))');
     expect(entry).not.toContain('evaluateAdminAlerts');
     const scheduled=readFileSync(new URL('../../routes/digests.ts',import.meta.url),'utf8');
     expect(scheduled).toContain('await evaluateAdminAlerts()');

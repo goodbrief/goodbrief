@@ -34,7 +34,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("first administrator", () =>
       Object.assign(users.find(u => u.uid === uid)!, { customClaims: claims });
     });
     await pool.query("TRUNCATE profiles, user_roles, error_logs CASCADE");
-    await pool.query("INSERT INTO profiles (user_id, approval_token) VALUES ('first',gen_random_uuid()),('second',gen_random_uuid())");
+    await pool.query("INSERT INTO profiles (user_id, approval_expires_at) VALUES ('first',now()+interval '24 hours'),('second',now()+interval '24 hours')");
   });
 
   it("promotes exactly one verified profile by email and a repeat by UID is a no-op", async () => {
@@ -42,9 +42,9 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("first administrator", () =>
     await run("--uid", "first");
     expect(await admins()).toEqual([{ user_id: "first" }]);
     expect(directory.setCustomUserClaims).toHaveBeenCalledExactlyOnceWith("first", { retained: true, admin: true });
-    const rows = await pool.query("SELECT user_id,approved,approval_token FROM profiles ORDER BY user_id");
-    expect(rows.rows).toEqual([{ user_id: "first", approved: true, approval_token: null },
-      { user_id: "second", approved: false, approval_token: expect.any(String) }]);
+    const rows = await pool.query("SELECT user_id,approved,approval_expires_at FROM profiles ORDER BY user_id");
+    expect(rows.rows).toEqual([{ user_id: "first", approved: true, approval_expires_at: null },
+      { user_id: "second", approved: false, approval_expires_at: expect.any(Date) }]);
     expect((await pool.query("SELECT details FROM error_logs")).rows).toEqual([{ details: {
       audit_id: expect.stringMatching(/^[a-f0-9]{16}$/), forced: false,
     } }]);
@@ -79,8 +79,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("first administrator", () =>
     if (kind === "unverified") Object.assign(users[0], { emailVerified: false });
     if (kind === "disabled") Object.assign(users[0], { disabled: true });
     if (kind === "missing profile") await pool.query("DELETE FROM profiles WHERE user_id='first'");
-    if (kind === "expired") await pool.query("UPDATE profiles SET created_at=now()-interval '25 hours'");
-    if (kind === "rejected") await pool.query("UPDATE profiles SET signup_rejected_at=now(), approval_token=NULL");
+    if (kind === "expired") await pool.query("UPDATE profiles SET approval_expires_at=now()");
+    if (kind === "rejected") await pool.query("UPDATE profiles SET signup_rejected_at=now()");
     await expect(run("--uid", "first", "--force")).rejects.toThrow();
     expect(await admins()).toHaveLength(0);
     expect(directory.setCustomUserClaims).not.toHaveBeenCalled();

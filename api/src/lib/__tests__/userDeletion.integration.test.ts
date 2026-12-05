@@ -137,10 +137,12 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("account erasure with runtim
       expect(await response.json()).toMatchObject({ deleted: user, results: { database: { story_clusters: 1 } } });
     } else if (path === "signup rejection") {
       const token = randomUUID();
-      await runtime.query("UPDATE profiles SET approved=false, approval_token=$2 WHERE user_id=$1", [user, token]);
+      await runtime.query("UPDATE profiles SET approved=false, approval_expires_at=created_at + interval '24 hours', approval_token_digest=$2 WHERE user_id=$1", [user, createHash("sha256").update(token).digest("hex")]);
       const response = await authRoutes.request("/deny/" + token, { method: "POST" });
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("Account Denied");
+      const replay = await authRoutes.request("/deny/" + token, { method: "POST" });
+      expect(await replay.text()).toContain("invalid link");
     } else {
       await runtime.query("UPDATE profiles SET approved=false, created_at=now()-interval '25 hours' WHERE user_id=$1", [user]);
       const response = await schedulerPost("/expire-signups");

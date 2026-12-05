@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MiddlewareHandler } from "hono";
 import { queryOne } from "../../lib/db.js";
@@ -55,8 +56,9 @@ describe.each([
   });
 
   it("renders the approval confirmation link", async () => {
-    vi.mocked(queryOne).mockResolvedValue({ user_id: "fixture-reader" });
-    const response = await authRoutes.request("/approve/fixture", { method: "POST" });
+    const token = randomUUID();
+    vi.mocked(queryOne).mockResolvedValue({ user_id: "fixture-reader", approval_token_digest: createHash("sha256").update(token).digest("hex") });
+    const response = await authRoutes.request("/approve/" + token, { method: "POST" });
     expect(response.status).toBe(200);
     expect(sentMail().html).toContain(`href="${reader}"`);
   });

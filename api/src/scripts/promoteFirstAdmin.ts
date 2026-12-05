@@ -4,7 +4,7 @@ import type { Auth } from "firebase-admin/auth";
 import type { Pool } from "pg";
 import { getPool } from "../lib/db.js";
 import { getAuth } from "../lib/firebase.js";
-import { APPROVAL_INTERVAL_SQL } from "../lib/rejectedSignup.js";
+import { APPROVAL_WINDOW_SQL } from "../lib/signupDecision.js";
 import { deletionAuditId } from "../lib/userDeletion.js";
 
 class OperatorError extends Error {}
@@ -70,8 +70,9 @@ export async function promoteFirstAdmin(pool: Pool, auth: Directory, target: Ret
     }
     if (!approved) {
       // The transaction may have waited for a role or profile lock past the deadline.
-      const result = await client.query(`UPDATE profiles SET approved = true, approval_token = NULL
-        WHERE user_id = $1 AND approval_token IS NOT NULL AND created_at > clock_timestamp() - ${APPROVAL_INTERVAL_SQL}`, [uid]);
+      const result = await client.query(`UPDATE profiles SET approved = true, approval_token_digest = NULL, approval_expires_at = NULL,
+          approval_mail_attempt = NULL, approval_mail_retry_at = NULL
+        WHERE user_id = $1 AND approved = false AND ${APPROVAL_WINDOW_SQL}`, [uid]);
       if (!result.rowCount) throw new OperatorError("The signup is no longer within its approval window.");
     }
     if (grant.rowCount || !approved) {

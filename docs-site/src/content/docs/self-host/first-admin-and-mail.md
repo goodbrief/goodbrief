@@ -27,4 +27,6 @@ Firebase handles email verification independently of Resend. A verified signup s
 - With signup mail configured, GoodBrief sends a review link to `SIGNUP_APPROVAL_EMAIL`. Open the link and confirm the decision. GoodBrief sends an approval confirmation to the verified user.
 - Without the `RESEND_API_KEY` secret or a signup approval recipient, open **Settings → Administration → Users**. Enter the exact pending signup email and choose **Approve signup**. The reader checks for approval while the user waits. With the Resend key absent, GoodBrief skips signup notifications and logs a notice.
 
+For signup review mail, mount an independent secret with at least 32 random bytes through `SIGNUP_DECISION_KEY_SECRET_REF`. Use the same version across API instances. Keep that version until all pending mail attempts finish or expire so retried messages retain their original links.
+
 In production the API reads the optional Resend key from its Secret Manager mount. A failed read of a configured mount requires operator attention. See the [Google Cloud architecture](/self-host/architecture/) and the [self-host setup tracker](https://github.com/goodbrief/goodbrief/issues/39).

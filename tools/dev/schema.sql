@@ -1005,10 +1005,13 @@ CREATE TABLE public.profiles (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     podcast_feed_token text,
     approved boolean DEFAULT false NOT NULL,
-    approval_token uuid,
     approval_email_sent boolean DEFAULT false NOT NULL,
     signup_rejected_at timestamp with time zone,
-    rejection_email_sent_at timestamp with time zone
+    rejection_email_sent_at timestamp with time zone,
+    approval_token_digest text CHECK (approval_token_digest ~ '^[0-9a-f]{64}$'),
+    approval_expires_at timestamp with time zone,
+    approval_mail_attempt jsonb,
+    approval_mail_retry_at timestamp with time zone
 );
 
 
@@ -2319,10 +2322,10 @@ CREATE INDEX idx_nre_user_id ON public.newsletter_raw_emails USING btree (user_i
 
 
 --
--- Name: idx_profiles_approval_token; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_profiles_approval_token_digest; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_profiles_approval_token ON public.profiles USING btree (approval_token) WHERE (approval_token IS NOT NULL);
+CREATE UNIQUE INDEX idx_profiles_approval_token_digest ON public.profiles USING btree (approval_token_digest) WHERE (approval_token_digest IS NOT NULL);
 
 
 --
