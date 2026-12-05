@@ -1,70 +1,40 @@
 # Handoff
 
-State of main after the adapter port of 4 December 2026. This is not a release.
+State of main after the 5 December 2026 docs refresh (#87) and the adapter
+port of 4 December 2026. This is not an application or API release.
 
-## Adapters as data (umbrella #65)
+The docs site, README, AGENTS.md and the install guide now match main: the
+install prompt and Google Cloud guide, the 63-setting config contract
+(installation time zone default Europe/Zurich; a private config-only layer
+pinned to a public commit), adapters as data (definitions, authoring, the
+27 helpers, and a worked synthetic car bulletin), and experimental
+ADAPTER_ENGINE (off, shadow or on; default off). #82 remains open and is
+not documented here.
 
-Merged and **off by default** (`ADAPTER_ENGINE=off|shadow|on`, default `off`, in
-`config/install.schema.json`; an invalid value fails closed naming the setting):
+Adapters as data (umbrella #65) are merged and off by default. Invalid
+ADAPTER_ENGINE values fail closed. Shipped: A0 #66, A1 #71, A1.1 #78,
+A2 #77, C1 #80, C2 #75/#79, C4 #83, C5 #76/#86, C6 #74 (test store only),
+A3 #84, local end-to-end and pre-adapter-schema proof #85/#88. C3 was
+dropped; the rate-table mortgage source was cut. Definitions stay data.
+Owner-scoped; HTTPS only; activation needs an authenticated owner
+confirmation.
 
-| Piece | PR |
-| --- | --- |
-| A0 baseline and recorded-input harness | #66 |
-| A1 closed definition schema, offline engine, helper library | #71 |
-| A1.1 gaps from a second classifieds source (layouts, parsers, envelope, statistics) | #78 |
-| A2 opt-in ingestion: tables, store, worker, gate | #77 |
-| C1 issue articles with child records, retry and incident policy, replay | #80 |
-| C2 verified link resolver, plus canonical key from one redirect | #75, #79 |
-| C4 typed record values, identity and observations, search exclusion, operator copy script | #83 |
-| C5 listing view model, unregistered reader component, browser verification script | #76, #86 |
-| C6 record service, routes and MCP tools (test store only) | #74 |
-| A3 propose, test, confirm authoring with owner-session receipts, BYOK schema-only proposals | #84 |
-| Local end-to-end parity test (gate off, shadow, on) and pre-adapter-schema proof | #85, #88 |
+Migrations `adapter-ingestion`, `adapter-records` and `adapter-authoring`
+are in `tools/db/migrations` and `tools/dev/schema.sql` but are not
+applied to any deployed database. Applying them, shadow runs and the A5
+cutover are owner decisions. Operator copy is
+`tools/db/copy-adapter-records.mts` and is never automatic.
 
-C3 (validator library) was dropped; the rate-table mortgage source was cut.
+Open: #61 (C6 Postgres store; blocked until an immutable created_at is
+added to adapter_records), #60 (register the listing view), #63 (A4
+comparison and calendar-bound shadow runs), #64 (A5 cutover).
 
-Rules that still apply: definitions are data, never executable code; owner scoped;
-HTTPS only, exact origins, public addresses, no credentials; activation needs an
-authenticated owner confirmation; agents propose and test only. Hard-to-express
-logic belongs in named, typed, tested built-in helpers, not in definitions.
+Verify locally with disposable PostgreSQL and MCP_TEST_DATABASE_URL,
+`npm --prefix api test`, the e2e suite under
+`api/src/adapterEngine/testing/__tests__/`, and
+`node scripts/verify-listing-view.mjs`. New test helpers stay under
+`__tests__/`.
 
-### Migrations (not applied to any deployed database)
-
-`tools/db/migrations/adapter-ingestion`, `adapter-records`, `adapter-authoring`
-(`.up.sql`, `.down.sql`, `-privileges.sql`), appended byte-for-byte to
-`tools/dev/schema.sql`. They only create tables, indexes and grants (one
-`ALTER TABLE` on a table created in the same file) and add foreign keys to
-`feeds`, `articles` and `profiles`. `tools/db/roles.sql` guards the extra
-grants so it runs on older baselines. Down scripts drop only the new objects.
-Applying them, shadow runs on production data and the A5 cutover are owner
-decisions. Operator copy: `tools/db/copy-adapter-records.mts` (dry run, apply,
-rollback by binding); never run automatically.
-
-### Open
-
-- #61 C6: a PostgreSQL-backed record store and app mount. Blocked on a schema
-  question: the C6 contract paginates by an immutable `created_at`, but
-  `adapter_records` only has `observed_at` (it changes). Proposal: add an
-  insert-time `created_at` with keyset indexes before the migration is applied.
-- #60 C5: register the listing view in the app and feed it from stored records.
-- #63 A4: comparison harness against recorded private inputs (private repo),
-  then shadow runs on real inputs (calendar bound: at least 50 inputs and 100
-  records over at least 14 days, every case covered).
-- #64 A5 cutover and retirement of private adapter code and `compose.py`:
-  maintainer step.
-
-### How to verify locally
-
-Disposable local PostgreSQL and `MCP_TEST_DATABASE_URL` (see
-`docs/local-development.md`); `npm --prefix api test`; the end-to-end suite is
-`api/src/adapterEngine/testing/__tests__/e2e.integration.test.ts`; the browser
-check is `node scripts/verify-listing-view.mjs` (Playwright from the
-environment). New test helpers go under `__tests__/` so the production image
-build excludes them; the image build copies only `.ts` files.
-
-## Earlier work still on main
-
-Phase-2 Google Cloud work (#39), install guide (#37), coding-agent install
-prompt (#38), image recipes (#31), and the preferences key save fix (#70).
-Resource names, buckets, origins, ingress, database roles, backups and time
-zone are as documented in the docs-site self-host pages.
+Earlier work still on main: phase-2 Google Cloud (#39), install guide
+(#37), install prompt (#38), image recipes (#31), and the preferences
+key save fix (#70).
