@@ -13,6 +13,10 @@ import scan
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROLE = "maintainer@example.com"
 FAKE = "@".join(("fixture", "mail.localhost"))
+BOT = "dependabot[bot]"
+BOT_EMAIL = "49699333+dependabot[bot]" + "@" + "users.noreply.github.com"
+WEB_EMAIL = "noreply" + "@" + "github.com"
+SUPPORT = "support" + "@" + "github.com"
 HOST = ".".join(("fixture", "run", "app"))
 ZERO = "0" * 40
 
@@ -101,8 +105,68 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(set(result.stdout.splitlines()), {
             "docs/internal/fixture.md:0:forbidden-path", "docs/internal/fixture.md:1:email",
-            bad + ":author:identity"})
+            bad + ":author.name"})
         self.assertEqual(result.stderr, "")
+
+    def assert_fields(self, result, fields):
+        self.assertEqual(result.returncode, int(bool(fields)))
+        self.assertEqual(sorted(result.stdout.splitlines()), sorted(fields))
+        self.assertEqual(result.stderr, "")
+
+    def test_exact_pairs_bot_roles_and_redaction(self):
+        bot = dict(GIT_AUTHOR_NAME=BOT, GIT_AUTHOR_EMAIL=BOT_EMAIL,
+                   GIT_COMMITTER_NAME="GitHub", GIT_COMMITTER_EMAIL=WEB_EMAIL)
+        self.commit(f"update\n\nSigned-off-by: {BOT} <{SUPPORT}>", **bot)
+        self.commit(f"credit\n\nCo-authored-by: GoodBrief <{ROLE}>")
+        self.assert_fields(self.cli("range", self.base + "..HEAD"), [])
+
+        wrong = self.commit(GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL=FAKE,
+                            GIT_COMMITTER_NAME="GitHub", GIT_COMMITTER_EMAIL=WEB_EMAIL)
+        mixed = self.commit(GIT_AUTHOR_EMAIL=BOT_EMAIL, GIT_COMMITTER_EMAIL="other@example.com")
+        hosted = self.commit("update\n\nSigned-off-by: " + BOT + " <" + SUPPORT + ">")
+        self.assert_fields(self.cli("range", self.base + "..HEAD"), [
+            wrong + ":" + key for key in ("author.name", "author.email", "committer.name", "committer.email")
+        ] + [mixed + ":author.email", mixed + ":committer.email", hosted + ":signed-off-by"])
+
+    def test_all_identity_trailers_and_intermediate_commits(self):
+        bad = self.commit(f"topic\n\nSigned-off-by: GoodBrief <{ROLE}>\n"
+                          f"sIgNeD-oFf-By: Fixture <{FAKE}>\n"
+                          "co-authored-BY: GoodBrief <other@example.com>")
+        malformed = self.commit("topic\n\nSigned-off-by: missing address")
+        continued = self.commit(f"topic\n\nCo-authored-by: GoodBrief <{ROLE}>\n extra text")
+        clean = self.commit()
+        self.assert_fields(self.cli("range", self.base + ".." + clean), [
+            bad + ":signed-off-by", bad + ":co-authored-by",
+            malformed + ":signed-off-by", continued + ":co-authored-by"])
+        self.assert_fields(self.cli("range", continued + ".." + clean), [])
+
+    def test_bot_address_remains_private_in_ordinary_message(self):
+        bad = self.commit("update " + SUPPORT + f"\n\nSigned-off-by: {BOT} <{SUPPORT}>",
+                          GIT_AUTHOR_NAME=BOT, GIT_AUTHOR_EMAIL=BOT_EMAIL)
+        self.assert_fields(self.cli("range", self.base + "..HEAD"), [bad + ":message"])
+
+    def test_merge_headers_and_each_parent_branch(self):
+        self.git("switch", "-qc", "side")
+        side = self.commit(GIT_AUTHOR_NAME="Fixture")
+        self.git("switch", "-q", "fixture")
+        base = self.commit("mainline")
+        self.git("merge", "--no-ff", "-m", "merge\n\nCo-authored-by: malformed", "side",
+                 GIT_COMMITTER_EMAIL=FAKE)
+        merge = self.git("rev-parse", "HEAD")
+        self.assert_fields(self.cli("range", base + "..HEAD"), [
+            side + ":author.name", merge + ":committer.email", merge + ":co-authored-by"])
+
+    def test_fast_forward_preflight(self):
+        self.install_hook()
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        good = self.commit()
+        helper = SCRIPTS / "check-ff-landing.sh"
+        self.assert_fields(self.run_cmd(helper, self.base, good), [])
+        self.assertNotEqual(self.run_cmd(helper, good, good).returncode, 0)
+        bad = self.commit(GIT_COMMITTER_EMAIL=FAKE)
+        self.assertNotEqual(self.run_cmd(helper, self.base, bad).returncode, 0)
+        self.git("update-ref", "refs/remotes/origin/main", good)
+        self.assert_fields(self.run_cmd(helper, good, bad), [bad + ":committer.email"])
 
     def test_tree_redaction_encodings_and_line_numbers(self):
         secret = "synthetic phrase"
@@ -146,9 +210,9 @@ class RepositoryTest(unittest.TestCase):
         result = self.cli("range", self.base + "..HEAD", "--ref=refs/heads/fixture",
                           GB_DENY_FILE=str(deny))
         self.assertEqual(result.returncode, 1)
-        for field in ["message", "ref", "committer"]:
-            self.assertIn(":" + field + ":extra-literal", result.stdout)
-        self.assertIn(":committer:identity", result.stdout)
+        self.assertIn(":ref:extra-literal", result.stdout)
+        fields = {line.split(":", 1)[1] for line in result.stdout.splitlines()}
+        self.assertEqual(fields, {"message", "ref:extra-literal", "committer", "committer.name"})
         self.assertNotIn("fixture", (result.stdout + result.stderr).lower())
 
     def test_nested_and_lightweight_tags(self):
@@ -188,6 +252,8 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(self.cli("range", "HEAD").returncode, 2)
 
     def install_hook(self):
+        (self.repo / "security").mkdir()
+        shutil.copy2(scan.COMMIT_POLICY, self.repo / "security/commit-identities.json")
         shutil.copytree(SCRIPTS / "hooks", self.repo / "scripts/hooks")
         shutil.copytree(SCRIPTS / "scan", self.repo / "scripts/scan",
                         ignore=shutil.ignore_patterns("__pycache__"))
@@ -239,7 +305,7 @@ class RepositoryTest(unittest.TestCase):
         result = self.run_cmd("git", "push", "receiver", "HEAD:refs/heads/probe")
         self.assertNotEqual(result.returncode, 0)
         output = result.stdout + result.stderr
-        for rule in [":forbidden-path", ":email", ":author:identity"]:
+        for rule in [":forbidden-path", ":email", ":author.name"]:
             self.assertIn(rule, output)
         self.assertNotIn(FAKE, output)
         self.assertEqual(self.git("--git-dir", str(receiver), "rev-parse", "refs/heads/probe"), tip)

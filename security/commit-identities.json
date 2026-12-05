@@ -1,0 +1,6 @@
+{
+  "project": ["GoodBrief", "maintainer", "example.com"],
+  "dependabot": ["dependabot[bot]", "49699333+dependabot[bot]", "users.noreply.github.com"],
+  "github_committer": ["GitHub", "noreply", "github.com"],
+  "dependabot_signoff": ["dependabot[bot]", "support", "github.com"]
+}

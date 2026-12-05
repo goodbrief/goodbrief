@@ -37,12 +37,24 @@ Local unit tests exercise these bindings with synthetic storage.
 
 Run `scripts/hooks/install.sh` once per clone to set its local `core.hooksPath`.
 Use `GoodBrief` and `maintainer@example.com` as the Git name and address for
-new contributions. The reviewed pairs in `scripts/scan/neutral-identities.txt`
-use the exact name and a SHA-256 digest of the lowercase address.
+new contributions. The reviewed policy in `security/commit-identities.json`
+specifies exact, case-sensitive pairs as name, email local part and domain.
+The scanner checks both commit headers and every line labeled `Signed-off-by`
+or `Co-authored-by` (case-insensitive), including repeated trailers. Write
+each identity on one line. Identity findings print the commit SHA and field.
+
+Dependabot's GitHub noreply identity is permitted. On commits with that exact
+author, GitHub or Dependabot can be the committer and Dependabot can sign off
+with its GitHub support address. Adding a bot or changing a role requires
+review of the policy. The existing hashed pairs in
+`scripts/scan/neutral-identities.txt` apply to taggers and public file content.
 
 The hook scans commits reachable from the new tip and outside the old tip,
 including intermediate changes and merge resolutions. A new branch or tag
-scans its full ancestry. Annotated tags include their names, messages and
+scans its full ancestry. For a branch based on existing public history, you
+can create the remote branch at the exact public main SHA first, then push
+your commits with the hook installed. The hook then checks the update from
+that public base. Annotated tags include their names, messages and
 taggers. Deleting a ref sends no new objects. Use a full clone and fetch the
 remote branch before retrying an update whose old tip is missing. Tags must
 resolve to commits. The pinned Gitleaks wrapper needs network access to its

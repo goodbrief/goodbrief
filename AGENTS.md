@@ -55,8 +55,9 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
   maintainer immediately without repeating the content.
 - Paths `api/src/adapters/personal/`, `src/adapters/personal/`, `scripts/personal/`,
   `infra/edge-worker/deployment.json`, `docs/internal/` and `.env*` are git-ignored
-  and must never be force-added. Commits use the neutral project identity or the
-  maintainer's chosen public identity; do not rewrite or force-push `main`.
+  and must never be force-added. Commits use the neutral project identity.
+  The reviewed bot exceptions are in `security/commit-identities.json`.
+  Never rewrite or force-push `main`.
 - Public author **and** committer metadata must be safe on the final merge
   commit, not just on the PR branch. Never use GitHub's web, API, or CLI squash
   merge under a personal profile. GitHub can generate different identities

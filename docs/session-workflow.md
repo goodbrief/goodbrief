@@ -47,7 +47,16 @@ calling the project up to date.
   maintainer; do not experiment on public main.
 - An approved fast-forward can preserve both identities: use a single
   scanned commit whose parent is current main and whose exact SHA is the
-  green PR head. Keep the ruleset active and use an ordinary, non-force push.
+  green PR head. Fetch main and the PR head, verify **Privacy checks** and the
+  other required checks succeeded for that head, then run this read-only
+  preflight from the reviewed checkout. Supply full SHAs.
+
+  ```sh
+  bash scripts/check-ff-landing.sh "$before" "$green_pr_head"
+  ```
+
+  Continue only on exit 0. Push that exact head with the installed pre-push
+  hook, an active ruleset and an ordinary, non-force push.
   Verify GitHub records the rule evaluation as passed, not bypassed, and
   marks the PR merged at that SHA. If the rules reject it, stop; never
   disable or bypass the rules to land a change.
@@ -55,7 +64,8 @@ calling the project up to date.
   `python3 -B scripts/scan/scan.py range "$before..$after" --ref refs/heads/main`
   on the pre-merge and resulting SHAs. Do not display raw identity metadata,
   and do not treat a green PR head as evidence about the resulting commit. If
-  the scan fails, stop and notify the maintainer privately.
+  the scan fails, stop and notify the maintainer privately. Also verify the
+  **Privacy checks** job succeeded on the push to main at the resulting SHA.
 - If the change touches a layer-sensitive file (see AGENTS.md), say so in the title.
 - If the change alters the adapter interface, the schema baseline or sender
   placeholders, flag the compatibility change so an operator can check the

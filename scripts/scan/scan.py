@@ -4,6 +4,7 @@
 import argparse
 from bisect import bisect_left
 import hashlib
+import json
 import os
 import re
 import stat
@@ -90,8 +91,27 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+COMMIT_POLICY = HERE.parents[1] / "security/commit-identities.json"
+TRAILER = re.compile(r"^[ \t]*(signed-off-by|co-authored-by)[ \t]*:[ \t]*([^\n]*)", re.I | re.M | re.ASCII)
+IDENTITY = re.compile(r"([^<>\r\n]+) <([^<>\s]+)>")
+
+
+def commit_policy():
+    rows = json.loads(COMMIT_POLICY.read_text(encoding="utf-8"))
+    if not isinstance(rows, dict) or set(rows) != {"project", "dependabot", "github_committer", "dependabot_signoff"}:
+        raise ValueError
+    identities = {}
+    for role, row in rows.items():
+        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(v, str) and v for v in row):
+            raise ValueError
+        name, local, domain = row
+        identities[role] = (name, local + "@" + domain)
+    return identities
+
+
 class Scanner:
     def __init__(self):
+        self.commit_policy = commit_policy()
         self.identities = set()
         for row in (HERE / "neutral-identities.txt").read_text(encoding="utf-8").splitlines():
             if row and not row.startswith("#"):
@@ -113,13 +133,14 @@ class Scanner:
                 raise ValueError
         self.found = False
 
-    def line_rules(self, value, docs):
-        if "@" in value:
-            for m in EMAIL.finditer(value):
+    def line_rules(self, value, docs, email_text=None):
+        email_text = value if email_text is None else email_text
+        if "@" in email_text:
+            for m in EMAIL.finditer(email_text):
                 # Quotes and punctuation can be valid local-part characters, too.
                 address = m[0].lower()
                 for markup in ("**", "'"):
-                    if address.startswith(markup) and value[m.end():].startswith(markup):
+                    if address.startswith(markup) and email_text[m.end():].startswith(markup):
                         address = address[len(markup):]
                 domain = address.split("@")[-1]
                 if (domain == "example.com" or domain.endswith((".example.com", ".example", ".test", ".invalid"))
@@ -134,8 +155,8 @@ class Scanner:
             if any(literal in folded for literal in self.extra):
                 yield "extra-literal"
 
-    def matches(self, value, docs=False):
-        yield from self.line_rules(value, docs)
+    def matches(self, value, docs=False, email_text=None):
+        yield from self.line_rules(value, docs, email_text)
         for _, rule in contextual_matches(value):
             yield rule
 
@@ -170,12 +191,61 @@ class Scanner:
         for line, rule in sorted(hits):
             self.report(safe, line, [rule])
 
-    def identity(self, oid, field, identity):
+    def tagger(self, oid, identity):
         match = re.fullmatch(r"(.+) <([^<>]+)> -?\d+ [+-]\d{4}", identity)
         rules = set(self.matches(identity))
         if not match or (match[1], digest(match[2].lower())) not in self.identities:
             rules.add("identity")
-        self.report(oid, field, rules)
+        self.report(oid, "tagger", rules)
+
+    def commit_finding(self, oid, field):
+        self.found = True
+        print(f"{oid}:{field}")
+
+    def commit_header(self, oid, key, raw, allowed):
+        header = re.fullmatch(r"(.+) -?\d+ [+-]\d{4}", raw)
+        pair = IDENTITY.fullmatch(header[1]) if header else None
+        if not pair:
+            self.commit_finding(oid, key)
+            return None
+        name, address = pair.groups()
+        if (name, address) not in allowed:
+            known_name = any(n == name for n, _ in allowed)
+            if not known_name:
+                self.commit_finding(oid, key + ".name")
+            if known_name or all(a != address for _, a in allowed):
+                self.commit_finding(oid, key + ".email")
+        # The exact pair check covers email. Preserve the other privacy rules.
+        if any(self.matches(raw, email_text="")):
+            self.commit_finding(oid, key)
+        return name, address
+
+    def commit_metadata(self, oid, fields, message):
+        roles = self.commit_policy
+        authors = (roles["project"], roles["dependabot"])
+        author = self.commit_header(oid, "author", fields.get(b"author", ""), authors)
+        is_dependabot = author == roles["dependabot"]
+        committers = (*authors, roles["github_committer"]) if is_dependabot else (roles["project"],)
+        self.commit_header(oid, "committer", fields.get(b"committer", ""), committers)
+
+        findings = set()
+        for view in text_views(message):
+            view = view.replace("\r\n", "\n").replace("\r", "\n")
+            for trailer in TRAILER.finditer(view):
+                key = trailer[1].lower()
+                allowed = authors
+                if is_dependabot and key == "signed-off-by":
+                    allowed += (roles["dependabot_signoff"],)
+                pair = IDENTITY.fullmatch(trailer[2].rstrip(" \t"))
+                # Continuation text belongs to this trailer and changes its value.
+                continued = view.startswith(("\n ", "\n\t"), trailer.end())
+                if not pair or pair.groups() not in allowed or continued:
+                    findings.add(key)
+            # Trailer lines have already had their entire value checked as a pair.
+            if any(self.matches(view, email_text=TRAILER.sub("", view))):
+                findings.add("message")
+        for field in sorted(findings):
+            self.commit_finding(oid, field)
 
 
 def tree(scanner, root):
@@ -224,12 +294,16 @@ def metadata(scanner, oid, kind):
         key, _, value = line.partition(b" ")
         if key in (b"author", b"committer", b"tagger", b"tag", b"object"):
             if key in fields:
+                if kind == "commit" and key in (b"author", b"committer"):
+                    fields[key] = ""  # Ambiguous header, including any further duplicates.
+                    continue
                 raise ValueError
             fields[key] = value.decode("utf-8", "replace")
-    for key in ((b"tagger",) if kind == "tag" else (b"author", b"committer")):
-        scanner.identity(oid, key.decode(), fields[key])
-    scanner.report(oid, "message", (rule for view in text_views(message) for rule in scanner.matches(view)))
-    if kind == "tag":
+    if kind == "commit":
+        scanner.commit_metadata(oid, fields, message)
+    else:
+        scanner.tagger(oid, fields[b"tagger"])
+        scanner.report(oid, "message", (rule for view in text_views(message) for rule in scanner.matches(view)))
         scanner.report(oid, "tag", scanner.matches(fields[b"tag"]))
         if not OID.fullmatch(fields[b"object"]):
             raise ValueError

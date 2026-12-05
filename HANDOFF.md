@@ -1,33 +1,31 @@
 # Handoff
 
-PR #106 on security/raster-only-image-cache includes #105 at f559294. The
-stack starts from main 8b9f533.
+PR #110 on security/commit-identity-gate follows #106 at efefd4a.
+The seven single-parent commits start at main 8b9f533.
 
-The docs site sets a framing policy. Self-hosting guides use example resource
-names. The reader serves /.well-known/security.txt with the reporting form and
-policy. Renew it before 1 December 2027.
+The docs site restricts framing and the install guides use example resource
+names. Renew the reader's security.txt before 1 December 2027.
 
-The integrated signup, expiry, migration and first-admin suites passed 60
-tests on PostgreSQL 17.
+Signup decisions store digests with a 24-hour deadline. Follow
+tools/db/migrations/signup-decision-tokens.md to bind the mail signing
+secret, drain traffic and jobs, check legacy tokens and migrate. Verify
+approved and pending readers on the matching API before reopening.
 
-Signup decisions use a digest with a 24-hour deadline. Follow
-tools/db/migrations/signup-decision-tokens.md. Bind the dedicated mail signing
-secret, gate and drain profile traffic and jobs, check for shared legacy
-tokens, apply the up migration, and verify approved and pending readers on the
-matching API before reopening.
-
-Newsletter delivery checks full addresses in order. Fallback requires one
-newsletter feed across all recipient local parts. Feed creation assigns the
-receiving address and edits preserve it.
+Newsletter routing matches full addresses in order. Local-part fallback
+requires one matching feed. Feed creation assigns its receiving address
+and edits preserve it.
 
 MCP and private podcast reads check owner eligibility. Disabling AI
 Connections retires outstanding grants. Drain old instances and repeat
-disablement on the updated API for owners who must stay disconnected.
+disablement for owners who must stay disconnected. MCP limits feed and
+health fields. Both admin CSV exports escape formula-like cells. Both
+signup paths audit only newly inserted profiles.
 
-MCP limits feed and health projections. Both admin CSV exports write literal
-cells. Both signup paths audit only newly inserted profiles.
+The image cache verifies raster type and signature on write, reuse and read.
+Apply the edge policy, drain old API revisions and purge shared image entries.
+Browsers may retain prior responses for 30 days.
 
-The image cache checks raster type and signature on write, reuse and read.
-Install the edge policy and drain old API revisions, then purge all shared
-cached-image entries. Browsers may retain prior responses for their original
-30-day lifetime.
+The privacy scanner checks authors, committers and identity trailers against
+the reviewed policy. CI scans the actual PR head. Before each landing, fetch
+main and run scripts/check-ff-landing.sh on main and its exact green child.
+Verify the public range and push checks after each approved fast-forward.

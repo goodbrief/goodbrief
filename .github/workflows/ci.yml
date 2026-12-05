@@ -22,7 +22,7 @@ jobs:
             echo "Gitleaks blocked the tree or could not complete." >&2
             exit 1
           fi
-      - name: Scan outgoing history
+      - name: Scan outgoing commit identities, trailers and content
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
