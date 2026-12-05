@@ -4,12 +4,25 @@ import { postalAddress, tokenMapper } from "./listingLabels.js";
 import { validateDefinition } from "../validate.js";
 import alert from "../examples/listing-alert.definition.json" with { type: "json" };
 
+const address = (value?: string) => (["street", "postcode", "locality"] as const).map(part =>
+  postalAddress({ field: "value", part, postcodeDigits: 5 }, { value }));
+
+it.each(["\n", "\r\n", "\r", "\u2028", "\u2029"])("keeps street commas when the line break is %j", separator => {
+  expect(address("12 Example Lane, Building B" + separator + "01234 Exampleton"))
+    .toEqual(["12 Example Lane, Building B", "01234", "Exampleton"]);
+});
+
+it("uses only nonempty lines when a postal label contains a line break", () => {
+  expect(address("  Example's Lane-B  \n  \n01234 Exampleton  ")).toEqual(["Example's Lane-B", "01234", "Exampleton"]);
+  expect(address("\n01234 Exampleton, West\n")).toEqual([null, "01234", "Exampleton, West"]);
+  expect(address("01234 Exampleton")).toEqual([null, "01234", "Exampleton"]);
+});
+
 it("keeps postal zeroes and rejects malformed, ambiguous or oversized labels", () => {
-  const address = (value?: string) => (["street", "postcode", "locality"] as const).map(part =>
-    postalAddress({ field: "value", part, postcodeDigits: 5 }, { value }));
   for (const sep of [",", "\n", "\r\n"]) expect(address("Lane 1" + sep + " 01234 Étang")).toEqual(["Lane 1", "01234", "Étang"]);
   expect(address("01234 Étang")).toEqual([null, "01234", "Étang"]);
   for (const bad of [undefined, "", "Street only", "1234 Place", "12345", "12a34 Place", "1, 2, 01234 Place",
+    ",,,", "\r\n\u2029", "Lane 1\nBuilding B\n01234 Exampleton", "Lane 1<br/>01234 Exampleton", "01234 123",
     "01234 <b>Place</b>", "01234 " + "ü".repeat(4096)]) expect(address(bad)).toEqual([null, null, null]);
 });
 

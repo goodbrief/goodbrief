@@ -4,7 +4,8 @@ import type { Params, Row } from "./types.js";
 export function postalAddress(p: Params["postalAddress"], row: Row) {
   const raw = row[p.field];
   if (typeof raw !== "string" || raw.length > limits.value || /[<>]/.test(raw)) return null;
-  const lines = raw.split(/[,\r\n\u2028\u2029]+/u).map(line => line.trim()).filter(Boolean);
+  const lineBreaks = /[\r\n\u2028\u2029]+/u;
+  const lines = raw.split(lineBreaks.test(raw) ? lineBreaks : /,+/u).map(line => line.trim()).filter(Boolean);
   if (!lines.length || lines.length > 2) return null;
   const place = lines[lines.length - 1];
   const split = place.search(/\s/u);
