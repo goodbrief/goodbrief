@@ -177,3 +177,11 @@ export async function validateMarketFuture(symbol: string, read: ChartReader = r
   if (meta.symbol?.toUpperCase() !== normalized || meta.instrumentType !== "FUTURE") return null;
   return { symbol: normalized, label: (meta.shortName || meta.longName || normalized).slice(0, 120) };
 }
+
+/** The widget stores a display type; legacy clients only supplied symbol and label. */
+export async function marketInstrumentType(symbol: string) {
+  if (!MARKET_SYMBOL.test(symbol)) throw new Error("Invalid market symbol");
+  const { meta } = await readChart(symbol, "1d", false);
+  if (!meta.instrumentType) throw new Error("Market instrument type unavailable");
+  return meta.instrumentType === "EQUITY" ? "stock" : meta.instrumentType.toLowerCase();
+}

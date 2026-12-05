@@ -7,6 +7,89 @@ description: "Input schemas and discovery grants for GoodBrief tools that edit p
 
 These tools appear when the connection has the listed grants. Some arguments trigger additional checks at execution time. See [permissions](/mcp/scopes/).
 
+## account_update_display_name
+
+Change only your display name. Does not change email, login, approval, roles or connection permissions.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 09f59bee9a525bda3f0eac84670d304fab6ccfd1842716ec7df9bb1dd01c40f3 -->
+
+## account_update_profile
+
+Patch the supplied profile fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "time_zone": {
+          "format": "iana-time-zone",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 1a9f2b70c93054ed2e29e65964ee4a87d7d2d0ada8ecbec57d51da47cdcfeda3 -->
+
 ## bind_recap_module_inputs
 
 Replace the input binding with owned sources, filters and a claim policy.
@@ -1221,9 +1304,83 @@ Remove a module. The returned revision can restore it.
 
 <!-- Discovery fingerprint: 536cec4e029828e3c365cb8147c07dbe1f331b5767852e3a9fcda00757554b3f -->
 
+## delivery_update_recap_email
+
+Patch the supplied email fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "recaps": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "emailEnabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "maxProperties": 100
+        },
+        "youtube_episode_recap": {
+          "type": "object",
+          "properties": {
+            "emailEnabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "podcast_episode_recap": {
+          "type": "object",
+          "properties": {
+            "emailEnabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 2039428f726b013e766ec5b1ce8e06fca14525f02db51192cb58297da244c019 -->
+
 ## list_audio_voices
 
-Search the same Gemini voice catalog used in AI Settings, using the account saved key. No speech is generated. Follow page_token for more results. Requires Personal settings permission.
+Search the same Gemini voice catalog used in AI Settings, using the account saved key. No speech is generated. Follow page_token for more results. Requires Personal settings permission. Deprecated for one release. Use recap_list_audio_voices.
 
 **Discovery grants** `settings`
 
@@ -1260,7 +1417,405 @@ Search the same Gemini voice catalog used in AI Settings, using the account save
 
 </details>
 
-<!-- Discovery fingerprint: 80f967d9518db9e738961509e2b6748ca8825f5c519fb7f2d36166eb302ffe64 -->
+<!-- Discovery fingerprint: df0b3b705e1ee92e26dc9dc0ed6668c9b71d452aa93f2e3a7aa598288cad9ff0 -->
+
+## model_update_caps
+
+Patch the supplied caps fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "llm_caps": {
+          "type": "object",
+          "properties": {
+            "own_gemini_daily_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_gemini_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_openrouter_daily_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_openrouter_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_xai_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 8e9444f38c0c8b0a0710f81ec8472a60b5b7d65282d63598802189dab72852b3 -->
+
+## model_update_fallbacks
+
+Patch the supplied fallbacks fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "ai_fallback": {
+          "type": "object",
+          "properties": {
+            "gemini_paid_on_429": {
+              "type": "boolean"
+            },
+            "openrouter_on_429": {
+              "type": "boolean"
+            },
+            "openrouter_model": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: a12e7266fe2936115596e28db92c0ea4990da934d3851daa94266844998941e1 -->
+
+## model_update_preferences
+
+Patch the supplied preferences fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "model_preferences": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "maxProperties": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 1532346f28c37de0b8c53a380083d9c667a26383e2ab4558568f54a272bd3d52 -->
+
+## model_update_prompts
+
+Patch the supplied prompts fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "custom_prompts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "maxProperties": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 91c754dead3bf1c63ac040922f78df39032a63378205361e6c5eab3049d229e6 -->
+
+## reading_update_appearance
+
+Change the saved theme and light/dark/system preference. Uses the same saved profile settings as the web app; no AI calls.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "theme": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "bloomberg",
+        "apple",
+        "swiss"
+      ]
+    },
+    "colorMode": {
+      "type": "string",
+      "enum": [
+        "system",
+        "light",
+        "dark"
+      ]
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 6be9cbe80e9693631bd4201e9a5cd2d33e7a84ab97cb5a5e7eb2f4cb4e410513 -->
+
+## reading_update_history
+
+Patch the supplied history fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "dismissed_digests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "maxProperties": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 99fc3cca1e8af20c04509731e12583d28862640759a5805068f5c8d149d202cc -->
+
+## reading_update_navigation
+
+Patch the supplied navigation fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "sidebar_sections": {
+          "type": "object",
+          "properties": {
+            "navOrder": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 160
+              },
+              "maxItems": 100
+            },
+            "navHidden": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 160
+              },
+              "maxItems": 100
+            },
+            "collapsedCategories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 160
+              },
+              "maxItems": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "top_stories_enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 5d9b773a5d2db0c804ca04047e04c955c0a9c308f50fd4ca9965f79e948e7b38 -->
 
 ## recap_bind_module_inputs
 
@@ -2475,6 +3030,47 @@ Remove a module. The returned revision can restore it.
 </details>
 
 <!-- Discovery fingerprint: d7babaf9311f5bd4f9e555fbc839ff096782d473cc841e30147e56a85e5f18e4 -->
+
+## recap_list_audio_voices
+
+Search the same Gemini voice catalog used in AI Settings, using the account saved key. No speech is generated. Follow page_token for more results. Requires Personal settings permission.
+
+**Discovery grants** `settings`
+
+**Declared hints** `readOnlyHint`, `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "search": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "language": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "accent": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "page_token": {
+      "type": "string",
+      "maxLength": 4096
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: b5d8363e99e0a78f07d7691ccee73835d55c7cf12b19928f1c0982f8e0e0fab2 -->
 
 ## recap_reorder_modules
 
@@ -3789,6 +4385,329 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 <!-- Discovery fingerprint: 493f22e6c2d489b935d99f53ba34c5ccf2cab5bc9578507d87842ea84405e03a -->
 
+## recap_update_watchlist
+
+Patch the supplied watchlist fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "market_watchlist": {
+          "type": "object",
+          "properties": {
+            "tickers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "symbol": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "type": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "offHoursMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "off",
+                      "custom"
+                    ]
+                  },
+                  "futuresSymbol": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "symbol",
+                  "label",
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 50
+            },
+            "timeframe": {
+              "type": "string",
+              "enum": [
+                "1d",
+                "1w",
+                "ytd",
+                "5y"
+              ]
+            },
+            "showMinMax": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "recap_extras": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "stocks": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "tickers": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "all"
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 100
+                      }
+                    ]
+                  },
+                  "timeframe": {
+                    "type": "string",
+                    "enum": [
+                      "1d",
+                      "1w",
+                      "ytd",
+                      "5y"
+                    ]
+                  },
+                  "timeframe2": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "1d",
+                          "1w",
+                          "ytd",
+                          "5y"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "maxProperties": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 9bc85383e584c1ec5a32141ee6cb5cd3fd765eeff0e0cabd219dc5aeb2bf1c1c -->
+
+## recap_update_weather
+
+Patch the supplied weather fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "weather": {
+          "type": "object",
+          "properties": {
+            "locations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lon": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "waterTemp": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "marine",
+                          "alplakes"
+                        ]
+                      },
+                      "lake": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "city",
+                  "lat",
+                  "lon"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 20
+            },
+            "activeLocationId": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "recap_extras": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "weather": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "locations": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "all"
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "maxItems": 100
+                      }
+                    ]
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "sunshine",
+                        "precipitation",
+                        "wind",
+                        "uv",
+                        "waterTemp"
+                      ]
+                    },
+                    "maxItems": 5
+                  },
+                  "forecastDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "maxProperties": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 2c05bf7d10d6efd47427babca8888b930760400b26b0af9e5235122e58d40856 -->
+
 ## reorder_recap_modules
 
 Save the complete ordered list of module IDs for one edition.
@@ -4218,9 +5137,765 @@ Set a module's prompt snippet, or pass null to clear it.
 
 <!-- Discovery fingerprint: 379e67256d7d84c7667db4348c02d1de7db9456beedde611c762abc0a0d12661 -->
 
+## settings_update
+
+Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied fields merge within their group. Arrays replace the saved list. market_tickers edits the canonical watchlist. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "bloomberg",
+            "apple",
+            "swiss"
+          ]
+        },
+        "colorMode": {
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "model_preferences": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "maxProperties": 100
+        },
+        "custom_prompts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "maxProperties": 100
+        },
+        "time_zone": {
+          "format": "iana-time-zone",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recaps": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "emailEnabled": {
+                "type": "boolean"
+              },
+              "deduplicate": {
+                "type": "boolean"
+              },
+              "customPrompt": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "isCustom": {
+                "type": "boolean"
+              },
+              "digestType": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "periodMode": {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "since_last_run"
+                ]
+              },
+              "schedule": {
+                "type": "object",
+                "properties": {
+                  "hour": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "maxItems": 7
+                  }
+                },
+                "required": [
+                  "hour",
+                  "days"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "maxProperties": 100
+        },
+        "recap_output_language": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "recap_source_filters": {
+          "type": "object",
+          "properties": {
+            "include_rss": {
+              "type": "boolean"
+            },
+            "include_newsletters": {
+              "type": "boolean"
+            },
+            "include_youtube": {
+              "type": "boolean"
+            },
+            "include_podcasts": {
+              "type": "boolean"
+            },
+            "include_publications": {
+              "type": "boolean"
+            },
+            "include_agent_news": {
+              "type": "boolean"
+            },
+            "include_stories": {
+              "type": "boolean"
+            },
+            "include_unprocessed_youtube": {
+              "type": "boolean"
+            },
+            "include_unprocessed_podcasts": {
+              "type": "boolean"
+            },
+            "include_crawlers": {
+              "type": "boolean"
+            },
+            "include_polymarket": {
+              "type": "boolean"
+            },
+            "include_bookmarks": {
+              "type": "boolean"
+            },
+            "include_notes": {
+              "type": "boolean"
+            },
+            "include_x": {
+              "type": "string",
+              "enum": [
+                "all",
+                "none",
+                "custom"
+              ]
+            },
+            "x_recap_feed_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 36,
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              "maxItems": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "youtube_episode_recap": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "emailEnabled": {
+              "type": "boolean"
+            },
+            "customPrompt": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "podcast_episode_recap": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "emailEnabled": {
+              "type": "boolean"
+            },
+            "customPrompt": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "podcast_stt": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "xai",
+                "gemini",
+                "openrouter"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "tts": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "xai",
+                "gemini",
+                "openrouter"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "voice": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "style": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "ai_fallback": {
+          "type": "object",
+          "properties": {
+            "gemini_paid_on_429": {
+              "type": "boolean"
+            },
+            "openrouter_on_429": {
+              "type": "boolean"
+            },
+            "openrouter_model": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "llm_caps": {
+          "type": "object",
+          "properties": {
+            "own_gemini_daily_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_gemini_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_openrouter_daily_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_openrouter_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "own_xai_daily_calls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "top_stories_enabled": {
+          "type": "boolean"
+        },
+        "recap_extras": {
+          "type": "object",
+          "properties": {
+            "morning": {
+              "type": "object",
+              "properties": {
+                "weather": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "locations": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 100
+                        }
+                      ]
+                    },
+                    "metrics": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "sunshine",
+                          "precipitation",
+                          "wind",
+                          "uv",
+                          "waterTemp"
+                        ]
+                      },
+                      "maxItems": 5
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                "stocks": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "tickers": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 100
+                        }
+                      ]
+                    },
+                    "timeframe": {
+                      "type": "string",
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    "timeframe2": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "1d",
+                            "1w",
+                            "ytd",
+                            "5y"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "evening": {
+              "type": "object",
+              "properties": {
+                "weather": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "locations": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 100
+                        }
+                      ]
+                    },
+                    "metrics": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "sunshine",
+                          "precipitation",
+                          "wind",
+                          "uv",
+                          "waterTemp"
+                        ]
+                      },
+                      "maxItems": 5
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                "stocks": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "tickers": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "maxItems": 100
+                        }
+                      ]
+                    },
+                    "timeframe": {
+                      "type": "string",
+                      "enum": [
+                        "1d",
+                        "1w",
+                        "ytd",
+                        "5y"
+                      ]
+                    },
+                    "timeframe2": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "1d",
+                            "1w",
+                            "ytd",
+                            "5y"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "weather": {
+          "type": "object",
+          "properties": {
+            "locations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lon": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "waterTemp": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "marine",
+                          "alplakes"
+                        ]
+                      },
+                      "lake": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "city",
+                  "lat",
+                  "lon"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 20
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "market_tickers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "symbol",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 7b2518316be9172d9345c1f30c70435fb1b5bf61b28155b80459bc5bd9fb5a72 -->
+
+## source_update_inbox
+
+Patch the supplied inbox fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "newsletter_config": {
+          "type": "object",
+          "properties": {
+            "inbound_email_domain": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[a-zA-Z0-9.-]+$"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 67c52d1b3620e09c994694027a5597ddd768ae5e69a7b44d372e48b983329dc9 -->
+
+## source_update_processing
+
+Patch the supplied processing fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+
+**Discovery grants** `ai_actions` + `settings`
+
+**Declared hints** `openWorldHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object",
+      "properties": {
+        "podcast_stt": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "xai",
+                "gemini",
+                "openrouter"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
+    }
+  },
+  "required": [
+    "settings",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: db7e55e6efd80ccdbdddd1d94af99d3c5deff40e6c9185b666b8827ed9dbe67f -->
+
 ## update_appearance
 
-Change the saved theme and light/dark/system preference. Uses the same saved profile settings as the web app; no AI calls.
+Change the saved theme and light/dark/system preference. Uses the same saved profile settings as the web app; no AI calls. Deprecated for one release. Use reading_update_appearance.
 
 **Discovery grants** `settings`
 
@@ -4249,6 +5924,11 @@ Change the saved theme and light/dark/system preference. Uses the same saved pro
         "light",
         "dark"
       ]
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
     }
   },
   "required": [],
@@ -4258,11 +5938,11 @@ Change the saved theme and light/dark/system preference. Uses the same saved pro
 
 </details>
 
-<!-- Discovery fingerprint: d48729a751367b8a2bde5623e1a76300b1027256238376f13351a9af555e9a72 -->
+<!-- Discovery fingerprint: adf40648d62e80898b8e612516263e47af785e92a378b5078a06717cfd4b54fe -->
 
 ## update_display_name
 
-Change only your display name. Does not change email, login, approval, roles or connection permissions.
+Change only your display name. Does not change email, login, approval, roles or connection permissions. Deprecated for one release. Use account_update_display_name.
 
 **Discovery grants** `settings`
 
@@ -4289,7 +5969,7 @@ Change only your display name. Does not change email, login, approval, roles or 
 
 </details>
 
-<!-- Discovery fingerprint: 6ae9d6b576b53ecf6aa5df8be85c30757004533dda2043ccc7fcff7ad89529bc -->
+<!-- Discovery fingerprint: 927dbc3beb55a43b55d8c4eaeb893d70747d45ecbb608f45e313665d7f3d3df6 -->
 
 ## update_recap_edition
 
@@ -5177,7 +6857,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 ## update_user_settings
 
-Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied groups replace that group; model_preferences, custom_prompts and llm_caps merge by key. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving.
+Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied fields merge within their group. Arrays replace the saved list. market_tickers edits the canonical watchlist. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving. Deprecated for one release. Use settings_update.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -5788,7 +7468,7 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
               },
               "label": {
                 "type": "string",
-                "maxLength": 100
+                "maxLength": 120
               }
             },
             "required": [
@@ -5797,11 +7477,16 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
             ],
             "additionalProperties": false
           },
-          "maxItems": 100
+          "maxItems": 50
         }
       },
       "required": [],
       "additionalProperties": false
+    },
+    "expected_version": {
+      "type": "string",
+      "maxLength": 10,
+      "pattern": "^[0-9]{1,10}$"
     }
   },
   "required": [
@@ -5813,4 +7498,4 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
 
 </details>
 
-<!-- Discovery fingerprint: 60d65a4f561fb38eb3aec9a6280a5458d2b7184ec11feed13f700bca8b189e68 -->
+<!-- Discovery fingerprint: b8195276eb7bd18cfed65553703f7b076c206af6f8e45b9c35ee23035ca4f55c -->

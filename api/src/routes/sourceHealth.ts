@@ -11,8 +11,8 @@ sourceHealthRoutes.get('/',async c=>{
  return c.json(await healthSnapshot(c.get('userId'),days));
 });
 sourceHealthRoutes.patch('/settings',async c=>{
- const b=await c.req.json().catch(()=>null);if(!b||!['weekly','monthly','quarterly'].includes(b.cadence)||typeof b.auto_apply!=='boolean')return c.json({error:'Invalid review settings'},400);
- return c.json(await saveHealthSettings(c.get('userId'),b));
+ const b=await c.req.json().catch(()=>null);if(!b||!['weekly','monthly','quarterly'].includes(b.cadence)||(b.auto_apply!==undefined && typeof b.auto_apply!=='boolean'))return c.json({error:'Invalid review settings'},400);
+ return c.json(await saveHealthSettings(c.get('userId'),b,b.auto_apply===undefined));
 });
 sourceHealthRoutes.post('/decisions',async c=>{
  const b=await c.req.json().catch(()=>null);

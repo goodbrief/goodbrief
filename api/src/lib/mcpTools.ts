@@ -1,3 +1,4 @@
+import { discoverSettingsAliases, settingsHandler, settingReads, executeSettingsRead } from "./mcpSettingsTools.js";
 import type { AuthoringService } from "../adapterEngine/authoring/service.js";
 import { authoringTools } from "../adapterEngine/authoring/mcp.js";
 import { adapterRecordTools, executeAdapterRecordTool, recordReadScope } from "../adapterEngine/mcpRecords.js";
@@ -21,6 +22,7 @@ export type ToolDefinition = {
 
 export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService, authoring?: AuthoringService): ToolDefinition[] {
   return [
+    ...(scopes.has("settings:read") ? settingReads : []),
     ...[...readToolDefinitions, ...recapReadTools]
       .filter(tool => tool.scopes.some(scope => scopes.has(scope))
         && (tool.name !== "list_story_articles" || scopes.has("articles:read")))
@@ -33,10 +35,11 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
       .map(({ permission: _permission, ...tool }) => tool),
     ...(authoring && scopes.has("articles:read") && writePermissions.has("sources") ? authoringTools : []),
     ...(records && scopes.has(recordReadScope) ? adapterRecordTools : []),
-  ];
+  ].flatMap(discoverSettingsAliases);
 }
 
 export function toolWritePermission(name: string, authoring?: AuthoringService): McpWritePermission | null {
+  name = settingsHandler(name);
   if (authoring && authoringTools.some(tool => tool.name === name)) return "sources";
   return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools].find(tool => tool.name === name)?.permission || null;
 }
@@ -51,6 +54,7 @@ export async function executeMcpTool(
   authoring?: AuthoringService,
   clientId?: string,
 ): Promise<unknown> {
+  name = settingsHandler(name);
   if (isRecapTool(name)) return executeRecapTool(userId, scopes, writePermissions, name, args, clientId);
   if (authoring && authoringTools.some(tool => tool.name === name)) {
     const { executeAuthoringTool } = await import("../adapterEngine/authoring/service.js");
@@ -60,6 +64,7 @@ export async function executeMcpTool(
     return executeAdapterRecordTool(records, userId, scopes, name, args);
   }
   if(name==="import_agent_news_attachment")throw new Error("attachment is not supported: Native URL import was retired. Use upload_agent_news_attachment up to 128 KiB or signed HTTP PUT up to 100 MiB; no client-specific file hosts are accepted.");
+  if (settingReads.some(tool => tool.name === name)) return executeSettingsRead(userId,name,args,scopes);
   const permission = toolWritePermission(name);
   if (permission) {
     if((name==='run_story' || (['create_story','update_story'].includes(name) && args.auto_enrich_schedule!=null)) && !writePermissions.has('ai_actions'))throw new Error('Missing write permission: ai_actions');

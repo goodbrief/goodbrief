@@ -8,7 +8,7 @@ import { STORY_POLICY_SCHEMA } from './storyPolicy.js';
 import { queueStoryRun } from './storyResearch.js';
 import {saveMetricObservation} from './metricObservations.js';
 import { dispatchStoryRun } from './storyDispatch.js';
-import { validateFeedRecapPolicy } from "./feedRecapPolicy.js";
+import { independentFeedPolicySql, validateFeedRecapPolicy } from "./feedRecapPolicy.js";
 import { normalizeYouTubeUrl } from "./youtubeSource.js";
 import { isLocalSourcePolicyPatch,validExpectedInterval } from "../feeds/following.js";
 import { getPool, query, queryOne } from "./db.js";
@@ -571,12 +571,16 @@ export async function executeMcpWriteTool(userId: string, name: string, args: Re
       values.push(JSON.stringify(patch)); sets.push(`extraction_config = COALESCE(extraction_config, '{}'::jsonb) || $${values.length}::jsonb`);
     }
     if (!sets.length) throw new Error("Nothing to update");
+    const editsPolicy = args.show_in_all_articles !== undefined || args.include_in_scheduled_recaps !== undefined;
     values.push(feedId, userId);
     const row = await queryOne(
       `UPDATE feeds SET ${sets.join(", ")} WHERE id = $${values.length - 1} AND user_id = $${values.length}
+       ${editsPolicy ? "AND "+independentFeedPolicySql : ""}
        RETURNING id, title, url, category, icon, feed_type, feed_subtype, exclude_from_all, include_in_recaps, recap_signal_only, recap_prompt, recap_priority, recap_placement, extraction_config`,
       values,
     );
+    if (!row && editsPolicy && await queryOne("SELECT id FROM stories WHERE user_id=$1 AND update_feed_id=$2",[userId,feedId]))
+      throw new Error("Use update_story to edit this feed’s visibility and recap inclusion.");
     if (!row) throw new Error("Feed not found");
     return { feed: mcpWrittenFeed(row) };
   }

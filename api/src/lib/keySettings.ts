@@ -32,6 +32,11 @@ export function validateKeySettings(value: unknown): void {
 export function redactProfilePreferences(value: unknown): Record<string, unknown> {
   const preferences = value && typeof value === "object" && !Array.isArray(value) ? structuredClone(value) as Record<string, unknown> : {};
   delete preferences.api_keys;
+  const watchlist = preferences.market_watchlist;
+  if (watchlist && typeof watchlist === "object" && "tickers" in watchlist && Array.isArray(watchlist.tickers)) {
+    preferences.market_tickers = watchlist.tickers.flatMap(t => typeof t?.symbol === "string" && typeof t.label === "string"
+      ? [{symbol:t.symbol,label:t.label}] : []);
+  }
   if (preferences.newsletter_config && typeof preferences.newsletter_config === "object" && "resend_api_key" in preferences.newsletter_config) {
     if (preferences.newsletter_config.resend_api_key) preferences.newsletter_config.resend_api_key = SAVED_KEY;
   }

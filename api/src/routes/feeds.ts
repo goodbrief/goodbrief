@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { agentNewsUrl } from "../lib/agentNews.js";
 import { randomUUID } from 'node:crypto';
-import { validateFeedRecapPolicy } from "../lib/feedRecapPolicy.js";
+import { independentFeedPolicySql, validateFeedRecapPolicy } from "../lib/feedRecapPolicy.js";
 import { isLocalSourcePolicyPatch,validExpectedInterval } from "../feeds/following.js";
 import { Hono } from "hono";
 import { automaticWorkAllowed } from "../lib/sourceHealth.js";
@@ -995,13 +995,17 @@ feedsRoutes.patch("/:id", requireAuth, async (c) => {
 
     if (sets.length === 0) return c.json({ error: "Nothing to update" }, 400);
 
+    const editsPolicy = body.exclude_from_all !== undefined || body.include_in_recaps !== undefined;
     values.push(feedId, userId);
     const row = await queryOne(
       `UPDATE feeds SET ${sets.join(", ")}
        WHERE id = $${values.length - 1} AND user_id = $${values.length}
+       ${editsPolicy ? "AND "+independentFeedPolicySql : ""}
        RETURNING *`,
       values,
     );
+    if (!row && editsPolicy && await queryOne("SELECT id FROM stories WHERE user_id=$1 AND update_feed_id=$2",[userId,feedId]))
+      return c.json({error:"Edit this feed’s visibility and recap inclusion in the owning story."},409);
     if (!row) return c.json({ error: "Feed not found" }, 404);
     return c.json(row);
   } catch (err: unknown) {

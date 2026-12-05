@@ -7,6 +7,119 @@ description: "Input schemas and discovery grants for GoodBrief tools that read t
 
 These tools appear when the connection has the listed grants. Some arguments trigger additional checks at execution time. See [permissions](/mcp/scopes/).
 
+## account_get_profile
+
+Read your saved profile settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 7dd81c8e525954d8bac4636f89d5c28623088dbbde13212bf7545bba57ee92e6 -->
+
+## connection_get_provider_status
+
+Read configured provider presence as booleans with explicit settings:read consent. No credential values or account identifiers.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 49db38f57adf9425ee14bc4d6a182e640477894f3169c95efc92c1c12fdf38c3 -->
+
+## delivery_get_settings
+
+Read your saved email settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: dec4ee25153d14c9dd8e1c281cc5e471f0b500af2480d02d673917d0296fd74e -->
+
+## delivery_list_notifications
+
+Read your own processing and personal-key notifications, including delivery state, pending retries and recovery notices. Paginated over retained history; never returns administrator incidents, security records, raw errors or credentials. Requires settings:read; article/story/recap details also require their respective read scopes. Use get_source_health and apply_source_health_decisions for current status and permitted recovery actions; an old notification is not proof the problem still exists.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "include_total": {
+      "type": "boolean",
+      "default": false,
+      "description": "Optional exact full-collection count. Off by default so a first page never waits for a full count. total_count is null when not calculated; use has_more/next_cursor to enumerate completely."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 25
+    },
+    "cursor": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Opaque next_cursor from the previous response. Keep all other arguments unchanged."
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: f00b5a559689ffa910bc8f21fe6182218da8d6feb1ff722835f7a5574214ef10 -->
+
 ## describe_library
 
 Discover all supported history collections, scopes, pagination and exclusions. Only collections allowed by this connection are shown.
@@ -175,7 +288,7 @@ Read your own current recap execution status, scheduled slot, attempt count, ret
 
 ## get_source_health
 
-Read current source reliability, silent newsletters/feeds, suspended work, cleanup deadlines, review settings and recent lifecycle history. No network probes or writes. 7/30/90-day statistics; recent history limits are explicit, not a complete audit export. Stories require stories:read, usage requires settings:read, recap counts require recaps:read. Use work_key/version for safe cleanup decisions. Silence is not proof a source is dead.
+Read current source reliability, silent newsletters/feeds, suspended work, cleanup deadlines, review settings and recent lifecycle history. No network probes or writes. 7/30/90-day statistics; recent history limits are explicit, not a complete audit export. Stories require stories:read, usage requires settings:read, recap counts require recaps:read. Use work_key/version for safe cleanup decisions. Silence is not proof a source is dead. Deprecated for one release. Use source_get_health.
 
 **Discovery grants** `articles:read`
 
@@ -205,11 +318,11 @@ Read current source reliability, silent newsletters/feeds, suspended work, clean
 
 </details>
 
-<!-- Discovery fingerprint: 67fb4a527d30db4f75a18fdf92083dbc7a568aba9f5a5c765024df0119188dd5 -->
+<!-- Discovery fingerprint: 3d51dfeed4f295302a7026c7c95c443f25d272845ee2d8ded9322dd35fe53d5c -->
 
 ## get_user_settings
 
-Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, the stored settings.time_zone and effective schedule_timezone, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. Supplied groups in update_user_settings replace that group except the documented per-key merges.
+Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, the stored settings.time_zone and effective schedule_timezone, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. The aggregate update merges supplied fields. market_tickers projects the canonical watchlist. Deprecated for one release. Use settings_get.
 
 **Discovery grants** `settings:read`
 
@@ -229,7 +342,7 @@ Read saved non-secret personal AI models, prompts, recap schedules/delivery, aud
 
 </details>
 
-<!-- Discovery fingerprint: 822d6fe9f1186fd1e3805386fe9afce0d79cdcaffdfbba243d80d8024f27d239 -->
+<!-- Discovery fingerprint: faf3ab91b83de929b29fc10d24323f3ff817fc3f9d5fe7b7a790f6390dab4020 -->
 
 ## get_x_usage
 
@@ -496,7 +609,7 @@ Enumerate exact owned article collections, including tag membership. Verify appl
 
 ## list_feeds
 
-List owned sources with recap participation/focus, allowlisted processing settings and sync timestamps. Private credentials and arbitrary extraction config are never exposed.
+List owned sources with recap participation/focus, allowlisted processing settings and sync timestamps. Private credentials and arbitrary extraction config are never exposed. Deprecated for one release. Use source_list.
 
 **Discovery grants** `articles:read`
 
@@ -533,7 +646,7 @@ List owned sources with recap participation/focus, allowlisted processing settin
 
 </details>
 
-<!-- Discovery fingerprint: 0335cdbf7c5d3c33fe10a7e3bb5eae47a6addfeccb28d8b754a15aa133948350 -->
+<!-- Discovery fingerprint: 66ca3147992e2ef09d630cbbd1ec718050910cc50eb1274d35999088115dcd00 -->
 
 ## list_library_records
 
@@ -1121,7 +1234,7 @@ List owned tags with exact article counts. Paginated; use a returned tag ID with
 
 ## list_user_notifications
 
-Read your own processing and personal-key notifications, including delivery state, pending retries and recovery notices. Paginated over retained history; never returns administrator incidents, security records, raw errors or credentials. Requires settings:read; article/story/recap details also require their respective read scopes. Use get_source_health and apply_source_health_decisions for current status and permitted recovery actions; an old notification is not proof the problem still exists.
+Read your own processing and personal-key notifications, including delivery state, pending retries and recovery notices. Paginated over retained history; never returns administrator incidents, security records, raw errors or credentials. Requires settings:read; article/story/recap details also require their respective read scopes. Use get_source_health and apply_source_health_decisions for current status and permitted recovery actions; an old notification is not proof the problem still exists. Deprecated for one release. Use delivery_list_notifications.
 
 **Discovery grants** `settings:read`
 
@@ -1158,7 +1271,31 @@ Read your own processing and personal-key notifications, including delivery stat
 
 </details>
 
-<!-- Discovery fingerprint: 66940b5a7f5392e447b196614d8de800f3acb5a107d0645203396cb172bcd735 -->
+<!-- Discovery fingerprint: ebab2213049f7e6179866991777f3a0d6dfce4ded786c4dac9708dd7eb9408d1 -->
+
+## model_get_settings
+
+Read your saved models settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: c891442554fa3990280f39d64154286daf9f924721c7e7e88d5e6967f9d55eec -->
 
 ## preview_attachment
 
@@ -2098,6 +2235,54 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 <!-- Discovery fingerprint: 50cfa475a6eaa1400519e773a3b19ff40723b8ee1bcd49c33eb4fea3eacc3d56 -->
 
+## reading_get_history
+
+Read your saved history settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 550229ff17dc19a0ac3c3309b0320736b1fbd53063d6c0bf033f12e19ef2f056 -->
+
+## reading_get_navigation
+
+Read your saved navigation settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: fb8b9a0b4185e228e9eb44bd967ec7cdc2670a442bba42b2f2acf12e7f401163 -->
+
 ## recap_get_edition
 
 Read an edition by UUID or key, including its current version.
@@ -2161,6 +2346,54 @@ Read one module, including its binding, settings and current version.
 </details>
 
 <!-- Discovery fingerprint: 7ff17438d5cb7e7267cbf23f700f3920240be3145e04c9396c1f46d497e31564 -->
+
+## recap_get_watchlist
+
+Read your saved watchlist settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: f296237857ef154505ae4bc74486d259ed272e337437935a9fce645ef074bb4a -->
+
+## recap_get_weather
+
+Read your saved weather settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 331b75298a4d0cf0f95ad4634be737978f847fc111740b80c58df5a79330fdd1 -->
 
 ## recap_list_editions
 
@@ -3326,3 +3559,150 @@ Search all retained owned content: articles, attached filenames/extracted docume
 </details>
 
 <!-- Discovery fingerprint: fba33ac136f1112fce14d6a10370eecef6647f166b11064ace8fd9eb48dafd2a -->
+
+## settings_get
+
+Read saved non-secret personal AI models, prompts, recap schedules/delivery, audio preferences and personal budgets, the stored settings.time_zone and effective schedule_timezone, plus canonical feature model/prompt defaults. settings:read required. No keys, credential presence, access grants, tokens or admin configuration. The aggregate update merges supplied fields. market_tickers projects the canonical watchlist.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 9ad8013b9e4451c91630c405b53dda005d8fbf368489dec673bbc302a3768819 -->
+
+## source_get_health
+
+Read current source reliability, silent newsletters/feeds, suspended work, cleanup deadlines, review settings and recent lifecycle history. No network probes or writes. 7/30/90-day statistics; recent history limits are explicit, not a complete audit export. Stories require stories:read, usage requires settings:read, recap counts require recaps:read. Use work_key/version for safe cleanup decisions. Silence is not proof a source is dead.
+
+**Discovery grants** `articles:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "days": {
+      "type": "integer",
+      "enum": [
+        7,
+        30,
+        90
+      ],
+      "default": 90
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: b6e8d059033920920153aff4f81fde2048581e8849579e591311014979a43ea4 -->
+
+## source_get_inbox
+
+Read your saved inbox settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 5d3721d3ad38af3e4e2fbeaadeaa89666dd96babb6f43610bc25fadc48f37a60 -->
+
+## source_get_processing
+
+Read your saved processing settings and the version for field updates.
+
+**Discovery grants** `settings:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: 96e8d240ede6cd73e22de9d993275be2f9becd572af1e715e83d4ed43b773387 -->
+
+## source_list
+
+List owned sources with recap participation/focus, allowlisted processing settings and sync timestamps. Private credentials and arbitrary extraction config are never exposed.
+
+**Discovery grants** `articles:read`
+
+**Declared hints** `readOnlyHint`, `idempotentHint`
+
+<details>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "include_total": {
+      "type": "boolean",
+      "default": false,
+      "description": "Optional exact full-collection count. Off by default so a first page never waits for a full count. total_count is null when not calculated; use has_more/next_cursor to enumerate completely."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 25
+    },
+    "cursor": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Opaque next_cursor from the previous response. Keep all other arguments unchanged."
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+</details>
+
+<!-- Discovery fingerprint: c13f2b88adc66c815f76112c5df8af6c041da72936dd0326fc8d11073f500c0c -->

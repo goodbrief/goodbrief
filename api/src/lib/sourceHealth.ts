@@ -200,13 +200,13 @@ export async function probeSource(userId:string,feedId:string) {
  return result;
 }
 
-export async function saveHealthSettings(userId:string,input:Record<string,unknown>) {
- if(!['weekly','monthly','quarterly'].includes(String(input.cadence))||typeof input.auto_apply!=='boolean')throw new Error('Invalid review settings');
+export async function saveHealthSettings(userId:string,input:Record<string,unknown>,cadenceOnly=false) {
+ if(!['weekly','monthly','quarterly'].includes(String(input.cadence))||(!cadenceOnly && typeof input.auto_apply!=='boolean'))throw new Error('Invalid review settings');
  await query(`INSERT INTO source_health_settings(user_id,cadence,auto_apply,next_report_at) VALUES($1,$2,$3,$4)
- ON CONFLICT(user_id) DO UPDATE SET cadence=EXCLUDED.cadence,auto_apply=EXCLUDED.auto_apply,
- next_report_at=CASE WHEN source_health_settings.cadence<>EXCLUDED.cadence THEN EXCLUDED.next_report_at ELSE source_health_settings.next_report_at END`,[userId,input.cadence,input.auto_apply,nextReview(String(input.cadence))]);
+ ON CONFLICT(user_id) DO UPDATE SET cadence=EXCLUDED.cadence,auto_apply=CASE WHEN $5 THEN source_health_settings.auto_apply ELSE EXCLUDED.auto_apply END,
+ next_report_at=CASE WHEN source_health_settings.cadence<>EXCLUDED.cadence THEN EXCLUDED.next_report_at ELSE source_health_settings.next_report_at END`,[userId,input.cadence,cadenceOnly ? true : input.auto_apply,nextReview(String(input.cadence)),cadenceOnly]);
  // Switching off is also checked under lock immediately before every action.
- if(!input.auto_apply)await query(`UPDATE source_health_work SET auto_apply_at=NULL WHERE user_id=$1`,[userId]);
+ if(!cadenceOnly && !input.auto_apply)await query(`UPDATE source_health_work SET auto_apply_at=NULL WHERE user_id=$1`,[userId]);
  return {ok:true};
 }
 

@@ -9,21 +9,18 @@ import { getSecret } from "../lib/secrets.js";
 import { logError } from "../lib/errorLogger.js";
 import { DEFAULT_AI_MODEL } from "../lib/aiModels.js";
 import { resolvePodcastSttSelection } from "../lib/podcastSttConfig.js";
-import { validateTtsSettings } from "../lib/ttsConfig.js";
 import type { ResolvedLLMCredential } from "../lib/llmCredentials.js";
-import { normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
-import { validateRecapDeduplicationSettings } from "../lib/recapDeduplication.js";
 import { XKeyRequiredError, resolveUserXBearerToken } from "../lib/xCredentials.js";
 import { xFetch } from "../lib/xUsage.js";
 import { deleteUserAccount, deletionAuditId } from "../lib/userDeletion.js";
 import { rejectSignup } from "../lib/rejectedSignup.js";
 import { getAuth } from "../lib/firebase.js";
 import { escapeHtml } from "../lib/html.js";
-import { storedTimeZone } from "../lib/scheduleTimeZone.js";
+import { prepareGeneralPreferencePatch, normalizePreferenceValues, patchPreferenceFields, readPreferenceFields, writePreferenceFields, PreferenceError } from "../lib/preferenceFields.js";
+import { settingsGroups, type SettingsGroup } from "../lib/settingsFields.js";
 import { SAVED_KEY, keySettingsView, validateKeySettings, redactProfilePreferences, keySettingsMergeSql } from "../lib/keySettings.js";
 import { encryptKeySettings, encryptProviderKey } from "../lib/providerKeyEncryption.js";
 import { isRecentSecurityLogin } from "../lib/accountSecurity.js";
-import { marketWatchlistError } from "../lib/marketSettings.js";
 
 export const authRoutes = new Hono();
 
@@ -587,52 +584,38 @@ authRoutes.get("/llm-usage", requireAuth, async (c) => {
   }
 });
 
+authRoutes.on(["GET","PATCH"], "/preferences/fields/:group", requireAuth, async c => {
+  c.header("Cache-Control","private, no-store");
+  const group = c.req.param("group") as SettingsGroup;
+  if (!Object.hasOwn(settingsGroups,group)) return c.json({error:"Unknown settings group"},404);
+  const owner = c.get("userId");
+  try {
+    if (c.req.method === "GET") return c.json(await readPreferenceFields(owner,group));
+    return c.json(await patchPreferenceFields(owner,group,await c.req.json().catch(() => null)));
+  } catch (error) {
+    if (error instanceof PreferenceError) return c.json({error:error.message},error.status);
+    throw error;
+  }
+});
+
 authRoutes.patch("/preferences", requireAuth, async (c) => {
   const userId = c.get("userId");
   const partial = await c.req.json();
   if (!partial || typeof partial !== "object" || Array.isArray(partial)) return c.json({ error: "Invalid preferences" }, 400);
-  if (Object.hasOwn(partial, "time_zone")) {
-    try { partial.time_zone = storedTimeZone(partial.time_zone); }
-    catch (error) { return c.json({ error: (error as Error).message }, 400); }
+  delete partial.last_seen_digest_id;
+  delete partial.byok_only;
+  if (partial.model_preferences && typeof partial.model_preferences === "object") delete partial.model_preferences.recap_signal_filter;
+  let version: string | undefined;
+  try { version = await prepareGeneralPreferencePatch(userId, partial); }
+  catch (error) {
+    if (error instanceof PreferenceError) return c.json({error:error.message},error.status);
+    throw error;
   }
-  if (Object.hasOwn(partial, "market_watchlist")) {
-    const error = marketWatchlistError(partial.market_watchlist);
-    if (error) return c.json({ error }, 400);
-  }
-  const recapSettingsError = validateRecapDeduplicationSettings(partial.recaps);
-  if (recapSettingsError) return c.json({ error: recapSettingsError }, 400);
+  try { normalizePreferenceValues(partial); }
+  catch (error) { return c.json({error:(error as Error).message},400); }
   if (Object.hasOwn(partial, "api_keys")) {
     try { validateKeySettings(partial.api_keys); }
     catch (error) { return c.json({ error: (error as Error).message }, 400); }
-  }
-
-  if (Object.prototype.hasOwnProperty.call(partial || {}, "tts")) {
-    try { validateTtsSettings(partial.tts); }
-    catch (error) { return c.json({ error: (error as Error).message }, 400); }
-  }
-
-  if (Object.prototype.hasOwnProperty.call(partial || {}, "recap_output_language")) {
-    partial.recap_output_language = normalizeRecapOutputLanguage(partial.recap_output_language);
-  }
-
-  // youtube_summary must stay on the native Gemini API (video fileData does
-  // not exist on OpenRouter) — reject vendor/ slugs explicitly rather than
-  // silently falling back at runtime.
-  // YouTube summaries are the ONLY native-only feature: video streams binary
-  // media through generateContent, which OpenRouter cannot do. PDF import
-  // moved to the provider-agnostic file path on 2026-08-02.
-  for (const nativeFeature of ["youtube_summary"]) {
-    const m = partial?.model_preferences?.[nativeFeature];
-    if (typeof m === "string" && m.includes("/")) {
-      return c.json({ error: "YouTube summaries require the native Gemini API — OpenRouter models can't be used for that feature." }, 400);
-    }
-  }
-  const backupModel = partial?.ai_fallback?.openrouter_model;
-  if (typeof backupModel === "string" && backupModel.trim() && !backupModel.includes("/")) {
-    return c.json({ error: "The quota backup must be an OpenRouter model slug in vendor/model format." }, 400);
-  }
-  if (partial?.ai_fallback?.openrouter_on_429 === true && (!backupModel || !String(backupModel).trim())) {
-    return c.json({ error: "Choose an OpenRouter backup model before enabling OpenRouter quota/high-demand fallback." }, 400);
   }
 
   // Use PostgreSQL || operator for atomic shallow merge.
@@ -640,7 +623,7 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
   const deepMergeKeys = ["dismissed_digests", "llm_caps", "model_preferences", "custom_prompts"]; // Atomic per-feature patches preserve other feature settings in UI and MCP.
   const deepParts: string[] = [];
   const deepValues: unknown[] = [];
-  let paramIdx = 2; // $1 is already the main partial
+  let paramIdx = 3; // $1 and $2 hold the owner and top-level patch.
 
   if (Object.hasOwn(partial, "api_keys")) {
     if (Object.keys(partial.api_keys).length) {
@@ -675,20 +658,11 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
     }
   }
 
-  let sql: string;
-  const values: unknown[] = [JSON.stringify(partial), userId];
-
-  if (deepParts.length > 0) {
-    values.splice(1, 0, ...deepValues); // insert deep values before userId
-    sql = `UPDATE profiles
-           SET preferences = preferences || $1::jsonb || jsonb_build_object(${deepParts.join(", ")})
-           WHERE user_id = $${paramIdx}`;
-  } else {
-    sql = `UPDATE profiles SET preferences = preferences || $1::jsonb WHERE user_id = $2`;
+  try { await writePreferenceFields(userId, partial, version, deepParts, deepValues); }
+  catch (error) {
+    if (error instanceof PreferenceError) return c.json({error:error.message},error.status);
+    throw error;
   }
-
-  const { rowCount } = await query(sql, values);
-  if (!rowCount) return c.json({ error: "Profile not found" }, 404);
   return c.json({ success: true });
 });
 

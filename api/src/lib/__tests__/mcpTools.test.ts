@@ -29,6 +29,23 @@ describe("MCP tools", () => {
     expect(mockedQueryOne).not.toHaveBeenCalled();expect(mockedQueryRows).not.toHaveBeenCalled();
   });
 
+  it("discovers settings and recap tools together and preserves alias grants", () => {
+    const read = new Set(["settings:read"]);
+    const names = listMcpTools(read, new Set(["settings"])).map(tool => tool.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining([
+      "recap_get_weather", "recap_update_watchlist", "list_recap_modules", "recap_list_modules",
+      "update_recap_module", "recap_update_module", "get_user_settings", "settings_get",
+    ]));
+    // The aggregate write and its alias also require the AI actions grant.
+    expect(names).not.toContain("settings_update");
+    expect(names).not.toContain("update_user_settings");
+    const writeOnly = listMcpTools(new Set(), new Set(["settings"])).map(tool => tool.name);
+    for (const name of ["recap_get_weather", "recap_list_modules", "settings_get"]) {
+      expect(writeOnly).not.toContain(name);
+    }
+  });
+
   it("only advertises tools covered by the granted scopes", () => {
     const names = listMcpTools(new Set(["recaps:read"])).map((tool) => tool.name);
     expect(names).toEqual(["get_recap_status", "search", "fetch", "describe_library", "list_library_records", "list_recaps"]);

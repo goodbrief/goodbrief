@@ -33,7 +33,7 @@ export function validateControl(value:unknown,schema:Schema,path='arguments'): v
       if(entries.length>(schema.maxProperties??100))fail();
       for(const key of schema.required||[])if(!Object.hasOwn(value,key))fail();
       for(const [key,child] of entries) {
-        if(!/^[a-zA-Z0-9_]+$/.test(key)||['__proto__','prototype','constructor'].includes(key))fail();
+        if(!/^[a-zA-Z0-9_-]{1,160}$/.test(key)||['__proto__','prototype','constructor'].includes(key))fail();
         const rule=Object.hasOwn(schema.properties||{},key)?schema.properties![key]:schema.additionalProperties;
         if(!rule)throw new Error(`Unsupported field: ${path}.${key}`);
         validateControl(child,rule,`${path}.${key}`);
@@ -76,7 +76,7 @@ export const USER_SETTINGS_SCHEMA=object({
   top_stories_enabled:boolean,
   recap_extras:object({morning:extras,evening:extras}),
   weather:object({locations:array(object({id:string(100),city:string(200),lat:number(-90,90),lon:number(-180,180),waterTemp:object({type:choice('marine','alplakes'),lake:string(100)})},['id','city','lat','lon']),20)}),
-  market_tickers:array(object({symbol:string(40),label:string(100)},['symbol','label']),100),
+  market_tickers:array(object({symbol:string(40),label:string(120)},['symbol','label']),50),
 });
 export const USER_SETTINGS_KEYS=Object.keys(USER_SETTINGS_SCHEMA.properties!);
 /** Output projection: drop unknown nested fields, including legacy shared caps. */
@@ -94,5 +94,6 @@ export function projectSettings(value:unknown,schema:Schema=USER_SETTINGS_SCHEMA
     }));
   }
   if(schema.type==='array')return Array.isArray(value)?value.map(v=>projectSettings(v,schema.items!)):[];
-  return value;
+  // A malformed stored scalar must never expose an unprojected nested object.
+  return value !== null && typeof value === 'object' ? null : value;
 }
