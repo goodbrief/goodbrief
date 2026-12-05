@@ -63,3 +63,16 @@ it("renders one escaped, policy-checked canonical anchor alongside visible field
   for (const url of ["", "https://example.org/open", "https://track.example.com/other", "http://track.example.com/open"])
     expect(renderArticleItem(pin, { ...row, $canonicalUrl: url }).content).toBe("<dl>" + caption + "</dl>");
 });
+
+it("limits both pending and verified issue cards to their visible display fields", () => {
+  const pin: Definition = { ...def, network, view: { fields: ["title", "cost", "hidden", "note"] }, fields: [
+    { name: "title", type: "text" }, { name: "cost", type: "money" }, { name: "hidden", type: "text", display: false },
+    { name: "note", type: "text" }, { name: "other", type: "text" },
+  ] };
+  const row = { title: "<Sample>", cost: { amount: null, currency: "CHF", qualifier: "On request" },
+    hidden: "Hidden", note: tracking, other: "Unselected", $canonicalUrl: "https://track.example.com/open/1" };
+  const fields = "<dt>title</dt><dd>&lt;Sample&gt;</dd><dt>cost</dt><dd>On request</dd>";
+  expect(renderArticleItem(pin, row, "pending").content).toBe("<dl><dt>Status</dt><dd>Pending</dd>" + fields + "</dl>");
+  expect(renderArticleItem(pin, row, "card").content).toBe(
+    '<dl><dt>Listing</dt><dd><a href="https://track.example.com/open/1" rel="noopener noreferrer">View listing</a></dd>' + fields + "</dl>");
+});

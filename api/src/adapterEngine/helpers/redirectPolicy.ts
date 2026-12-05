@@ -24,17 +24,21 @@ function canonicalMatcher(template: RedirectChainParams["canonical"], hosts: Set
   if (!template) return () => undefined;
   const base = origin(template.origin, path + "/origin");
   if (!hosts.has(new URL(base).hostname)) invalid(path + "/origin", "canonical host outside resolver policy");
-  const parts = template.path.split("/");
-  const slot = parts.indexOf("{id}");
-  if (slot < 0 || !validPath(template.path.replace("{id}", "id"))) {
-    invalid(path + "/path", "expected a literal path with one {id} segment");
-  }
+  const templates = (template.paths ?? [template.path]).map(value => {
+    const parts = value.split("/");
+    const slot = parts.indexOf("{id}");
+    if (slot < 0 || !validPath(value.replace("{id}", "id")))
+      invalid(path + "/path", "expected a literal path with one {id} segment");
+    return { parts, slot };
+  });
   return (url: URL) => {
     if (url.origin !== base) return;
     const segments = url.pathname.split("/");
-    if (segments.length !== parts.length || !parts.every((part, i) => i === slot || part === segments[i])) return;
-    const id = segments[slot];
-    if (/^[A-Za-z0-9-]{1,64}$/.test(id)) return { canonicalUrl: base + url.pathname, id };
+    for (const { parts, slot } of templates) {
+      if (segments.length !== parts.length || !parts.every((part, i) => i === slot || part === segments[i])) continue;
+      const id = segments[slot];
+      if (/^[A-Za-z0-9-]{1,64}$/.test(id)) return { canonicalUrl: base + url.pathname, id };
+    }
   };
 }
 
@@ -50,6 +54,17 @@ function chainPolicy(params: RedirectChainParams, path: string, policy: NetworkP
   const maxHops = params.maxHops ?? policy.maxRedirects;
   if (maxHops > policy.maxRedirects) invalid(path + "/maxHops", "exceeds network.maxRedirects");
   if (params.acceptFinalLocationAtLimit && !params.canonical) invalid(path + "/canonical", "required to accept unfetched Location");
+  let embeddedPrefix: string | undefined;
+  if (params.embeddedDestination) {
+    if (params.method === "HEAD") invalid(path + "/method", "embedded destinations require GET");
+    const { origin: base, pathPrefix } = params.embeddedDestination;
+    const prefix = origin(base, path + "/embeddedDestination/origin") + pathPrefix;
+    const url = allowedUrl(policy, prefix);
+    if (!params.canonical || !validPath(pathPrefix) || !pathPrefix.endsWith("/") || !url || !hosts.has(url.hostname) ||
+        forbidden.some(matches => matches(pathPrefix.toLowerCase())))
+      invalid(path + "/embeddedDestination", "expected an allowed tracker prefix ending in / and a canonical policy");
+    embeddedPrefix = prefix;
+  }
   const canonical = canonicalMatcher(params.canonical, hosts, path + "/canonical");
   function destination(value: string, base?: string) {
     const url = allowedUrl(policy, value, base);
@@ -59,7 +74,8 @@ function chainPolicy(params: RedirectChainParams, path: string, policy: NetworkP
     url.hash = ""; // Fragments never identify a distinct HTTP request.
     return url;
   }
-  return { mode: "chain" as const, policy, destination, canonical, requireCanonical: !!params.canonical, method: params.method ?? "HEAD",
+  return { mode: "chain" as const, policy, destination, canonical, embeddedPrefix, requireCanonical: !!params.canonical,
+    method: params.method ?? (embeddedPrefix ? "GET" : "HEAD"),
     maxHops, acceptAtLimit: params.acceptFinalLocationAtLimit === true };
 }
 

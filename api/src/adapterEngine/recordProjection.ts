@@ -4,12 +4,13 @@ import { containsPolicyUrl } from "./urls.js";
 import { renderArticleItem } from "./articleFields.js";
 import { recordArticleGuard } from "./persistence.js";
 import type { RecordBinding } from "./observations.js";
+import { trackerField } from "./embeddedDestination.js";
 import { digestParts, observationKey } from "./identity.js";
 import { limits } from "./limits.js";
 import type { RecordFields } from "./recordValues.js";
 
 interface Winner {
-  id: string; input_id: string; identity_key: string; fields: RecordFields; observed_at: string; current_record_id: string | null; copied: boolean;
+  id: string; input_id: string; identity_key: string | null; fields: RecordFields; observed_at: string; current_record_id: string | null; copied: boolean;
 }
 interface Issue {
   id: string; inputId: string; subject: string; startedAt: string; published: boolean;
@@ -23,13 +24,15 @@ export async function projectIssue(c: ClientBase, owner: string, binding: Record
   // A late resolution and a replay must render source-identity cards in the same input order.
   if (binding.definition.identity.source) cards.sort((a, b) => a - b);
   const keys = cards.map(index => observationKey(binding.feed_id, issue.inputId, index));
+  // Resolved identities are digests. Each pending observation gets its own group.
+  const group = "coalesce(o.identity_key, ':' || o.id::text)";
   const { rows } = await c.query<Winner>(`SELECT * FROM (
-    SELECT DISTINCT ON (o.identity_key) ${snapshot}, min(k.position) OVER (PARTITION BY o.identity_key) AS position
+    SELECT DISTINCT ON (${group}) ${snapshot}, min(k.position) OVER (PARTITION BY ${group}) AS position
     FROM unnest($4::text[]) WITH ORDINALITY k(key,position) JOIN adapter_record_observations o ON o.observation_key=k.key
-    WHERE o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3 AND o.identity_key IS NOT NULL AND NOT o.copied
-    ORDER BY o.identity_key,o.observed_at DESC,o.card_index DESC,o.observation_key DESC
+    WHERE o.user_id=$1 AND o.binding_id=$2 AND o.definition_version_id=$3 AND NOT o.copied
+    ORDER BY ${group},o.observed_at DESC,o.card_index DESC,o.observation_key DESC
   ) winners ORDER BY position`, [owner, binding.binding_id, binding.definition_version_id, keys]);
-  return projectWinners(c, owner, binding, rows, { publishArticles: true, issue, allPending: !!indices?.length && !rows.length });
+  return projectWinners(c, owner, binding, rows, { publishArticles: true, issue });
 }
 
 interface ProjectionOptions {
@@ -50,10 +53,10 @@ export async function projectCurrent(c: ClientBase, owner: string, binding: Reco
 }
 
 async function projectWinners(c: ClientBase, owner: string, binding: RecordBinding, winners: Winner[],
-  options: ProjectionOptions & { issue?: Issue; allPending?: boolean }) {
-  const { publishArticles, restoreLive, inputId, issue, allPending } = options;
+  options: ProjectionOptions & { issue?: Issue }) {
+  const { publishArticles, restoreLive, inputId, issue } = options;
   const { feed_id, definition } = binding;
-  const keys = winners.map(o => issue ? digestParts(issue.id, o.identity_key) : o.identity_key);
+  const keys = winners.map(o => issue && o.identity_key !== null ? digestParts(issue.id, o.identity_key) : o.identity_key);
   const { rows: existing } = await c.query(`SELECT r.id,r.identity_key,r.article_id,r.observed_at>k.date AS newer,
     r.fields->>'$canonicalUrl' AS canonical_url,prev.copied,prev.record_only,${recordArticleGuard} AS owned_article
     FROM unnest($4::text[],$5::timestamptz[]) k(key,date) JOIN adapter_records r ON r.identity_key=k.key
@@ -71,7 +74,12 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
   const rows = [];
   const articles = [];
   const issueContent: string[] = [];
+  const cardDisplay = issue && trackerField(definition);
   for (const [i, winner] of winners.entries()) {
+    if (issue && winner.identity_key === null) {
+      issueContent.push(renderArticleItem(definition, winner.fields, "pending").content);
+      continue;
+    }
     const key = keys[i], old = previous.get(key);
     if ((winner.current_record_id && winner.current_record_id !== old?.id) || (old && !old.owned_article) ||
         (issue && old?.article_id && old.article_id !== issueId))
@@ -89,7 +97,7 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     rows.push({ key, fields, article_id: articleId, observed_at: winner.observed_at, observation_id: winner.id,
       identity_key: winner.identity_key, record_only: !publishArticles && !articleId });
     if (!publishArticles || !articleId) continue;
-    const article = renderArticleItem(definition, fields);
+    const article = renderArticleItem(definition, fields, cardDisplay ? "card" : "all");
     if (issue) issueContent.push(article.content);
     else {
       if (create) articlesInserted++;
@@ -100,7 +108,7 @@ async function projectWinners(c: ClientBase, owner: string, binding: RecordBindi
     if (!issue.published) articlesInserted++;
     const subject = definition.network && containsPolicyUrl(issue.subject, definition.network) ? undefined : issue.subject;
     articles.push({ id: issueId, title: subject?.slice(0, 512) || definition.name,
-      content: issueContent.join("") || (allPending ? "<p>Listing identities are pending.</p>" : "<p>No items in this issue.</p>"),
+      content: issueContent.join("") || "<p>No items in this issue.</p>",
       observed_at: issue.startedAt });
   }
   if (articles.length) {

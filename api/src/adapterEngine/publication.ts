@@ -17,7 +17,8 @@ export function upsertRecords(owner: string, lease: Lease, result: PreviewResult
     const pinned = binding as RecordBinding;
     let published = { inserted: 0, articlesInserted: 0 };
     if (shadow && links) result = resolvedPreview(pinned.definition, result, links, () => new Date(binding.started_at).valueOf());
-    if (!shadow) {
+    const ordinary = result.outcome === "notApplicable";
+    if (!shadow && !ordinary) {
       const cards = result.items.map((fields, i) => ({
         fields, identityKey: result.identityKeys[i], inputId: binding.input_id,
         observedAt: pinned.definition.observationKey ? binding.observed_at : binding.started_at,
@@ -52,7 +53,11 @@ export function upsertRecords(owner: string, lease: Lease, result: PreviewResult
     }
     const counts = { extracted, items: result.items.length, rejected: result.rejected.length,
       warnings: result.warnings.length, empty: result.outcome === "matchedEmpty", ...published };
-    const checkpoint = shadow ? { preview: result } : binding.publish_mode === "issue" ? { issueArticleId: lease.id } : {};
+    const checkpoint = {
+      ...(shadow && { preview: result }),
+      ...(ordinary && { notApplicable: true }),
+      ...(!shadow && !ordinary && binding.publish_mode === "issue" && { issueArticleId: lease.id }),
+    };
     const finished = await c.query(`UPDATE adapter_runs SET status='done',counts=counts || $3::jsonb,error_class=NULL,shadow=$5,
       finished_at=now(),lease_expires_at=NULL,lease_owner=NULL,checkpoint=checkpoint || $4::jsonb
       WHERE user_id=$1 AND id=$2 AND lease_expires_at>clock_timestamp()`, [owner, lease.id, JSON.stringify(counts), JSON.stringify(checkpoint), shadow]);

@@ -1,6 +1,7 @@
 // Operator-only entry point. Never called by the API, worker or deployment.
 import { Client, type ClientBase } from "pg";
 import { limits } from "./limits.js";
+import { trackerField } from "./embeddedDestination.js";
 import { coerce } from "./coerce.js";
 import { normalizeNetwork } from "./network.js";
 import { checkCopyTargets, lockRecordBinding, saveObservations, type Observation, type RecordBinding } from "./observations.js";
@@ -60,6 +61,7 @@ async function copy(c: ClientBase, owner: string, binding: RecordBinding, raw: u
   await c.query(`DECLARE copy_rows NO SCROLL CURSOR FOR SELECT left(${identifier(m.idColumn)}::text,1025) AS input,
     ${identifier(m.dateColumn)}::timestamptz::text AS observed_at,${projection}
     FROM ONLY ${table} WHERE ${identifier(m.ownerColumn)}=$1 AND ${identifier(m.feedColumn)}=$2 LIMIT 5001`, [owner,binding.feed_id]);
+  const tracker = trackerField(def);
   const policy = def.network && normalizeNetwork(def.network);
   const keys = def.identity.fields ?? [sourceField(def)];
   const seen = new Set<string>();
@@ -82,7 +84,7 @@ async function copy(c: ClientBase, owner: string, binding: RecordBinding, raw: u
         // PostgreSQL scalar text output uses a decimal point regardless of the extraction locale.
         if (cell.length > cap) throw new Error("Oversized mapped field " + field.name);
         const raw = structured ? JSON.parse(cell) : cell;
-        const value = coerce({ ...field, locale: "en-US", derive: undefined }, raw, policy, undefined, true);
+        const value = coerce({ ...field, locale: "en-US", derive: undefined }, raw, policy, undefined, true, tracker);
         if (value === undefined) throw new Error("Invalid mapped field " + field.name);
         values[field.name] = value;
       }

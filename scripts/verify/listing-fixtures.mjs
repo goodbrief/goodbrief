@@ -83,7 +83,17 @@ export function fixtures(check) {
       detailLink: "http://example.com/listing", hero: "javascript:void(0)" },
   ];
   check(computeListingView(listing, hostile, {}, deps).cards[0].subtitle, "", "transport URL in a card caption");
+  const housing = validateDefinition(json("examples/listing-alert.definition.json"));
+  const housingRows = ["On request", "CHF 1’250.–"].flatMap((price, i) => {
+    const tracker = "https://example.org/CL0/" + encodeURIComponent("https://example.com/rent/" + i) + "/1/example";
+    const body = `<article><h2>Sample flat ${i + 1}</h2><a href="${tracker}">Details</a>
+      <span class="address">0123 Example Town</span><span class="rooms">3½ Zi.</span><span class="area">85 m²</span>
+      <span class="price">${price}</span></article>`;
+    return runDefinitionPreview(housing, { kind: "newsletter", sender: "alerts@" + housing.match.senderDomain,
+      subject: "1 rental listing", body }).items;
+  });
   return {
+    housing: { viewDefinition: housing.view.listing, records: housingRows, deps: { ...deps, network: housing.network } },
     alerts: { viewDefinition: listing, records, deps },
     hostile: { viewDefinition: listing, records: hostile, deps },
     classifieds: { viewDefinition: classifiedView, records: [...lots, ...issue], deps },

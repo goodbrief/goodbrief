@@ -1,3 +1,5 @@
+import { displayMoney } from "./money.js";
+import { trackerField } from "./embeddedDestination.js";
 import { usesListingResolver } from "./identity.js";
 import { limits } from "./limits.js";
 import { normalizeNetwork } from "./network.js";
@@ -29,7 +31,7 @@ function listingFields(fields: RecordFields): ListingFields {
     else if (typeof value === "boolean") result[name] = String(value);
     else if (value && !Array.isArray(value)) {
       const { amount, currency, qualifier } = value;
-      if (qualifier) result[name] = amount === null ? qualifier : `${amount} ${currency} ${qualifier}`;
+      if (qualifier) result[name] = displayMoney(value);
       else if (amount !== null) result[name] = { amount, currency };
     }
   }
@@ -51,6 +53,7 @@ export function readListingPopulation(owner: string, bindingId: string, options:
     const predicates = ["b.user_id=$1", "b.id=$2", "v.id=$3", recordArticleGuard];
     const joins: string[] = [];
     const policy = pin.definition.network && normalizeNetwork(pin.definition.network);
+    const tracker = trackerField(pin.definition);
     function declared(name: string) {
       const field = pin.definition.fields.find(f => f.name === name && f.filterable);
       if (!field) throw new Error("Expected a declared filterable field");
@@ -65,7 +68,7 @@ export function readListingPopulation(owner: string, bindingId: string, options:
     }
     function operand(name: string, raw: Value) {
       const field = declared(name);
-      const slot = slotValue(field, checkedValue(field, raw, policy));
+      const slot = slotValue(field, checkedValue(field, raw, policy, tracker));
       if (slot === null) throw new Error("A numeric filter or cursor requires an amount");
       return param(slot);
     }

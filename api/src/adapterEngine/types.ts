@@ -40,6 +40,7 @@ export interface HtmlColumn {
   field: string;
   selector?: string;
   attribute?: string;
+  preserveBreaks?: boolean;
   scope?: "item" | "document" | "anchor";
   all?: { selector: string; attribute?: string; limit: number };
 }
@@ -74,6 +75,7 @@ export interface Definition {
   observationKey?: ["source", "messageId", "cardIndex"];
   diff?: Projection;
   publish?: { titleField?: string; mode?: "issue" | "items" };
+  notApplicable?: { subject?: string[]; body?: string[] };
   emptyResult?: { when: "noItems" } | { when: "marker"; marker: string };
   library?: Projection;
   view?: { listing?: ListingDefinition; fields?: string[]; statistics?: { name: string; population?: "observations" | "latestPerListing"; pipeline: Ref<ViewStep>[] }[] };
@@ -101,6 +103,6 @@ export interface PreviewResult {
   identityKeys: (string | null)[];
   cardIndices?: number[];
   warnings: string[];
-  outcome?: "matched" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml" | "unexpectedZero";
+  outcome?: "matched" | "notApplicable" | "matchedEmpty" | "unrecognizedTemplate" | "missingHtml" | "unexpectedZero";
   statistics?: Record<string, Statistic>;
 }

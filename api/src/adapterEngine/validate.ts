@@ -58,6 +58,8 @@ function checkedDefinition(value: unknown): Definition {
     if (def[key]?.fields) references(def[key].fields, "/" + key + "/fields");
   }
   if (def.view?.listing) validateListing(def.view.listing, def.fields);
+  if (def.notApplicable && Object.values(def.notApplicable).flat().some(s => !s.trim() || /\p{Cc}/u.test(s)))
+    invalid("/notApplicable", "expected nonempty literal markers");
   if (def.emptyResult?.when === "marker" && !def.emptyResult.marker.trim()) invalid("/emptyResult/marker", "expected literal text");
   if (def.publish?.titleField && !names.has(def.publish.titleField)) invalid("/publish/titleField", "unknown field");
   const { html, json, lines } = def.extract;

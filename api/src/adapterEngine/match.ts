@@ -24,14 +24,17 @@ export function validateMatch(match: Match, kind: Definition["kind"]) {
   }
 }
 
+export function matchesSender(m: Match, addressText: string) {
+  const sender = addressText.toLowerCase();
+  return (!m.senderAddress || m.senderAddress.toLowerCase() === sender) &&
+    (!m.senderDomain || (address(sender) && sender.split("@")[1] === m.senderDomain.toLowerCase()));
+}
+
 export function matchesEnvelope(def: Definition, input: PreviewInput) {
   if (def.kind !== input.kind) return false;
   const m = def.match;
   if (input.kind === "newsletter") {
-    const sender = input.sender.toLowerCase();
-    return (!m.senderAddress || m.senderAddress.toLowerCase() === sender) &&
-      (!m.senderDomain || (address(sender) && sender.split("@")[1] === m.senderDomain.toLowerCase())) &&
-      (!m.subjectContains || input.subject.includes(m.subjectContains));
+    return matchesSender(m, input.sender) && (!m.subjectContains || input.subject.includes(m.subjectContains));
   }
   const url = httpsUrl(input.url);
   if (!url || url.origin !== origin(m.origin, "/match/origin")) return false;

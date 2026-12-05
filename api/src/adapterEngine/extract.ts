@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 const tooLong = Symbol("field length exceeded");
 const exceeded = () => { throw new PreviewLimit("Extraction limit exceeded"); };
 
-function htmlRows(body: string, spec: Extract["html"], marker?: string, linkAllowed?: (href: string) => boolean) {
+function withHtmlBody<T>(body: string, read: (root: HTMLElement, dom: JSDOM) => T): T {
   // Bound markup before parsing. DOMParser builds an inert document without a
   // browsing context. Do not set innerHTML or move subtrees before checking depth:
   // jsdom recurses when detaching a deeply nested document fragment.
@@ -34,20 +34,34 @@ function htmlRows(body: string, spec: Extract["html"], marker?: string, linkAllo
     }
     boundTree(doc, 0);
     const root = doc.body;
-    if (!(root instanceof dom.window.HTMLBodyElement)) return { rows: [], matched: 0, markerFound: false, linksPresent: false };
+    if (!(root instanceof dom.window.HTMLBodyElement)) return read(null, dom);
     createDOMPurify(dom.window as unknown as Parameters<typeof createDOMPurify>[0]).sanitize(root, {
       IN_PLACE: true, USE_PROFILES: { html: true },
       FORBID_TAGS: ["style", "script", "iframe", "object", "embed", "form", "base", "meta", "link", "template"],
       FORBID_ATTR: ["style", "srcdoc", "formaction", "ping"],
     });
+    return read(root, dom);
+  } finally { dom.window.close(); }
+}
+
+export function bodyHasMarker(body: string, html: boolean, markers: string[]) {
+  const includes = (text: string) => markers.some(marker => text.includes(marker));
+  return html ? withHtmlBody(body, root => !!root && includes(root.textContent)) : includes(body);
+}
+
+function htmlRows(body: string, spec: Extract["html"], marker?: string, linkAllowed?: (href: string) => boolean) {
+  return withHtmlBody(body, (root, dom) => {
+    if (!root) return { rows: [], matched: 0, markerFound: false, linksPresent: false };
+    const doc = root.ownerDocument;
     let visits = 0;
     const visit = () => { if (++visits > limits.visits) exceeded(); };
-    function readText(el: Element) {
+    function readText(el: Element, preserveBreaks = false) {
       const walker = doc.createTreeWalker(el, dom.window.NodeFilter.SHOW_ALL);
       let text = "";
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         visit();
         if (n.nodeType === 3) text += n.nodeValue;
+        else if (preserveBreaks && n.nodeName === "BR") text += "\n";
         if (text.length > limits.value) return tooLong;
       }
       return text;
@@ -58,7 +72,7 @@ function htmlRows(body: string, spec: Extract["html"], marker?: string, linkAllo
       return linkAllowed(anchor.getAttribute("href"));
     });
     return { rows, linksPresent, matched: rows.length, markerFound: !rows.length && !!marker && root.textContent.includes(marker) };
-  } finally { dom.window.close(); }
+  });
 }
 
 function jsonRows(body: string, spec: Extract["json"]): Row[] {

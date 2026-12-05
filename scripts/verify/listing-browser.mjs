@@ -111,6 +111,17 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
   await open("hostile");
   check(await byRole("list", "Listings").locator("a,img,em").count(), 0, "inert titles, links and images");
   await verify("10-hostile", 2);
+  await open("housing");
+  await verify("10b-qualified", 2);
+  check(await page.getByText("On request", { exact: true }).count(), 1, "qualified price");
+  await select("Transaction", "rent");
+  await page.getByLabel("City").fill("town");
+  await byRole("group", "Area").getByLabel("Minimum").fill("80");
+  await byRole("group", "Rooms").getByLabel("Maximum").fill("3.5");
+  await byRole("group", "Price").getByLabel("Minimum").fill("0");
+  await verify("10c-housing-filters", 1, { filters: {
+    transaction: "rent", city: "town", area: { min: 80 }, rooms: { max: 3.5 }, price: { min: 0 },
+  } });
   await open("classifieds");
   await verify("11-page-one", 53, {}, true);
   await byRole("button", "Next").click();

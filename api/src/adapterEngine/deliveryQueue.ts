@@ -3,15 +3,17 @@ import { adapterEngineMode } from "../lib/cloudResources.js";
 import { debit, digestParts } from "./budget.js";
 import { logShadowFailure, recordShadowIncident, RunFailure, type FailureClass } from "./failures.js";
 import type { WorkInput } from "./leases.js";
+import { PreviewLimit } from "./limits.js";
 import { bindingParents, runnable, transaction } from "./persistence.js";
+import { isNotApplicable } from "./preview.js";
 import { getActiveBindingForFeed } from "./store.js";
 import type { Definition } from "./types.js";
 
 export interface DeliveryJob {
-  id: string; status: string; shadow: boolean; generation: number; error_class: FailureClass | null; received_at: string | null;
+  id: string; status: string; shadow: boolean; ordinary: boolean; generation: number; error_class: FailureClass | null; received_at: string | null;
 }
 
-const jobFields = `id,status,shadow,generation,error_class,
+const jobFields = `id,status,shadow,generation,error_class,checkpoint ? 'notApplicable' AS ordinary,
   coalesce(checkpoint #>> '{input,receivedAt}',checkpoint->>'receivedAt') AS received_at`;
 
 interface Delivery {
@@ -28,7 +30,7 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
   let shadow = adapterEngineMode() === "shadow";
   let binding: Awaited<ReturnType<typeof getActiveBindingForFeed>>;
   async function enqueue(c: PoolClient, failure?: FailureClass) {
-    const { rows: [b] } = await c.query(`SELECT b.id,b.mode,v.id AS version_id,d.id AS definition_id,f.feed_type,
+    const { rows: [b] } = await c.query(`SELECT b.id,b.mode,v.id AS version_id,v.definition,d.id AS definition_id,f.feed_type,
       (${runnable}) AS enabled FROM ${bindingParents} WHERE b.user_id=$1 AND b.id=$2 AND f.id=$3 FOR UPDATE OF b`,
       [owner, binding.id, feedId]);
     if (!b?.enabled) {
@@ -42,7 +44,7 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
     if (!failure) {
       try {
         if (!validId(delivery.inputId)) throw new RunFailure("input");
-        input = delivery.input(binding.definition);
+        input = delivery.input(b.definition);
       } catch (error) {
         if (!shadow || !(error instanceof RunFailure)) throw error;
         failure = error.category;
@@ -62,7 +64,16 @@ export async function queueDelivery(owner: string, feedId: string, delivery: Del
       return { job: old, shadow };
     }
     await debit(c, owner, b.definition_id);
-    const checkpoint = failure ? { receivedAt: delivery.receivedAt } : { input, inputId: delivery.inputId, versionId: b.version_id };
+    let ordinary = false;
+    if (!failure && b.definition.notApplicable && input.kind === "newsletter") {
+      try { ordinary = isNotApplicable(b.definition, input); }
+      catch (error) {
+        // Oversized input follows the worker's usual bounded failure path.
+        if (!(error instanceof PreviewLimit)) throw error;
+      }
+    }
+    const checkpoint = failure ? { receivedAt: delivery.receivedAt } :
+      { input, inputId: delivery.inputId, versionId: b.version_id, ...(ordinary && { notApplicable: true }) };
     const { rows: [job] } = await c.query<DeliveryJob>(`INSERT INTO adapter_runs
       (user_id,binding_id,idempotency_key,checkpoint,shadow,status,error_class,finished_at)
       VALUES ($1,$2,$3,$4,$5,CASE WHEN $6::text IS NULL THEN 'pending' ELSE 'failed' END,$6,

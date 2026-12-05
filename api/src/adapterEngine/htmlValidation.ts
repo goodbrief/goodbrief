@@ -15,6 +15,8 @@ export function validateHtml(html: Extract["html"], fields: Map<string, Field>, 
       if (!fields.has(c.field) || seen.has(c.field)) invalid(p + "/field", "unknown or repeated field");
       seen.add(c.field);
       extracted.add(c.field);
+      if (c.preserveBreaks && (c.attribute || c.all || fields.get(c.field).type !== "text"))
+        invalid(p + "/preserveBreaks", "requires a scalar text projection");
       if (c.selector) parseSelector(c.selector, p + "/selector");
       attribute(c.attribute, p + "/attribute");
       if (c.scope === "anchor" && !hasAnchor) invalid(p + "/scope", "anchor required");

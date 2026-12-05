@@ -369,3 +369,56 @@ it("honors the lower network redirect cap and rejects partial query policies on 
   expect(() => validateDefinition({ ...definition, resolveLinks: { ...helper, params: { ...params, key: keyPolicy.key } } }))
     .toThrow("/resolveLinks/params");
 });
+
+const embedded = { origin, pathPrefix: "/jump/" };
+const policy = { ...params, method: "GET" as const, embeddedDestination: embedded,
+  canonical: { origin: listings, paths: ["/item/{id}", "/jump/{id}"] } };
+const wrap = (target: string) => origin + "/jump/" + encodeURIComponent(target).replace("https%3A", "https:") + "/1/sample=";
+
+it("verifies both embedded templates offline, charging scoped quotas and discarding tracker data", async () => {
+  const rent = listings + "/jump/B";
+  const links = [wrap(final + "?campaign=x"), wrap(rent), wrap(rent), wrap(listings + "/item/C")];
+  const limiter = memoryLimiter({ destination: 2, definition: 8, owner: 8 });
+  const { result, urls } = await replay([], links, { policy, deps: { limiter } });
+  expect(result.map(r => [r.reason, r.canonicalUrl])).toEqual([["canonical-location", final], ["canonical-location", rent],
+    ["canonical-location", rent], ["rate-limit", undefined]]);
+  expect(urls).toEqual([]);
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("refuses forbidden, malformed and ambiguous decoded paths before DNS or GET", async () => {
+  const links = [wrap(listings + "/item/unsubscribe"), wrap(listings + "/item/manage/../AB-123"),
+    wrap(listings + "/item/login"), wrap(listings + "/item/%2flogin"), wrap("https://example.org/item/A"),
+    wrap("https://example.org@" + new URL(listings).host + "/item/A"), origin + "/jump/https:%zz",
+    wrap("https://127.0.0.1/item/A"), wrap("http://list.example.com/item/A"), wrap(listings + ":444/item/A"),
+    wrap(""), wrap("<a>"), origin + "/jump/../item/start", "x".repeat(4097)];
+  const { result, urls } = await replay([], links, { policy });
+  expect(result.every(r => r.status === "refused" && !r.canonicalUrl)).toBe(true);
+  expect(urls).toEqual([]);
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("resolves an allowed noncanonical embedded target through bounded credentialless GETs", async () => {
+  const noncanonical = origin + "/item/start";
+  const { result, urls } = await replay([reply(noncanonical, 302, { location: final }, "", "GET"), reply(final, 200, {}, "", "GET")],
+    [wrap(noncanonical)], { policy });
+  expect(result[0]).toMatchObject({ status: "verified", id: "AB-123", canonicalUrl: final, hops: 1 });
+  expect(urls).toEqual([noncanonical, final]);
+});
+
+it("uses GET for a noncanonical embedded destination even without an explicit method", async () => {
+  const target = origin + "/item/start";
+  const { method: _method, ...implicit } = policy;
+  const { result, urls } = await replay([reply(target, 302, { location: final }, "", "GET"), reply(final, 200, {}, "", "GET")],
+    [wrap(target)], { policy: implicit });
+  expect(urls).toEqual([target, final]);
+  expect(result[0].canonicalUrl).toBe(final);
+  await expect(replay([], [], { policy: { ...policy, method: "HEAD" } })).rejects.toThrow();
+});
+
+it("normalizes the wrapper authority while matching its path prefix literally", async () => {
+  const upper = wrap(final).replace(origin, "https://EXAMPLE.COM:443");
+  const { result } = await replay([], [upper, upper.replace("/jump/", "/Jump/")], { policy });
+  expect(result.map(r => r.reason)).toEqual(["canonical-location", "outside-policy"]);
+  expect(lookup).not.toHaveBeenCalled();
+});

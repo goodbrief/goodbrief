@@ -1,5 +1,7 @@
-import { allowedUrl, type NetworkPolicy } from "./network.js";
+import type { NetworkPolicy } from "./network.js";
 import type { Field, Locale, Money, Value } from "./types.js";
+import { extractedUrl, type trackerField } from "./embeddedDestination.js";
+import { readMoney } from "./money.js";
 import { limits } from "./limits.js";
 
 const numeric = {
@@ -18,6 +20,17 @@ export function parseNumber(raw: string, locale: Locale) {
   if (Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) return n;
 }
 
+export function parseMoneyAmount(digits: string, locale: Locale) {
+  if (locale === "de-CH" || locale === "fr-CH") {
+    if (/\.[–—-]$/u.test(digits)) {
+      digits = digits.slice(0, -2);
+      if (/[.,]/.test(digits)) return;
+    }
+    if (locale === "de-CH") digits = digits.replace(/\u202f/g, "'");
+  }
+  return parseNumber(digits, locale);
+}
+
 function date(s: string) {
   const local = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(s);
   const iso = local ? `${local[3]}-${local[2]}-${local[1]}` : s;
@@ -27,23 +40,15 @@ function date(s: string) {
 }
 
 function structuredMoney(field: Field, raw: object): Money | undefined {
-  if (!("amount" in raw) || !("currency" in raw) || raw.currency !== field.currency ||
-      Object.keys(raw).some(key => !["amount", "currency", "qualifier"].includes(key))) return;
-  const amount = typeof raw.amount === "number" ? raw.amount : null;
-  if (amount !== raw.amount || (amount !== null && (!Number.isFinite(amount) || Math.abs(amount) > Number.MAX_SAFE_INTEGER))) return;
+  const money = readMoney(raw);
+  if (!money || money.currency !== field.currency) return;
   const parser = field.derive?.helper === "parseMoney" ? field.derive.params : undefined;
-  if (parser && amount !== null && amount < 0) return;
-  const money: Money = { amount, currency: field.currency };
-  if ("qualifier" in raw) {
-    const q = raw.qualifier;
-    if (typeof q !== "string" || !q || q !== q.trim() || Array.from(q).length > 48 || /\p{Cc}/u.test(q)) return;
-    if (parser && !parser.qualifiers?.includes(q)) return;
-    money.qualifier = q;
-  }
+  if (parser && ((money.amount !== null && money.amount < 0) || (money.qualifier && !parser.qualifiers?.includes(money.qualifier)))) return;
   return money;
 }
 
-export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?: string, recordInput = field.filterable === true): Value | undefined {
+export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?: string, recordInput = field.filterable === true,
+  tracker?: ReturnType<typeof trackerField>): Value | undefined {
   if (field.type === "boolean") {
     if (recordInput && (raw === "true" || raw === "false")) return raw === "true";
     return typeof raw === "boolean" ? raw : undefined;
@@ -70,7 +75,7 @@ export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?
     case "enum": return field.values.includes(s) ? s : undefined;
     case "month": return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(s) ? s : undefined;
     case "date": return date(s);
-    case "url": return allowedUrl(policy, s, base)?.href;
+    case "url": return extractedUrl(policy, s, base, field.name === tracker?.name ? tracker.prefix : undefined);
     case "integer":
     case "number":
     case "money": {
@@ -79,10 +84,11 @@ export function coerce(field: Field, raw: unknown, policy?: NetworkPolicy, base?
       if (typeof raw === "string") {
         let digits = s;
         if (field.type === "money") {
-          if (s.startsWith(field.currency + " ")) digits = s.slice(4).trim();
-          else if (s.endsWith(" " + field.currency)) digits = s.slice(0, -4).trim();
+          const gap = field.locale === "de-CH" || field.locale === "fr-CH" ? /\s/u : / /;
+          if (s.startsWith(field.currency) && gap.test(s.charAt(3))) digits = s.slice(4).trim();
+          else if (s.endsWith(field.currency) && gap.test(s.charAt(s.length - 4))) digits = s.slice(0, -4).trim();
         }
-        amount = parseNumber(digits, field.locale ?? "en-US");
+        amount = (field.type === "money" ? parseMoneyAmount : parseNumber)(digits, field.locale ?? "en-US");
       }
       if (amount === undefined || (field.type === "integer" && !Number.isSafeInteger(amount))) return;
       return field.type === "money" ? { amount, currency: field.currency } : amount;

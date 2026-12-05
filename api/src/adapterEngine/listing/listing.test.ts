@@ -193,3 +193,14 @@ it("keeps the canonical link clickable while hiding transport URLs in card text"
   for (const url of ["", "http://example.com/list/1", "https://example.org/list/1", "https://example.com/other"])
     expect(card(url).link).toBeNull();
 });
+
+it("only displays the money object's own bounded fields", () => {
+  const price = Object.assign(Object.create({ qualifier: "unexpected" }), { amount: 12, currency: "CHF" });
+  const sample = { ...rows[1], price };
+  expect(computeListingView(view, [sample], {}, deps).cards[0].price).toBe("12 CHF");
+});
+
+it("suppresses a transport URL in a money qualifier", () => {
+  const price = { amount: 12, currency: "CHF", qualifier: "https://example.com/list/1" };
+  expect(compute({}, [{ ...rows[0], price }]).cards[0].price).toBe("");
+});

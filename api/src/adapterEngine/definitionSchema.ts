@@ -6,6 +6,7 @@ import { expectedCountSchema, htmlSchema } from "./layoutSchema.js";
 import { listingSchema, periodProperties } from "./listing/schema.js";
 import { timeWindows } from "./listing/types.js";
 
+const markers = { type: "array", minItems: 1, maxItems: 8, items: { type: "string", minLength: 1, maxLength: 128 } };
 const definitionSchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Offline adapter definition",
@@ -34,6 +35,10 @@ const definitionSchema = {
       "additionalProperties": false,
       "minProperties": 1,
       "properties": {"titleField": {"$ref": "#/$defs/fieldName"}, "mode": {"enum": ["items", "issue"]}}
+    },
+    "notApplicable": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {"subject": markers, "body": markers}
     },
     "emptyResult": {
       "type": "object",
@@ -78,6 +83,7 @@ const definitionSchema = {
           "diff": false,
           "publish": false,
           "emptyResult": false,
+          "notApplicable": false,
           "library": false,
           "view": false,
           "network": false,
@@ -91,7 +97,7 @@ const definitionSchema = {
     },
     {
       "if": {"properties": {"kind": {"const": "crawler"}}},
-      "then": {"properties": {"match": {"$ref": "#/$defs/crawlerMatch"}}}
+      "then": {"properties": {"match": {"$ref": "#/$defs/crawlerMatch"}, "notApplicable": false}}
     }
   ],
   "$defs": {
@@ -251,7 +257,21 @@ const definitionSchema = {
           "items": {"type": "string", "minLength": 1, "maxLength": 256}},
         "method": {"enum": ["HEAD", "GET"]},
         "maxHops": {"type": "integer", "minimum": 0, "maximum": 3},
-        "canonical": {"$ref": "#/$defs/redirectEndpoint"},
+        "canonical": {
+          "type": "object", "additionalProperties": false, "required": ["origin"],
+          "properties": {
+            "origin": {"type": "string", "minLength": 1, "maxLength": 256},
+            "path": {"type": "string", "minLength": 1, "maxLength": 256},
+            "paths": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "minLength": 1, "maxLength": 256}}
+          }, "oneOf": [{"required": ["path"]}, {"required": ["paths"]}]
+        },
+        "embeddedDestination": {
+          "type": "object", "additionalProperties": false, "required": ["origin", "pathPrefix"],
+          "properties": {
+            "origin": {"type": "string", "minLength": 1, "maxLength": 256},
+            "pathPrefix": {"type": "string", "minLength": 2, "maxLength": 256}
+          }
+        },
         "acceptFinalLocationAtLimit": {"type": "boolean"},
         "source": {"$ref": "#/$defs/redirectEndpoint"},
         "target": {"$ref": "#/$defs/redirectEndpoint"},
@@ -271,7 +291,7 @@ const definitionSchema = {
         {"required": ["allowedHosts", "forbiddenPathPatterns"],
           "properties": {"source": false, "maxRedirects": false, "target": false, "key": false, "canonicalQuery": false}},
         {"required": ["source", "maxRedirects", "target", "key", "canonicalQuery"],
-          "properties": {"allowedHosts": false, "forbiddenPathPatterns": false, "maxHops": false, "canonical": false, "acceptFinalLocationAtLimit": false}}
+          "properties": {"allowedHosts": false, "forbiddenPathPatterns": false, "maxHops": false, "embeddedDestination": false, "canonical": false, "acceptFinalLocationAtLimit": false}}
       ]
     },
     "redirectParamName": {"type": "string", "minLength": 1, "maxLength": 64},

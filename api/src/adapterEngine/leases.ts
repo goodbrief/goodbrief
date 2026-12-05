@@ -19,7 +19,7 @@ const due = `j.status IN ('pending','running') AND j.available_at<=now()
 const ready = `${due} AND ${runnable}`;
 
 // Lock the binding before the job in each mutating transaction (also the pause order).
-async function takeLease(client: PoolClient, owner?: string, runId?: string): Promise<Claimed | null> {
+export async function takeLease(client: PoolClient, owner?: string, runId?: string): Promise<Claimed | null> {
   // Targeted crawls and the cron queue use the same lock/eligibility predicate.
   const { rows: [row] } = await client.query(`SELECT j.id,j.user_id,j.binding_id,v.id AS version_id,v.definition,
       coalesce((j.counts->>'attempts')::int,j.generation) AS attempts FROM ${runParents}

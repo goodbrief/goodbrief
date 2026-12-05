@@ -1,6 +1,6 @@
-import { parseNumber } from "../coerce.js";
+import { parseMoneyAmount, parseNumber } from "../coerce.js";
 import type { Field, Money } from "../types.js";
-import { invalid } from "../limits.js";
+import { invalid, limits } from "../limits.js";
 import type { Derive, Params, Ref, Row } from "./types.js";
 
 // Distinguish a present but malformed value (bounded field diagnostic) from an absent part.
@@ -9,6 +9,7 @@ export const malformed = Symbol("malformed derived field");
 export function parseMoney(p: Params["parseMoney"], row: Row): Money | typeof malformed | null {
   const raw = row[p.field];
   if (typeof raw !== "string") return null;
+  if (raw.length > limits.value) return malformed;
   const qualifiers = p.qualifiers ?? [];
   if (qualifiers.includes(raw)) return { amount: null, currency: p.currency, qualifier: raw };
   const suffixQualifier = qualifiers.find(q => raw.endsWith(q) && /\s/u.test(raw.charAt(raw.length - q.length - 1)));
@@ -23,7 +24,7 @@ export function parseMoney(p: Params["parseMoney"], row: Row): Money | typeof ma
   const suffix = symbols.find(s => digits.endsWith(s));
   if (prefix) digits = digits.slice(prefix.length).trimStart();
   else if (suffix) digits = digits.slice(0, -suffix.length).trimEnd();
-  const amount = parseNumber(digits, p.locale);
+  const amount = parseMoneyAmount(digits, p.locale);
   if (amount === undefined || amount < 0) return malformed;
   return qualifier ? { amount, currency: p.currency, qualifier } : { amount, currency: p.currency };
 }
@@ -31,8 +32,17 @@ export function parseMoney(p: Params["parseMoney"], row: Row): Money | typeof ma
 export function parseQuantity(p: Params["parseQuantity"], row: Row) {
   const raw = row[p.field];
   if (typeof raw !== "string") return null;
-  if (!raw.endsWith(p.unit)) return malformed;
-  const value = parseNumber(raw.slice(0, -p.unit.length).trimEnd(), p.locale);
+  if (raw.length > limits.value) return malformed;
+  const units = p.unit === "rooms" ? p.words : p.unit === "squareMetres" ? ["m²", "m2", "qm"] : [p.unit];
+  const unit = units?.reduce((best, word) => word.length > best.length && raw.endsWith(word) ? word : best, "");
+  if (!unit) return malformed;
+  let digits = raw.slice(0, -unit.length).trimEnd();
+  if (p.unit === "rooms") {
+    digits = digits.replace(/½$/u, ".5").replace(",", ".");
+    if (!/^\d+(?:\.\d+)?$/.test(digits)) return malformed;
+    return parseNumber(digits, "en-US") ?? malformed;
+  }
+  const value = parseNumber(digits, p.locale);
   return value !== undefined && value >= 0 ? value : malformed;
 }
 
@@ -91,7 +101,16 @@ export function checkClassifiedHelper(field: Field, fields: Map<string, Field>, 
         }
       }
       break;
-    case "parseQuantity": break;
+    case "parseQuantity":
+      if ((ref.params.unit === "rooms") !== !!ref.params.words || ref.params.words?.some(w => !w.trim() || w !== w.trim() || /[\p{Cc}\d½]/u.test(w)))
+        invalid(path + "/params/words", "expected literal unit words for rooms only");
+      break;
+    case "postalAddress": outputs = ["text"]; break;
+    case "mapToken":
+      outputs = ["enum"];
+      if (ref.params.table.some(({ from, to }) => from !== from.trim() || !from || /\p{Cc}/u.test(from) || !field.values?.includes(to)))
+        invalid(path + "/params/table", "expected trimmed literal tokens mapped to declared enum values");
+      break;
     case "specLine":
       if (["fuel", "registration", "emissionClass"].includes(ref.params.part)) outputs = ["text", "enum"];
       break;

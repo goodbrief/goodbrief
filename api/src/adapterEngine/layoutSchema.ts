@@ -7,7 +7,7 @@ const closed = { type: "object", additionalProperties: false };
 export const htmlColumns = {
   type: "array", minItems: 1, maxItems: 64,
   items: { ...closed, properties: {
-    field: name, selector, attribute, scope: { enum: ["item", "document", "anchor"] },
+    field: name, selector, attribute, preserveBreaks: { type: "boolean" }, scope: { enum: ["item", "document", "anchor"] },
     all: { ...closed, properties: { selector, attribute, limit: bound }, required: ["selector", "limit"] },
   }, required: ["field"] },
 };

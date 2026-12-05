@@ -24,3 +24,17 @@ it("coerces calendar dates, exact enums and safe integers", () => {
   expect(coerce({ name: "c", type: "enum", values: ["open"] }, "OPEN")).toBeUndefined();
   expect(coerce({ name: "c", type: "enum", values: ["open"] }, "open")).toBe("open");
 });
+
+it("accepts Swiss whole prices in both extracted and derived money fields", () => {
+  const price = { name: "price", type: "money", locale: "de-CH", currency: "CHF" } as const;
+  for (const label of ["CHF 1\u202f234.—", "1'234.- CHF", "1’234.– CHF"]) {
+    expect(coerce(price, label)).toEqual({ amount: 1234, currency: "CHF" });
+  }
+  expect(coerce({ ...price, type: "number" }, "123.-")).toBeUndefined();
+});
+
+it("preserves French Swiss mixed-width grouping and accepts a narrow currency gap", () => {
+  const price = { name: "price", type: "money", locale: "fr-CH", currency: "CHF" } as const;
+  expect(coerce(price, "CHF 1 234\u202f567,50")).toEqual({ amount: 1234567.5, currency: "CHF" });
+  expect(coerce({ ...price, locale: "de-CH" }, "1'234.–\u202fCHF")).toEqual({ amount: 1234, currency: "CHF" });
+});

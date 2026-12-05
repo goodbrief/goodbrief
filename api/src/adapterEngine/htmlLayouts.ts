@@ -3,7 +3,7 @@ import { parseSelector, select } from "./selectors.js";
 import type { Extract, HtmlColumn, Layout } from "./types.js";
 
 type Row = Record<string, unknown>;
-type ReadText = (el: Element) => string | symbol;
+type ReadText = (el: Element, preserveBreaks?: boolean) => string | symbol;
 const exceeded = () => { throw new PreviewLimit("Extraction limit exceeded"); };
 
 export function projectHtml(root: Element, spec: Extract["html"], visit: () => void, readText: ReadText) {
@@ -27,7 +27,7 @@ export function projectHtml(root: Element, spec: Extract["html"], visit: () => v
       const values: unknown[] = [];
       for (const el of scope) {
         for (const match of selector ? find(el, selector, limit - values.length) : [el]) {
-          values.push(attribute ? match.getAttribute(attribute) : readText(match));
+          values.push(attribute ? match.getAttribute(attribute) : readText(match, col.preserveBreaks));
         }
         if (values.length >= limit) break;
       }

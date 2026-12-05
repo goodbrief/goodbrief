@@ -3,6 +3,7 @@ import schema from "../definitionSchema.js";
 import { invalid } from "../limits.js";
 import type { Field, Network, Value } from "../types.js";
 import { bucketFloor, datePart, malformed, moneyAmount, monthYear, parseMoney, parseQuantity, titleTruncated } from "./classifieds.js";
+import { postalAddress, tokenMapper } from "./listingLabels.js";
 import { observedChange } from "./observations.js";
 import { euroClass, specLine } from "./specLine.js";
 import { inTimeWindow, periodGrouper } from "./dates.js";
@@ -27,6 +28,7 @@ interface Kinds {
   resolveRedirects: "network";
   parseMoney: "derive"; parseQuantity: "derive"; specLine: "derive"; monthYear: "derive";
   euroClass: "derive"; datePart: "derive"; moneyAmount: "derive"; bucketFloor: "derive"; titleTruncated: "derive";
+  postalAddress: "derive"; mapToken: "derive";
   ratio: "derive"; normalizeText: "derive"; mapLabel: "derive";
   plausibleRange: "predicate"; inTimeWindow: "predicate";
   dedupByFields: "select"; percentileClip: "select";
@@ -65,6 +67,8 @@ export const localRegistry: Omit<Catalogue, "resolveRedirects"> = {
   count: entry("count", () => ({ kind: "metric", run: rows => rows.length })),
   histogram: entry("histogram", (p, path) => ({ kind: "histogram", run: histogram(p, path) })),
   trendDirection: entry("trendDirection", () => ({ kind: "trend", run: trendDirection })),
+  postalAddress: entry("postalAddress", p => ({ kind: "derive", run: row => postalAddress(p, row) })),
+  mapToken: entry("mapToken", p => ({ kind: "derive", run: tokenMapper(p) })),
   parseMoney: entry("parseMoney", p => ({ kind: "derive", run: row => parseMoney(p, row) })),
   parseQuantity: entry("parseQuantity", p => ({ kind: "derive", run: row => parseQuantity(p, row) })),
   euroClass: entry("euroClass", p => ({ kind: "derive", run: row => euroClass(row[p.field]) })),

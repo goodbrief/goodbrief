@@ -1,6 +1,7 @@
 import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { limits } from "../limits.js";
+import { readMoney, displayMoney } from "../money.js";
 import type { Value } from "../types.js";
 import { allowedUrl, containsPolicyUrl } from "../urls.js";
 import { listingFilter } from "./filters.js";
@@ -24,11 +25,13 @@ function listingRows(records: readonly Row[]) {
         if (value.length > limits.value || chars > 8 * 1024 * 1024) throw new RangeError("Listing text limit exceeded");
       } else if (typeof value === "number") {
         if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new RangeError("Invalid listing number");
-      } else if (typeof value !== "object" || !value || Array.isArray(value) || Object.keys(value).length !== 2 ||
-          typeof value.amount !== "number" || !Number.isFinite(value.amount) || Math.abs(value.amount) > Number.MAX_SAFE_INTEGER ||
-          typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency)) {
-        // Listings accept text, finite numbers and plain money; other engine values stay out of the view.
-        throw new RangeError("Invalid listing value");
+      } else {
+        const money = readMoney(value);
+        if (!money) throw new RangeError("Invalid listing value");
+        chars += money.qualifier?.length ?? 0;
+        if (chars > 8 * 1024 * 1024) throw new RangeError("Listing text limit exceeded");
+        own[key] = money;
+        continue;
       }
       own[key] = value;
     }
@@ -39,14 +42,15 @@ function listingRows(records: readonly Row[]) {
 function display(value?: Value) {
   if (value == null) return "";
   if (Array.isArray(value)) return value.join(", ");
-  return typeof value === "object" ? value.amount + " " + value.currency : String(value);
+  if (typeof value !== "object") return String(value);
+  return displayMoney(value);
 }
 
 function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
   const get = (key?: string) => key ? row[key] : undefined;
   const text = (key?: string) => {
-    const value = get(key);
-    return containsPolicyUrl(value, deps.network) ? "" : display(value);
+    const value = display(get(key));
+    return containsPolicyUrl(value, deps.network) ? "" : value;
   };
   const url = (key?: string) => {
     const value = get(key);

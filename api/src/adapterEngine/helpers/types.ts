@@ -9,7 +9,8 @@ export interface RedirectChainParams {
   forbiddenPathPatterns: string[];
   method?: "HEAD" | "GET";
   maxHops?: number;
-  canonical?: { origin: string; path: string };
+  canonical?: { origin: string; path?: string; paths?: string[] };
+  embeddedDestination?: { origin: string; pathPrefix: string };
   acceptFinalLocationAtLimit?: boolean;
 }
 export interface RedirectKeyParams {
@@ -25,7 +26,9 @@ export interface Params {
   resolveRedirects: ResolveRedirectsParams;
   ratio: { numerator: string; denominator: string; rounding?: Rounding; decimals?: number; zero?: "null" };
   parseMoney: Field & { locale: Locale; currency: string; symbols?: string[]; qualifiers?: string[] };
-  parseQuantity: Field & { locale: Locale; unit: "km" | "PS" | "kW" };
+  parseQuantity: Field & { locale: Locale; unit: "km" | "PS" | "kW" | "squareMetres" | "rooms"; words?: string[] };
+  postalAddress: Field & { part: "street" | "postcode" | "locality"; postcodeDigits: number };
+  mapToken: Field & { table: { from: string; to: string }[] };
   specLine: Field & { part: "registration" | "km" | "powerPS" | "powerKW" | "fuel" | "consumption" | "co2" | "emissionClass" };
   monthYear: Field & { prefix?: string; precision: "month"; formats?: ("MM/YYYY" | "M/YYYY")[] };
   euroClass: Field;
@@ -54,7 +57,7 @@ export interface Params {
 
 export type HelperName = keyof Params;
 export type Ref<K extends HelperName = HelperName> = { [N in K]: { helper: N; params: Params[N] } }[K];
-export type Derive = "ratio" | "normalizeText" | "mapLabel" | "parseMoney" | "parseQuantity" | "specLine" | "monthYear" |
+export type Derive = "ratio" | "normalizeText" | "mapLabel" | "parseMoney" | "parseQuantity" | "postalAddress" | "mapToken" | "specLine" | "monthYear" |
   "euroClass" | "titleTruncated" | "moneyAmount" | "datePart" | "bucketFloor";
 export type Predicate = "plausibleRange" | "inTimeWindow";
 export type Selection = Predicate | "dedupByFields" | "percentileClip";

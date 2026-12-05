@@ -205,7 +205,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       AND a.user_id=j.user_id WHERE j.user_id=$1 AND j.binding_id=$2 AND a.feed_id=$3 ORDER BY j.started_at`,
       [s.owner, s.binding, s.feed])).rows;
     expect(runs).toMatchObject([
-      { counts: { extracted: 1, items: 1, inserted: 0, articlesInserted: 1, empty: false }, content: "<p>Listing identities are pending.</p>" },
+      { counts: { extracted: 1, items: 1, inserted: 0, articlesInserted: 1, empty: false }, content: "<dl><dt>Status</dt><dd>Pending</dd><dt>title</dt><dd>Pending</dd></dl>" },
       { counts: { extracted: 0, items: 0, inserted: 0, articlesInserted: 1, empty: true }, content: "<p>No items in this issue.</p>" },
     ]);
     await pool.query("DELETE FROM articles WHERE user_id=$1 AND feed_id=$2", [s.owner, s.feed]);

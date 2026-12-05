@@ -2,6 +2,7 @@ import { assertSafeUrl, safeFetch, SsrfError } from "../../lib/ssrf.js";
 import { invalid, limits } from "../limits.js";
 import { httpsUrl, safeFetchOptions } from "../network.js";
 import type { Network } from "../types.js";
+import { trackerUrl, unpackDestination } from "../embeddedDestination.js";
 import { redirectPolicy } from "./redirectPolicy.js";
 import type { ResolveRedirectsParams } from "./types.js";
 
@@ -69,7 +70,10 @@ function remoteError(error: unknown, hops: number): LinkResult {
 }
 
 async function resolveChain(link: string, plan: Extract<Policy, { mode: "chain" }>, debit: Debit, timeLeft: () => number): Promise<LinkResult> {
-  let current = plan.destination(link);
+  const wrapped = trackerUrl(link, plan.embeddedPrefix);
+  if (wrapped === null) return { status: "refused", reason: "outside-policy", hops: 0 };
+  const target = wrapped ? unpackDestination(wrapped, plan.embeddedPrefix) : link;
+  let current = plan.destination(target);
   const visited = new Set<string>();
   let hops = 0;
   try {
@@ -79,6 +83,10 @@ async function resolveChain(link: string, plan: Extract<Policy, { mode: "chain" 
       visited.add(current.href);
       const unfetched = hops > plan.maxHops;
       const canonical = plan.canonical(current);
+      if (wrapped && !hops && canonical) {
+        const limited = await debit(current, false, hops);
+        return limited ?? { status: "verified", reason: "canonical-location", hops, ...canonical };
+      }
       if (unfetched && !(plan.acceptAtLimit && canonical)) return { status: "refused", reason: "hop-limit", hops };
       const limited = await debit(current, !unfetched, hops);
       if (limited) return limited;

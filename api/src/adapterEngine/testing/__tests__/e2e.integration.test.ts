@@ -10,7 +10,7 @@ import { adapterEngineMode } from "../../../lib/cloudResources.js";
 import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
 import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../../store.js";
 import { computeListingView } from "../../listing/compute.js";
-import { processNextRun } from "../../worker.js";
+import { processNextRun, routeMail } from "../../worker.js";
 import type { Definition } from "../../types.js";
 import { runRecorded } from "../replay.js";
 import { record, verifyScenario, writeReport } from "./e2eReport.js";
@@ -484,15 +484,64 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(hop).not.toHaveBeenCalled();
   });
 
+  it.each(["active", "shadow"] as const)("hands marked %s deliveries to ordinary ingestion exactly once", async mode => {
+    const s = await source();
+    const binding = await bind(s, validateDefinition(listingAlert), mode, "issue");
+    const mail = { name: "digest", from: "mail@" + listingAlert.match.senderDomain, subject: "Digest",
+      date: "2040-01-01T12:00:00Z", html: "<p>Monthly editorial bulletin</p>" };
+    // Some direct deliveries have no observed date. The pin and the stored input still decide replay.
+    const disposition = await routeMail(s.owner, s.feed, { sender: mail.from, subject: mail.subject,
+      html: mail.html, text: "", messageId: mail.name });
+    expect(disposition).toEqual({ shadowRunId: expect.any(String), receivedAt: null });
+    expect(await routeMail(s.owner, s.feed, { sender: mail.from, subject: "1 rental listing",
+      html: "", text: "", messageId: mail.name })).toEqual(disposition);
+    for (let i = 0; i < 2; i++) expect(await deliver(s, mail)).toEqual({ success: true, title: "Digest" });
+    const [run] = await runs(s);
+    expect(run).toMatchObject({ status: "done", checkpoint: { notApplicable: true }, counts: { inserted: 0, articlesInserted: 0 } });
+    if (mode === "shadow") expect(run.checkpoint.preview.outcome).toBe("notApplicable");
+    expect(await readListingPopulation(s.owner, binding, { population: "observations" })).toEqual([]);
+    expect(await articles(s)).toMatchObject([{ content_source: "newsletter", title: "Digest" }]);
+    expect((await replay(s, run)).status).toBe(202);
+    expect(await processNextRun()).toEqual({ processed: true });
+    expect(await articles(s)).toHaveLength(1);
+    expect(hop).not.toHaveBeenCalled();
+  });
+
+  it("publishes an offline verified card and retains the forbidden card without its tracker", async () => {
+    const s = await source();
+    const def = validateDefinition(listingAlert);
+    const binding = await bind(s, { ...def, fields: def.fields.map(f => f.name === "detailLink" ? { ...f, filterable: true } : f) }, "active", "issue");
+    const wrapper = (id: string) => "https://example.org/CL0/" + encodeURIComponent("https://example.com/rent/" + id + "?campaign=sample") + "/1/example=";
+    const card = (id: string, title: string) => `<article><h2>${title}</h2><a href="${wrapper(id)}">Details</a>
+      <span class="rooms">3,5 rooms</span><span class="area">85 m2</span><span class="price">On request</span>
+      <span class="address">${id === "manage" ? "//example.org/CL0/sample-display" : "0001 Étoile"}</span></article>`;
+    const mail = { name: "rental", from: "mail@" + listingAlert.match.senderDomain, subject: "2 rental listings",
+      date: "2040-01-01T12:00:00Z", html: card("one", "First card") + card("manage", "&lt;Pending card&gt;") };
+    await deliver(s, mail);
+    await processNextRun();
+    const [article] = await articles(s);
+    expect(article.content.match(/href="[^"]+"/g)).toEqual(['href="https://example.com/rent/one"']);
+    expect(article.content).toContain("&lt;Pending card&gt;");
+    expect(article.content).not.toContain("example.org/CL0/");
+    expect((await runs(s))[0].counts).toMatchObject({ resolved: 1, unresolved: 1, inserted: 1, articlesInserted: 1 });
+    expect(await readListingPopulation(s.owner, binding, { population: "latestPerListing",
+      filters: [{ field: "transaction", op: "eq", value: "rent" }] })).toMatchObject([{ fields: { rooms: 3.5, price: "On request" } }]);
+    expect(await readListingPopulation(s.owner, binding, { population: "latestPerListing",
+      filters: [{ field: "price", op: "gte", value: { amount: 0, currency: "CHF" } }] })).toEqual([]);
+    expect(await readListingPopulation(s.owner, binding, { population: "observations",
+      filters: [{ field: "detailLink", op: "eq", value: wrapper("manage") }] })).toMatchObject([{ identityKey: null }]);
+    expect(hop).not.toHaveBeenCalled();
+  });
+
   it("repairs only pending cards within a fresh bounded pass and serves typed literal search", async () => {
     const s = await source(), other = await source();
     const def = validateDefinition(listingAlert);
     const binding = await bind(s, def, "active", "issue");
     function card(i: number) {
       return `<article><h2>Sample_% &lt;room&gt;</h2><a href="https://example.org/go/${i}">Details</a>
-        <span class="price">${10 + i}</span><span class="rooms">2.5</span><span class="area">40</span><span class="city">Port_%</span></article>`;
+        <span class="price">${10 + i}</span><span class="rooms">2½ rooms</span><span class="area">40 m²</span><span class="address">Sample Lane<br>0123 Port_%</span></article>`;
     }
-    const mail = { name: "alert", from: "mail@" + listingAlert.match.senderDomain, subject: "3 listings", html: [1, 2, 3].map(card).join(""), date: new Date().toISOString() };
+    const mail = { name: "alert", from: "mail@" + listingAlert.match.senderDomain, subject: "3 rental listings", html: [1, 2, 3].map(card).join(""), date: new Date().toISOString() };
     const respond = (url: string) => url.startsWith("https://example.org/go/")
       ? new Response(null, { status: 302, headers: { location: "https://example.com/listing/" + url.at(-1) + "?ignore=tracking" } })
       : new Response("ok");
@@ -501,6 +550,9 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     await processNextRun();
     const [original] = await runs(s);
     expect(original.counts).toMatchObject({ requests: 4, resolved: 2, unresolved: 1 });
+    const [beforeRepair] = await articles(s);
+    expect(beforeRepair.content.match(/<dd>Pending<\/dd>/g)).toHaveLength(1);
+    expect(beforeRepair.content.match(/href=/g)).toHaveLength(2);
     const observations = () => readListingPopulation(s.owner, binding, { population: "observations" });
     const originalIds = (await observations()).map(o => o.id);
     const cards = (await observations()).map(o => o.fields);
@@ -515,14 +567,18 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     await pool.query("UPDATE adapter_runs SET checkpoint=checkpoint #- '{input,body}' WHERE user_id=$1 AND id=$2",
       [s.owner, original.id]);
     hop.mockClear();
-    const replies = await Promise.all([repair(), repair()]);
-    expect((await Promise.all(replies.map(r => r.json()))).map(r => r.processed).sort()).toEqual([false, true]);
+    const replies = await Promise.all(Array.from({ length: 8 }, repair));
+    const processed = await Promise.all(replies.map(r => r.json()));
+    expect(processed.filter(r => r.processed)).toHaveLength(1);
+    expect(processed.filter(r => r.processed === false)).toHaveLength(7);
     expect(hop.mock.calls.map(([url]) => url)).toEqual(["https://example.org/go/3", "https://example.com/listing/3?ignore=tracking"]);
     expect((await observations()).map(o => o.id)).toEqual(originalIds);
     expect((await runs(s))[0].checkpoint.deliveryCounts).toEqual(original.counts);
     expect((await readListingPopulation(s.owner, binding, { population: "latestPerListing",
       filters: [{ field: "city", op: "contains", value: "rt_%" }] })).length).toBe(3);
     const [issue] = await articles(s);
+    expect(issue.url).toBe(beforeRepair.url);
+    expect(issue.content).not.toContain("<dd>Pending</dd>");
     expect(issue.content.match(/href="[^"]+"/g)).toEqual([1, 2, 3].map(i => `href="https://example.com/listing/${i}"`));
     expect(issue.content).toContain("&lt;room&gt;");
     expect(issue.content).not.toContain("<room>");
@@ -534,11 +590,11 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     const search = (params: URLSearchParams, token = s.token) => app.request("/api/adapter-records/search?" + params,
       { headers: { Authorization: "Bearer " + token } });
     const filters = [{ field: "price", op: "gte", value: 12 }, { field: "rooms", op: "lte", value: 2.5 },
-      { field: "area", op: "gte", value: 40 }, { field: "city", op: "contains", value: "RT_%" }];
+      { field: "area", op: "gte", value: 40 }, { field: "city", op: "contains", value: "RT_%" }, { field: "transaction", op: "eq", value: "rent" }];
     const params = new URLSearchParams({ binding_id: binding, filters: JSON.stringify(filters), q: "e_%", limit: "1" });
     const page = await (await search(params)).json();
     expect(page).toMatchObject({ has_more: true, records: [{ feed_id: s.feed, binding_id: binding,
-      fields: { area: 40, rooms: 2.5, city: "Port_%", price: { currency: "EUR" } } }] });
+      fields: { area: 40, rooms: 2.5, city: "Port_%", price: { currency: "CHF" } } }] });
     expect(page.records[0].canonical_url).toMatch(/^https:\/\/example\.com\/listing\/[23]$/);
     expect(page.records[0].fields).not.toHaveProperty("detailLink");
     params.set("cursor", page.next_cursor);

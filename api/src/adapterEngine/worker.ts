@@ -6,7 +6,7 @@ import { claim, claimNext, failLease, failShadowDelivery, lockedLease, runParent
 import { queueDelivery, type DeliveryJob } from "./deliveryQueue.js";
 import { logShadowFailure, storedFailure, type FailureClass } from "./failures.js";
 import { usesListingResolver } from "./listingLinks.js";
-import { queueCronRepair } from "./reprocess.js";
+import { claimCronRepair } from "./reprocess.js";
 import { pendingCards, resolveRunLinks } from "./runLinks.js";
 import { limits } from "./limits.js";
 import { transaction } from "./persistence.js";
@@ -50,7 +50,7 @@ async function processRun(lease: Claimed | null) {
     if (result.outcome !== "matchedEmpty" && !result.items.length && result.warnings.length) throw new RunFailure("input");
     if (!result.outcome) throw new RunFailure("unrecognized_template");
     stage = "database";
-    const links = usesListingResolver(definition) ? await resolveRunLinks(lease, result) : undefined;
+    const links = result.outcome !== "notApplicable" && usesListingResolver(definition) ? await resolveRunLinks(lease, result) : undefined;
     return await upsertRecords(owner, lease, result, extracted, links);
   } catch (error) {
     const category = error instanceof RunFailure ? error.category : stage;
@@ -64,8 +64,8 @@ async function processRun(lease: Claimed | null) {
 export async function processNextRun(repair?: { id: string; generation: number }) {
   if (adapterEngineMode() === "off") return { processed: false };
   if (repair) {
-    const owner = await queueCronRepair(repair.id, repair.generation);
-    return { processed: !!owner && !!await processRun(await claim(owner, repair.id)) };
+    const lease = await claimCronRepair(repair.id, repair.generation);
+    return { processed: !!await processRun(lease) };
   }
   return { processed: !!await processRun(await claimNext()) };
 }
@@ -128,7 +128,7 @@ export async function routeMail(owner: string, feedId: string, mail: Mail) {
         typeof mail.sender !== "string" || mail.sender.length > 320 || typeof mail.subject !== "string" || mail.subject.length > 1024)
         throw new RunFailure("input");
       const sender = mail.sender.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? mail.sender;
-      return { kind: "newsletter", sender, subject: mail.subject, body, receivedAt: mail.observedAt };
+      return { kind: "newsletter", sender, subject: mail.subject, body, ...(mail.observedAt !== undefined && { receivedAt: mail.observedAt }) };
     },
   });
   if (typeof delivery === "string") return delivery;
@@ -139,6 +139,10 @@ export async function routeMail(owner: string, feedId: string, mail: Mail) {
     return { shadowRunId: job.id, receivedAt: job.received_at };
   }
   if (job.status === "failed") throw new RunFailure("input");
+  if (job.ordinary) {
+    if (!await completeDelivery(owner, job)) throw new Error("Ordinary delivery pending");
+    return { shadowRunId: job.id, receivedAt: job.received_at };
+  }
   return "queued";
 }
 

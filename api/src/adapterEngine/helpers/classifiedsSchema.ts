@@ -11,7 +11,9 @@ function params(properties: object, required = Object.keys(properties)) {
 
 export const classifiedParams = {
   parseMoneyParams: params({ field, locale, currency, symbols: literals, qualifiers: literals }, ["field", "locale", "currency"]),
-  parseQuantityParams: params({ field, locale, unit: { enum: ["km", "PS", "kW"] } }),
+  parseQuantityParams: params({ field, locale, unit: { enum: ["km", "PS", "kW", "squareMetres", "rooms"] }, words: literals }, ["field", "locale", "unit"]),
+  postalAddressParams: params({ field, part: { enum: ["street", "postcode", "locality"] }, postcodeDigits: { type: "integer", minimum: 1, maximum: 10 } }),
+  mapTokenParams: params({ field, table: { type: "array", minItems: 1, maxItems: 16, items: params({ from: literal, to: literal }) } }),
   specLineParams: params({ field, part: { enum: ["registration", "km", "powerPS", "powerKW", "fuel", "consumption", "co2", "emissionClass"] } }),
   monthYearParams: params({ field, prefix: literal, formats: { type: "array", minItems: 1, maxItems: 2,
     items: { enum: ["MM/YYYY", "M/YYYY"] } }, precision: { const: "month" } }, ["field", "precision"]),

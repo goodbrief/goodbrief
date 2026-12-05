@@ -181,12 +181,25 @@ reads the source redirect. The target receives a rate-limited public DNS check o
 and `canonicalUrl`. The key must occur once and contain 1–64 ASCII digits or, for `alnum`, letters and digits.
 The canonical URL retains only the listed query names in policy order, including the key, and drops the fragment.
 
+For an embedded destination, set `resolveLinks.params.embeddedDestination` to an exact
+tracker `origin` and a literal `pathPrefix` ending in a slash. The first segment after the
+prefix is a percent-encoded absolute HTTPS URL. The worker decodes it once and checks
+the destination against the origin, prefix and forbidden-path rules. A match against
+`canonical.path` or one of up to eight `canonical.paths` verifies the identity locally.
+Only the canonical origin and path are retained as the link. Offline verification charges
+the scoped destination quota and makes zero DNS or HTTP requests. Other allowed destinations
+start the usual public-address-checked GET chain at the decoded URL.
+
 ### Offline listing view
 
 A version 1 definition may also declare `view.listing`. Its own `version: 1`,
 `label` and `card.title` are required. Card slots reference declared fields.
 Title and subtitle take text or enum fields, price takes a numeric or money
-field, and link and image take URL fields. Up to eight fields can supply badges.
+field, and link and image take URL fields. The listing alert example binds a locality
+contains filter, transaction enum and numeric ranges for area, rooms and price. Its Swiss
+money grammar accepts grouped amounts and whole-currency suffixes such as `CHF 1’250.–`.
+A qualifier-only price displays its label and falls outside amount ranges. Area labels use
+m², m2 or qm. Room labels use literal unit words and accept decimal or half-room notation. Up to eight fields can supply badges.
 The optional icon is `list`, `tag` or `grid`.
 
 ```json
@@ -270,6 +283,8 @@ warning-only count comparison.
 | `parseMoney`, `moneyAmount` | Parse a locale-specific amount with a declared currency, literal symbols and optional qualifiers. A qualifier alone retains its label and has a null amount. `moneyAmount` projects unqualified amounts in the requested currency. A range predicate followed by `count` gives the coverage of numeric prices. |
 | `parseQuantity`, `specLine` | Require the declared unit for a quantity. The German spec-line grammar recognizes mileage, PS, kW, fuel, registration, litres/100 km, CO₂ in g/km and emission class. Decimal commas stay in the number. Unknown or conflicting tokens produce a field diagnostic. |
 | `euroClass` | Read a complete Euro emissions label from an earlier text or enum field. The saved-search definitions keep the full `emissionClass` and derive the indexed card badge `emissionClassShort`, for example `Euro 6d-TEMP`. Missing and unrecognized labels give null. |
+| `postalAddress` | Set `preserveBreaks: true` on a text column to keep HTML line breaks as newlines in the full address. Derive each of `street`, `postcode` and `locality` with `part` and `postcodeDigits`. A single postcode/locality line omits the street. |
+| `mapToken` | Map the first configured literal with Unicode word boundaries to a declared enum value. Read a label or a text field populated by `fromInput: "subject"`. |
 | `monthYear`, `datePart` | Accept a month/year with an optional literal prefix. A `month` field holds YYYY-MM. Extract the calendar year for cohort grouping. |
 | `titleTruncated` | Flag a terminal ellipsis. A text field with `format: "literal"` preserves the supplied title, including whitespace. |
 | `bucketFloor`, `ratio` | Floor a numeric field to a multiple of a positive size. A ratio accepts zero to eight decimals and defaults to rounding. With `zero: "null"`, a zero denominator gives null and a zero numerator over a nonzero denominator gives zero. |
@@ -397,6 +412,13 @@ and error class. Later failures refresh that row. Its details contain the bindin
 ID and class. If incident storage fails, the shadow run still records its class.
 A paused binding or a failed active delivery stops before ordinary crawler or AI work.
 
+A newsletter can declare `notApplicable.subject` and/or `notApplicable.body`, each with
+one to eight case-sensitive literal markers of up to 128 characters. Within the sender
+scope, any marker in the subject or sanitized body text selects ordinary delivery before
+listing matching or zero-count reconciliation. Both active and shadow modes retain the
+decision under the delivery key. Shadow also stores the preview. Unknown templates
+still follow the existing failure policy.
+
 ### Database operator migration
 
 A fresh database restored from `tools/dev/schema.sql` includes the tables. The
@@ -468,7 +490,7 @@ card index. A `latestPerListing` statistic uses only resolved identities and
 selects the latest dated row per key. An `observations` statistic also includes
 pending cards. Existing `identity.fields` definitions retain their preview deduplication.
 
-When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. In active mode, transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three the worker publishes verified cards and keeps the rest as observations only. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
+When the pin declares both `resolveLinks` and `resolved.listingId`, the worker resolves the declared `detailLink` URL field, or `link` if the definition omits a URL-typed `detailLink`. Credentialless GETs obey the origin, path, public-address and redirect checks, the lower of 8 KiB and the definition’s byte limit, a batch deadline and the run’s remaining request budget. Each hop debits the owner, definition and destination quotas. Duplicate links share one result per batch, and retries and replays reuse verified IDs for that observation. Policy failures stay pending. In active mode, transport failures (including timeouts and 5xx) and rate limits retry after one and two minutes. On claim three only verified cards create records. Issue articles also show a link-free Pending entry for each remaining observation. Shadow performs the same checks and saves its preview and counts (`resolved`, `unresolved`, `retried` and `linkFailures`) without publishing adapter records or articles.
 
 The resolver stores the canonical URL alongside its verified listing ID in observation
 resolution and record fields under the server-owned key `$canonicalUrl`. Definitions
@@ -486,6 +508,8 @@ pinned request budget and uses the usual quotas, deadline and three-claim ceilin
 During repair, run counts describe the current pass. The first repair preserves
 the original delivery counts in `checkpoint.deliveryCounts`. Repeated requests
 for the same terminal generation cannot start another pass.
+Issue rendering uses the configured card display fields for pending observations.
+A successful repair replaces the pending entry in its original position with one canonical link.
 The worker reuses the original issue, observation and record IDs. Untargeted cron
 continues to consume queued work. [Complete listing alert definition](../api/src/adapterEngine/examples/listing-alert.definition.json)
 

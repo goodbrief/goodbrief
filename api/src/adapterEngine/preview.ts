@@ -1,11 +1,12 @@
 import { identity, sourceField } from "./identity.js";
+import { trackerField, extractedUrl } from "./embeddedDestination.js";
 import { coerce } from "./coerce.js";
-import { extractRows } from "./extract.js";
+import { bodyHasMarker, extractRows } from "./extract.js";
 import { DefinitionError, limits, PreviewLimit } from "./limits.js";
 import { parseDate } from "./helpers/dates.js";
 import { expectedCards } from "./helpers/reconcile.js";
 import { malformed } from "./helpers/classifieds.js";
-import { matchesEnvelope } from "./match.js";
+import { matchesEnvelope, matchesSender } from "./match.js";
 import { allowedUrl, normalizeNetwork } from "./network.js";
 import { checkJson } from "./schema.js";
 import type { Definition, PreviewDeps, PreviewInput, PreviewResult, Value } from "./types.js";
@@ -26,6 +27,14 @@ function validInput(input: PreviewInput, allowMissingBody: boolean) {
     (input.baseUrl === undefined || (typeof input.baseUrl === "string" && input.baseUrl.length <= limits.value));
 }
 
+// The webhook and replay classify the same bounded, pinned input. No transport is used.
+export function isNotApplicable(def: Definition, input: PreviewInput) {
+  const rule = def.notApplicable;
+  if (!rule || !validInput(input, true) || input.kind !== "newsletter" || !matchesSender(def.match, input.sender)) return false;
+  if (rule.subject?.some(s => input.subject.includes(s))) return true;
+  return !!(input.body && rule.body && bodyHasMarker(input.body, !!def.extract.html, rule.body));
+}
+
 function outputLength(value: Value) {
   if (typeof value === "string") return value.length;
   if (Array.isArray(value)) return value.reduce((total, entry) => total + entry.length, 0);
@@ -42,9 +51,13 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
   const extraction = { result, extracted: 0 };
   if (def.kind === "editorialDefaults") return extraction;
   // Legacy public previews omit classification. Every bound run needs a publication decision.
-  const publicationRules = !!(def.emptyResult || def.publish?.mode);
+  const publicationRules = !!(def.emptyResult || def.publish?.mode || def.notApplicable);
   const classify = purpose === "ingestion" || publicationRules || !!(def.extract.html?.layouts || def.extract.expectedCount);
   const classifyHtml = classify && !!def.extract.html;
+  if (isNotApplicable(def, input)) {
+    result.outcome = "notApplicable";
+    return extraction;
+  }
   if (!validInput(input, classifyHtml)) {
     result.warnings.push("Invalid or oversized preview input");
     return extraction;
@@ -72,10 +85,11 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
     result.warnings.push("Base URL outside network policy");
     return extraction;
   }
+  const tracker = trackerField(def);
   const rule = def.emptyResult;
   const { rows, matched, markerFound, linksPresent } = extractRows(input.body, def.extract,
     rule?.when === "marker" ? rule.marker : undefined,
-    zeroRule === "whenLinksPresent" ? href => !!allowedUrl(policy, href, base) : undefined);
+    zeroRule === "whenLinksPresent" ? href => !!extractedUrl(policy, href, base, tracker?.prefix) : undefined);
   if (bodyMismatch) {
     result.outcome = promised || linksPresent ? "unexpectedZero" : "unrecognizedTemplate";
     if (result.outcome === "unexpectedZero") result.warnings.push("No items extracted from expected bulletin");
@@ -113,7 +127,7 @@ function preview(definition: unknown, input: PreviewInput, deps: PreviewDeps, pu
         raw = input[field.fromInput];
         if (field.fromInput === "receivedAt" && raw !== undefined && !parseDate(raw)) raw = malformed;
       }
-      const value = coerce(field, raw, policy, base, !!source || field.filterable);
+      const value = coerce(field, raw, policy, base, !!source || field.filterable, tracker);
       if (value !== undefined) {
         valueLength += outputLength(value);
         if (valueLength > limits.outputChars) throw new PreviewLimit("Preview value limit exceeded");
