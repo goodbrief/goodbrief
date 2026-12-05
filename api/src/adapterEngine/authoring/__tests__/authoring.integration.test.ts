@@ -98,7 +98,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner adapter review on Pos
     const id = await owner(), call = client(id), binding = await feed(id);
     const input = { kind: "newsletter" as const, sender: "first@example.com", subject: "Bulletin",
       body: "Desk | https://example.com/listings/desk" };
-    const fixtures = { positive: [input], negative: [{ ...input, sender: "other@example.com" }] };
+    const fixtures = { positive: [input], negative: [{ ...input, sender: "other@mail.example" }] };
     const first = await tested(call, { candidate: classifieds, samples: fixtures });
     const initial = { ...first.intent, binding };
     const shadow = await call("confirm", { intent: initial, receipt: await mint(call, initial) });
