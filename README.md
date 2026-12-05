@@ -6,7 +6,7 @@ GoodBrief collects articles and documents, organizes them into a searchable libr
 and runs customizable workflows for research, monitoring and recaps. Its MCP
 server gives authorized clients access to library data and workflow tools.
 
-The hosted app is invite-only. You can install GoodBrief in your own Google Cloud
+You can install GoodBrief in your own Google Cloud
 project. Use the [install guide](docs-site/src/content/docs/self-host/install-guide.md)
 or paste the [coding-agent prompt](docs-site/src/content/docs/self-host/install-prompt.md)
 from a checkout of the public commit you want to run.

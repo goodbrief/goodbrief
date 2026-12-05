@@ -1,10 +1,10 @@
 ---
 title: "How do I read my first feed?"
-description: "Preview, follow, sync and tag an ordinary RSS feed with an approved account."
-answer: "The hosted reader is invite-only. With an approved account you can preview a public feed, follow it and read the saved items before supplying a model key."
+description: "Preview, follow and sync an RSS feed on your GoodBrief installation, then tag a saved article."
+answer: "Use the reader on your installation to preview and follow a public feed. Once it syncs, you can read and tag the saved articles before supplying a model key."
 ---
 
-1. Sign into the reader with your verified, approved account. Open **Add Feed**, enter a reachable RSS or Atom URL and preview its items.
+1. Sign in to the reader on your GoodBrief installation. Open **Add Feed**, enter a reachable RSS or Atom URL and preview its items.
 2. Follow the feed using direct retrieval. Sync the source or wait for its next eligible check. Open the source in the reader and compare a saved article’s title with the preview.
 3. Open the article, add a tag and select that tag in the library. If no items appear, check the source’s sync outcome in [Source Health](/operations/source-health/). An unchanged feed can return no new articles.
 4. For multiple subscriptions, review the parsed feed list and categories before importing an OPML file.
