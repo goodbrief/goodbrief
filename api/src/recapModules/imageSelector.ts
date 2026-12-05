@@ -1,3 +1,4 @@
+import { parseRecapAttachmentPath } from "../lib/recapAttachmentPath.js";
 import { inertDom } from "../lib/inertDom.js";
 import { imageApiOrigin } from "../lib/publicOrigins.js";
 import { cacheImageViaDirectFetch } from "../lib/imageCache.js";
@@ -29,7 +30,8 @@ function photos(selector:ImageSelector,item:RecapItem,source:ImageSelector["from
         return url?[{url}]:[];
       }finally{dom.window.close();}
     }
-    case "attachments":return Array.isArray(item.attachments)?item.attachments.slice(0,100).filter(a=>typeof a?.url==="string"&&/^image\/(?:png|jpeg|webp|gif)$/.test(a.mime_type)).map(a=>({url:a.url,alt:a.file_name})):[];
+    case "attachments":
+      return Array.isArray(item.attachments) ? item.attachments.filter(a => typeof a?.url === "string" && parseRecapAttachmentPath(a.url)) : [];
     case "record_field":{
       if(!allowedRecordPath(selector.record_field))return [];
       const value=readField(item.record??{},selector.record_field);
@@ -49,12 +51,12 @@ export function selectImages(selector:ImageSelector,items:RecapItem[], html=true
         const position=index++;
         if(!photo.url || photo.url.length>2048)continue;
         let url:URL;
-        try{url=new URL(photo.url);}catch{continue;}
+        try{url=source==="attachments" ? new URL(photo.url,imageApiOrigin()) : new URL(photo.url);}catch{continue;}
         if(!["https:","http:"].includes(url.protocol)||url.username||url.password||url.hash||
           selector.host_allow&&!selector.host_allow.includes(url.hostname)||selector.dedupe==="url"&&seen.has(url.href))continue;
-        if(selector.filter&&!evaluatePredicate(selector.filter,{...photo,index:position}))continue;
+        if(selector.filter&&!evaluatePredicate(selector.filter,{...photo,url:url.href,index:position}))continue;
         const caption=selector.caption_template?renderTemplate(selector.caption_template,[{...photo,title:item.title,source:item.feed_title}],true,html):photo.caption;
-        selected.push({url:url.href,caption,alt:photo.alt||item.title,portrait:photo.portrait??(photo.height&&photo.width?photo.height>photo.width:undefined)});
+        selected.push({url:source==="attachments"?photo.url:url.href,caption,alt:photo.alt||item.title,portrait:photo.portrait??(photo.height&&photo.width?photo.height>photo.width:undefined)});
         seen.add(url.href);total++;
         if(selected.length>=selector.max_per_item||total>=selector.max_total)break;
       }
@@ -66,16 +68,23 @@ export function selectImages(selector:ImageSelector,items:RecapItem[], html=true
 }
 export async function cachedVisuals(selector:ImageSelector,items:RecapItem[],cache=cacheImageViaDirectFetch) {
   const results=new Map<string,RecapVisuals>();
+  let warning: string | undefined;
   for(const [id,selected] of selectImages(selector,items,false)){
     const photos:RecapPhoto[]=[];
     for(const photo of selected){
+      if (parseRecapAttachmentPath(photo.url)) {
+        photos.push(photo);
+        continue;
+      }
       const url=new URL(photo.url);
       try{
         const cached=/^\/api\/storage\/cached-image\/[a-f0-9]{40}\.(jpg|jpeg|webp|png|gif)$/.test(url.pathname)&&!url.search&&url.origin===imageApiOrigin();
         photos.push({...photo,url:cached?photo.url:await cache(photo.url)});
-      }catch{console.warn("Recap module image unavailable");}
+      } catch {
+        warning = "Some images unavailable";
+      }
     }
     if(photos.length)results.set(id,{imageUrl:photos[0].url,imageUrls:photos.map(p=>p.url),...(selector.mode==="gallery"?{gallery:photos}:{})});
   }
-  return results;
+  return { visuals: results, warning };
 }

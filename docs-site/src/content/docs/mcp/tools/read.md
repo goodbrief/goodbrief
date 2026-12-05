@@ -1594,6 +1594,12 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                       {
                         "type": "object",
                         "properties": {
+                          "selection": {
+                            "enum": [
+                              "shared",
+                              "explicit"
+                            ]
+                          },
                           "locations": {
                             "type": "array",
                             "items": {
@@ -1680,6 +1686,12 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                       {
                         "type": "object",
                         "properties": {
+                          "selection": {
+                            "enum": [
+                              "shared",
+                              "explicit"
+                            ]
+                          },
                           "tickers": {
                             "type": "array",
                             "items": {
@@ -2084,7 +2096,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: 0250f8d177f4f7f341b8fffd18449a41909e8effe0bce0b60647586fe866a312 -->
+<!-- Discovery fingerprint: 50cfa475a6eaa1400519e773a3b19ff40723b8ee1bcd49c33eb4fea3eacc3d56 -->
 
 ## recap_get_edition
 
@@ -2660,6 +2672,12 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                       {
                         "type": "object",
                         "properties": {
+                          "selection": {
+                            "enum": [
+                              "shared",
+                              "explicit"
+                            ]
+                          },
                           "locations": {
                             "type": "array",
                             "items": {
@@ -2746,6 +2764,12 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                       {
                         "type": "object",
                         "properties": {
+                          "selection": {
+                            "enum": [
+                              "shared",
+                              "explicit"
+                            ]
+                          },
                           "tickers": {
                             "type": "array",
                             "items": {
@@ -3150,7 +3174,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: 060ad66c0aee539b097b9c5139d6ce6e20215de5beaf70bc57fa522baa25c849 -->
+<!-- Discovery fingerprint: ead38da6b0f4b66a54d32094aeba62e07e8247c7a27d94bfbb2af67320232a9b -->
 
 ## search
 

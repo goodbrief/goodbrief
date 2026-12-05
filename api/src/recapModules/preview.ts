@@ -1,3 +1,4 @@
+import { widgetSelectionForEdit } from "./widgetSelection.js";
 import { fetchRecapCandidates } from "../lib/recapCandidates.js";
 import { compareRecapCandidates } from "../lib/feedRecapPolicy.js";
 import { loadRecapDeduplication } from "../lib/recapDeduplication.js";
@@ -35,11 +36,11 @@ export async function previewEdition(uid:string,editionIdOrDraft:string|EditionD
   const edition=draft?validateEdition(draft.edition):saved;
   if(draft&&(!Array.isArray(draft.modules)||draft.modules.length>40))capacity();
   const savedModules=saved?await s.modules(saved.id):[];
-  const modules=draft?draft.modules.map(m=>validateModule(m)):savedModules;
+  const modules=draft?draft.modules.map(m=>validateModule(widgetSelectionForEdit(m,savedModules.find(saved=>saved.key===m?.key)))):savedModules;
   if(new Set(modules.map(m=>m.key)).size!==modules.length)invalid("Duplicate module key");
   for(const m of modules)await s.ownedInputs(m.inputs);
   const {pool,end}=await previewPool(uid,prefs,options.window,[...modules,...savedModules]);
-  const ctx={language:prefs.recap_output_language,deduplication:await loadRecapDeduplication(uid,edition.key,edition,end)};
+  const ctx={widgetPreferences:prefs,language:prefs.recap_output_language,deduplication:await loadRecapDeduplication(uid,edition.key,edition,end)};
   const result=composeRecapPrompt(edition,modules,pool,ctx);
   const baseline=saved?composeRecapPrompt(saved,savedModules,pool,{...ctx,deduplication:await loadRecapDeduplication(uid,saved.key,saved,end)}).system:legacyPrompt(edition.key,prefs,pool,ctx);
   return {system_prompt:result.system,user_message_preview:result.user.slice(0,20000),prompt_diff_vs_saved:promptDiff(baseline,result.system),

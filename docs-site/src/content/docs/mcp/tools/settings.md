@@ -665,6 +665,12 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "locations": {
                   "type": "array",
                   "items": {
@@ -751,6 +757,12 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "tickers": {
                   "type": "array",
                   "items": {
@@ -1143,7 +1155,7 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: 5666e09fa0f53450d2bbb4da70fa09d1eb4b3c72f49239b4d359f8679b4e2c2a -->
+<!-- Discovery fingerprint: 840c327dfe682ac16287a21869870d2dd54465e77aafa34974dcac2e329ee62c -->
 
 ## delete_recap_edition
 
@@ -1908,6 +1920,12 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "locations": {
                   "type": "array",
                   "items": {
@@ -1994,6 +2012,12 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "tickers": {
                   "type": "array",
                   "items": {
@@ -2386,7 +2410,7 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: a0d41ddd09f416a06e165a326ba28b3a1a8b1f8108143909eb6dfde32ae8bed8 -->
+<!-- Discovery fingerprint: 323d8c17fe3ed8750da5754f6651ce00e4401bb68b8f7061cc548804a74df1b2 -->
 
 ## recap_delete_edition
 
@@ -3272,6 +3296,12 @@ Patch supplied module fields, including widget_config, at the version returned b
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "locations": {
                   "type": "array",
                   "items": {
@@ -3358,6 +3388,12 @@ Patch supplied module fields, including widget_config, at the version returned b
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "tickers": {
                   "type": "array",
                   "items": {
@@ -3751,7 +3787,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: 21b1ee2d87f4c99a268aa1793568413f2044ce63e20d7fc449cb111dfef41d42 -->
+<!-- Discovery fingerprint: 493f22e6c2d489b935d99f53ba34c5ccf2cab5bc9578507d87842ea84405e03a -->
 
 ## reorder_recap_modules
 
@@ -4646,6 +4682,12 @@ Patch supplied module fields, including widget_config, at the version returned b
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "locations": {
                   "type": "array",
                   "items": {
@@ -4732,6 +4774,12 @@ Patch supplied module fields, including widget_config, at the version returned b
             {
               "type": "object",
               "properties": {
+                "selection": {
+                  "enum": [
+                    "shared",
+                    "explicit"
+                  ]
+                },
                 "tickers": {
                   "type": "array",
                   "items": {
@@ -5125,7 +5173,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: 7297ae42cf3eb5b654ea0163bdf4ddcf77d126634e1e129fa1ac4dedaa79b361 -->
+<!-- Discovery fingerprint: 4140d64b7314dc10061ff969f042422b8d3b3d9f273f4cc3b65b9b8c4769b5da -->
 
 ## update_user_settings
 

@@ -14,6 +14,42 @@ const open=(url="/?view=whatsnew")=>render(<MemoryRouter initialEntries={[url]}>
 beforeEach(()=>{vi.clearAllMocks();mocks.patch.mockReset();mocks.get.mockResolvedValue([row]);mocks.post.mockResolvedValue({results:[{status:"ok"}]});vi.stubGlobal("IntersectionObserver",class{observe(){}disconnect(){}});});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 describe("What's New feed layout",()=>{
+  const location = (city: string) => [{ city, days: [{ label: "Mon", min: 1, max: 4, emoji: "☀️" }] }];
+  const quotes = (label: string) => [{ label, price: "10", timeframe: "1d", change1: null }];
+  const weather = location("Legacy forecast"), stocks = quotes("Legacy quote");
+  it.each(["list", "permalink"])("renders the stored module order around prose in the %s", async view => {
+    const widgets = [
+      { key: "last", renderer: "weather", placement: "end", data: location("Closing forecast") },
+      { key: "first", renderer: "markets", placement: "header", data: quotes("Opening quote") },
+      { key: "after", renderer: "markets", placement: "after_body", data: quotes("Later quote") },
+      { key: "second", renderer: "weather", placement: "header", data: location("Opening forecast") },
+      { key: "body", renderer: "markets", placement: "body", data: quotes("Body quote") },
+    ];
+    const saved = { ...row, read_at: null, content: JSON.stringify({ text: "Module prose", refs: [], widgets, weather, stocks }) };
+    mocks.get.mockResolvedValue(view === "list" ? [saved] : saved);
+    open(view === "list" ? "/" : "/?digest=brief");
+    await screen.findByText("Opening quote");
+    const sequence = ["Opening quote", "Opening forecast", "Module prose", "Body quote", "Later quote", "Closing forecast"];
+    sequence.slice(1).forEach((label, index) => {
+      expect(screen.getByText(sequence[index]).compareDocumentPosition(screen.getByText(label)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+    expect(screen.queryByText("Legacy forecast")).toBeNull();
+    expect(screen.queryByText("Legacy quote")).toBeNull();
+  });
+  it.each([true, false])("uses legacy bottom fields only when the widget snapshot is absent (%s)", async legacy => {
+    const content = JSON.stringify({ text: "Sample prose", refs: [], weather, stocks, ...(legacy ? {} : { widgets: [] }) });
+    mocks.get.mockResolvedValue([{ ...row, content, read_at: null }]);
+    open();
+    const prose = await screen.findByText("Sample prose");
+    if (legacy) {
+      const forecast = screen.getByText("Legacy forecast");
+      expect(prose.compareDocumentPosition(forecast) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(forecast.compareDocumentPosition(screen.getByText("Legacy quote")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } else {
+      expect(screen.queryByText("Legacy forecast")).toBeNull();
+      expect(screen.queryByText("Legacy quote")).toBeNull();
+    }
+  });
   it('reports queued custom work as pending, never as completed or failed',async()=>{
     mocks.post.mockResolvedValueOnce({results:[{status:'queued'}]});
     open();await screen.findByRole('button',{name:'Morning briefing'});

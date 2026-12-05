@@ -1,3 +1,5 @@
+import { RecapImage } from "./RecapImage";
+import { placedRecapWidgets } from "../../api/src/lib/recapWidgetOrder";
 import { civilClock } from "../../api/src/lib/civilTime";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
@@ -102,10 +104,8 @@ export function RecapGallery({ items }: { items: GalleryPhoto[] }) {
         <span key={ri} className={row.length === 2 ? "grid grid-cols-2 gap-2" : "block"}>
           {row.map((it) => (
             <span key={it.url} className="block">
-              <img src={it.url} alt={it.alt || it.caption || ""} loading="lazy" className="block w-full h-auto rounded-md" />
-              {it.caption && (
-                <span className="block text-[11px] text-muted-foreground mt-1 leading-snug">{it.caption}</span>
-              )}
+              <RecapImage src={it.url} alt={it.alt || it.caption || ""} loading="lazy" className="block w-full h-auto rounded-md"
+                caption={it.caption && <span className="block text-[11px] text-muted-foreground mt-1 leading-snug">{it.caption}</span>} />
             </span>
           ))}
         </span>
@@ -138,6 +138,9 @@ interface DigestData {
   title?: string;
   text: string;
   refs: ArticleRef[];
+  widgets?: ({ key: string; placement: string } & (
+    { renderer: "weather"; data: WeatherData[] } | { renderer: "markets"; data: StockData[] }
+  ))[];
   weather?: WeatherData[];
   stocks?: StockData[];
   input_budget?: import("./RecapInputDetails").RecapInputCoverage;
@@ -176,7 +179,7 @@ interface Digest {
 function parseDigestContent(raw: string): DigestData {
   try {
     const parsed = JSON.parse(raw);
-    if (parsed.text && parsed.refs) return parsed;
+    if (typeof parsed.text === "string" && Array.isArray(parsed.refs)) return parsed;
   } catch {
     // Legacy plain text format
   }
@@ -369,6 +372,17 @@ function StockSection({ data }: { data: StockData[] }) {
       </div>
     </div>
   );
+}
+
+function RecapWidgets({ data, header = false }: { data: DigestData; header?: boolean }) {
+  if (!Array.isArray(data.widgets)) return header ? null : <>
+    {data.weather && <WeatherSection data={data.weather} />}
+    {data.stocks && <StockSection data={data.stocks} />}
+  </>;
+  return <>{placedRecapWidgets(data.widgets, header).map(widget =>
+    widget.renderer === "weather" ? <WeatherSection key={widget.key} data={widget.data} />
+    : widget.renderer === "markets" ? <StockSection key={widget.key} data={widget.data} /> : null
+  )}</>;
 }
 
 const PAGE_SIZE = 15;
@@ -740,6 +754,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                   </div>
                 )}
 
+                <RecapWidgets data={digest.data} header />
                 <div className="max-w-[110ch] text-sm text-foreground leading-relaxed space-y-1">
                     {digest.data.text.split("\n").map((line, i) => {
                       if (!line.trim()) return null;
@@ -792,7 +807,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                                   }}
                                 >
                                   {thumbs.map((u) => (
-                                    <img
+                                    <RecapImage
                                       key={u}
                                       src={u}
                                       alt=""
@@ -833,7 +848,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                               }}
                             >
                               {thumbs.map((u) => (
-                                <img
+                                <RecapImage
                                   key={u}
                                   src={u}
                                   alt=""
@@ -848,8 +863,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                       );
                     })}
                   </div>
-                {digest.data.weather && <WeatherSection data={digest.data.weather} />}
-                {digest.data.stocks && <StockSection data={digest.data.stocks} />}
+                <RecapWidgets data={digest.data} />
 
                 </div> : <p className="line-clamp-3 max-w-[110ch] text-sm leading-relaxed text-article-excerpt"><RichText text={recapPreview(digest.data.text)} refs={digest.data.refs} onOpenArticle={onOpenArticle}/></p>}
 

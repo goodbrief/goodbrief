@@ -1,3 +1,4 @@
+import { widgetSelectionForEdit } from "./widgetSelection.js";
 import { moduleTypeCatalog } from "./registry.js";
 import { RecapStore, write, editionInput, moduleInput, conflict } from "./store.js";
 import { invalid, type Actor, type EditionInput, type ModuleInput, type RecapEdition, type RecapModule, type InputBinding, type WidgetConfig, type ImageSelector } from "./types.js";
@@ -42,7 +43,7 @@ export function deleteEdition(uid:string,id:string,actor:Actor){
 }
 export async function insertModule(s:RecapStore,editionId:string,input:ModuleInput,actor:Actor) {
   const modules=await s.modules(editionId);
-  const row=await s.saveModule(editionId,{position:(modules.at(-1)?.position??-1)+1,...input});
+  const row=await s.saveModule(editionId,{position:(modules.at(-1)?.position??-1)+1,...widgetSelectionForEdit(input)});
   await s.audit(editionId,row.id,"create_module",null,row,actor);
   return row;
 }
@@ -51,7 +52,7 @@ async function patchModule(s:RecapStore,id:string,patch:Partial<ModuleInput>,act
   const before=await s.module(id);
   if(expected)expectVersion(before.version,expected.version);
   checkPatch(patch);
-  const after=await s.saveModule(before.edition_id,{...moduleInput(before),...patch},id);
+  const after=await s.saveModule(before.edition_id,{...moduleInput(before),...widgetSelectionForEdit(patch,before)},id);
   await s.audit(before.edition_id,id,"update_module",before,after,actor);
   return after;
 }

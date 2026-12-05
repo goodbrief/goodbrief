@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UserPreferences } from "../lib/userPreferences.js";
+import { resolveWidgetSelection, widgetSelectionForEdit } from "./widgetSelection.js";
 import { planLegacy } from "./legacyImport.js";
 import type { LegacySeed } from "./types.js";
 
@@ -45,8 +46,8 @@ describe("legacy widget import", () => {
       recap_extras, market_watchlist: { tickers: [saved, watched] }, market_tickers: [seeded],
       weather: { locations: [place, { ...place, id: "second" }] },
     }, {}, "evening")).toMatchObject([
-      { key: "weather", enabled: true, widget_config: { locations: all ? [place, { ...place, id: "second" }] : [place], forecastDays: 2 } },
-      { key: "markets", enabled: true, widget_config: { tickers: all ? [saved, watched] : [watched], timeframe: "1w", timeframe2: "ytd" } },
+      { key: "weather", enabled: true, widget_config: { selection: all ? "shared" : "explicit", locations: all ? [place, { ...place, id: "second" }] : [place], forecastDays: 2 } },
+      { key: "markets", enabled: true, widget_config: { selection: all ? "shared" : "explicit", tickers: all ? [saved, watched] : [watched], timeframe: "1w", timeframe2: "ytd" } },
     ]);
   });
 
@@ -68,5 +69,28 @@ describe("legacy widget import", () => {
     }, {}, "weekly")).toMatchObject([
       { key: "weather", enabled: false }, { key: "markets", enabled: false },
     ]);
+  });
+});
+
+describe("edition widget selection", () => {
+  it("preserves an explicit list even when it matched every entry at import", () => {
+    const [weather, markets] = widgets({
+      recap_extras: { morning: {
+        weather: { enabled: true, locations: [place.id] },
+        stocks: { enabled: true, tickers: [watched.symbol] },
+      } },
+      weather: { locations: [place] }, market_watchlist: { tickers: [watched] },
+    });
+    expect(resolveWidgetSelection("weather", weather.widget_config, {})).toMatchObject({ selection: "explicit", locations: [place] });
+    expect(resolveWidgetSelection("markets", markets.widget_config, {})).toMatchObject({ selection: "explicit", tickers: [watched] });
+  });
+
+  it("lets an editor clear an edition list or return it to shared", () => {
+    const [weather] = widgets({ weather: { locations: [place] } });
+    const cleared = widgetSelectionForEdit({ ...weather, widget_config: { ...weather.widget_config, locations: [] } }, weather);
+    const prefs = { weather: { locations: [place] } };
+    expect(resolveWidgetSelection("weather", cleared.widget_config, prefs)).toMatchObject({ selection: "explicit", locations: [] });
+    const shared = widgetSelectionForEdit({ ...cleared, widget_config: { ...cleared.widget_config, selection: "shared" } }, cleared);
+    expect(resolveWidgetSelection("weather", shared.widget_config, prefs)).toMatchObject({ selection: "shared", locations: [place] });
   });
 });

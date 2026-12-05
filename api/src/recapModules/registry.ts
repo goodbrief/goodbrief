@@ -31,10 +31,11 @@ export const selectorSchema = obj({from:array(choice(imageSources),6,1,true),rec
 export const scheduleSchema = obj({hour:num(0,23),days:array(num(0,6),7,0,true)},["hour","days"]);
 export const editionSchema = obj({key:slug,label:str(160,1),enabled:bool,schedule:nullable(scheduleSchema),email_enabled:bool,period_mode:choice(["default","since_last_run"]),deduplicate:bool,model:nullable(str(200,1))},["key","label"]);
 const time = choice(["1d","1w","ytd","5y"]);
-export const weatherSchema = obj({locations:array(obj({id:str(128,1),city:str(160,1),lat:num(-90,90,"number"),lon:num(-180,180,"number"),
+const selection = choice(["shared", "explicit"]);
+export const weatherSchema = obj({selection,locations:array(obj({id:str(128,1),city:str(160,1),lat:num(-90,90,"number"),lon:num(-180,180,"number"),
   waterTemp:obj({type:choice(["marine","alplakes"]),lake:{type:"string",pattern:"^[a-zA-Z0-9_-]{1,100}$"}},["type"])},["id","city","lat","lon"]),50),
   forecastDays:num(1,7),metrics:array(choice(["sunshine","precipitation","wind","uv","waterTemp"]),5,0,true)},["locations"]);
-export const marketSchema = obj({tickers:array(obj({symbol:str(40,1),label:str(120),type:str(40),offHoursMode:choice(["auto","off","custom"]),futuresSymbol:str(40)},["symbol","label"]),50),timeframe:time,timeframe2:nullable(time)},["tickers"]);
+export const marketSchema = obj({selection,tickers:array(obj({symbol:str(40,1),label:str(120),type:str(40),offHoursMode:choice(["auto","off","custom"]),futuresSymbol:str(40)},["symbol","label"]),50),timeframe:time,timeframe2:nullable(time)},["tickers"]);
 const custom = {anyOf:[obj({registry_id:slug,version:num(1,2147483647)},["registry_id","version"]),
   obj({declarative:obj({filter:pred,selector:selectorSchema,template:str(20000,1),prompt_snippet:str(20000,1)})},["declarative"])]};
 export const moduleSchema = obj({key:slug,title:str(160,1),emoji:nullable(str(32)),kind:choice(Object.keys(renderers)),renderer:choice(Object.values(renderers).flat()),

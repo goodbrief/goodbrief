@@ -16,6 +16,12 @@ Use an authenticated owner session to preview the import with `POST /api/recap-m
 
 For morning and evening editions, an enabled legacy extra becomes an enabled widget only when its selection matches saved weather locations or watchlist tickers. If the legacy watchlist is absent or empty, the markets module starts disabled. Its configuration uses the first nonempty list from saved `market_tickers`, seed tickers, and adapter defaults, so the owner can enable it later. Other editions keep imported widgets disabled because legacy generation only included these extras in daily recaps.
 
+Weather and markets each store a `widget_config.selection` mode. Import keeps a copy of the selected list for editing. A legacy “all” selection uses `shared`. A legacy list of location IDs or ticker symbols uses `explicit`, even if it selected every entry at import time.
+
+Preview and generation resolve `shared` from the owner's current `weather.locations` or `market_watchlist.tickers`. Removing all entries from the shared list clears that widget's output. Older stored configs without a selection marker follow the same shared rule automatically. Forecast days, weather metrics and market timeframes remain edition settings.
+
+An `explicit` widget uses its saved locations or tickers, including an empty list. Adding a widget with a manually chosen list or editing an edition's list creates an explicit selection. Editing only display options preserves the binding. To resume following the shared preferences, save the config with `selection` set to `shared`.
+
 ## Compatibility and down
 
 Set `RECAP_MODULES=off` on both the API and the background recap worker to resume generation from legacy preferences. This switch preserves the edition, module and revision records.

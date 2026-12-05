@@ -22,8 +22,9 @@ export interface ImageSelector {
   record_field?: string; host_allow?: string[]; filter?: Predicate;
   max_per_item: number; max_total: number; dedupe: "url"|"none"; caption_template?: string; mode: "gallery"|"thumbnails";
 }
-export type WidgetConfig = { locations: WeatherLocation[]; forecastDays?: number; metrics?: WeatherMetric[] }
-  | { tickers: TickerItem[]; timeframe?: StockTimeframe; timeframe2?: StockTimeframe|null };
+export type WidgetConfig = { selection?: "shared" | "explicit" } & (
+  { locations: WeatherLocation[]; forecastDays?: number; metrics?: WeatherMetric[] }
+  | { tickers: TickerItem[]; timeframe?: StockTimeframe; timeframe2?: StockTimeframe|null });
 export interface DeclarativeModule { filter?: Predicate; selector?: ImageSelector; template?: string; prompt_snippet?: string }
 export interface EditionInput {
   key: string; label: string; enabled?: boolean; schedule?: {hour:number; days:number[]}|null;

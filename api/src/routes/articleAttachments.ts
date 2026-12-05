@@ -7,6 +7,7 @@ import { getPool, queryOne, queryRows } from "../lib/db.js";
 import { AttachmentServiceError, createAttachmentUpload, completeAttachmentUpload } from "../lib/articleAttachmentUploads.js";
 import { AttachmentInputError, validateAttachment, extractAttachmentText, MAX_ARTICLE_ATTACHMENTS } from "../lib/articleAttachments.js";
 import { articleAttachmentBucket, cleanupArticleAttachments } from "../lib/articleAttachmentStorage.js";
+import { readRecapAttachment } from "../lib/recapAttachmentImages.js";
 import { getAttachmentPreview } from "../lib/attachmentPreview.js";
 import { cancelOcr, getOcrStatus, ocrSettings, OCR_PUBLIC_FIELDS, OcrNotFoundError, processOcr, queueOcr } from "../lib/attachmentOcr.js";
 import { OcrInputError } from "../lib/attachmentOcrInput.js";
@@ -139,6 +140,16 @@ articleAttachmentRoutes.get("/:articleId/attachments/:id/preview",async c=>{
     c.header("Cache-Control","private, no-store");
     return c.json(preview);
   } catch(e) {if(e instanceof Error && e.message==="File not found") return c.json({error:e.message},404);throw e;}
+});
+articleAttachmentRoutes.get("/:articleId/attachments/:id/recap-image", async c => {
+  c.header("Cache-Control", "private, no-store");
+  const id = c.req.param("id");
+  const image = uuid.test(id) && await readRecapAttachment(c.get("userId"), c.req.param("articleId"), id);
+  if (!image) return c.json({ error: "File not found" }, 404);
+  c.header("Content-Type", image.type);
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Content-Security-Policy", "sandbox; default-src 'none'");
+  return c.body(new Uint8Array(image.bytes));
 });
 articleAttachmentRoutes.get("/:articleId/attachments/:id/inline-image", async c => {
   const file = await ownedFile(c.req.param("articleId"), c.req.param("id"), c.get("userId"));

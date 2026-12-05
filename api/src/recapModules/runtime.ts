@@ -1,5 +1,6 @@
 import type { UserPreferences } from "../lib/userPreferences.js";
 import { fetchStockData,fetchWeatherData,type WeatherData,type StockData } from "../lib/weather-stocks.js";
+import { withRecapAttachments } from "../lib/recapAttachmentImages.js";
 import { cachedVisuals } from "./imageSelector.js";
 import { type RecapVisuals } from "../lib/recapImages.js";
 import { queryOne } from "../lib/db.js";
@@ -23,15 +24,35 @@ export async function generationEdition(uid:string,key:string,editions:RecapEdit
   if(editions.length&&key==="custom")return {edition:{key,label:"Custom",enabled:true,model:null},modules:[] as RecapModule[]};
   return null;
 }
-export async function moduleVisuals(modules:RecapModule[],claims:Record<string,number[]>,pool:RecapItem[]) {
-  const images=new Map<string,RecapVisuals>();
-  for(const m of modules){
-    const selector=m.image_selector??(m.custom_ref&&"declarative" in m.custom_ref?m.custom_ref.declarative.selector:undefined);
-    if(!selector||!claims[m.key]?.length)continue;
-    const selected=await cachedVisuals(selector,claims[m.key].map(i=>pool[i]));
-    for(const [id,v] of selected)if(!images.has(id))images.set(id,v);
+export async function moduleVisuals(uid: string, sections: ReturnType<typeof composeRecapPrompt>["imageSections"], pool: RecapItem[]) {
+  const images = new Map<string, RecapVisuals>();
+  const notes: string[] = [];
+  for (const { key, selector, indexes } of sections) {
+    let warning: string | undefined;
+    try {
+      let items = indexes.map(i => pool[i]);
+      if (selector.from.includes("attachments")) {
+        try {
+          items = await withRecapAttachments(uid, items);
+        } catch {
+          warning = "Some images unavailable";
+          items = items.map(item => ({ ...item, attachments: [] }));
+        }
+      }
+      const selected = await cachedVisuals(selector, items);
+      warning ??= selected.warning;
+      for (const [id, visual] of selected.visuals) {
+        if (!images.has(id)) images.set(id, visual);
+      }
+    } catch {
+      warning = "Image selection failed";
+    }
+    if (warning) {
+      console.warn(warning);
+      notes.push(warning + " in module " + key.slice(0, 80));
+    }
   }
-  return pool.map(item=>images.get(item.id)??{});
+  return { visuals: pool.map(item => images.get(item.id) ?? {}), notes };
 }
 export type RenderedWidget={key:string;placement:string;renderer:"weather";data:WeatherData[]}
   |{key:string;placement:string;renderer:"markets";data:StockData[]};

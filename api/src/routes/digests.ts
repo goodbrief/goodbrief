@@ -1,5 +1,8 @@
 import { composeRecapPrompt, matchesBinding } from "../recapModules/compose.js";
 import { runtimeEditions, editionPreferences, generationEdition, moduleVisuals, renderWidgets, type RenderedWidget } from "../recapModules/runtime.js";
+import { parseRecapAttachmentPath } from "../lib/recapAttachmentPath.js";
+import { recapEmailImages } from "../lib/recapAttachmentImages.js";
+import { placedRecapWidgets } from "../lib/recapWidgetOrder.js";
 import { extraCandidates } from "../recapModules/pool.js";
 import { readerOrigin } from "../lib/publicOrigins.js";
 import { userTimeZone } from "../lib/scheduleTimeZone.js";
@@ -774,12 +777,13 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const pool = [...candidateArticles, ...youtubeWithSummaries, ...podcastWithSummaries];
             const deduplication = await loadRecapDeduplication(uid, digestType, userPrefs.recaps?.[digestType], now);
             const composed = definition && composeRecapPrompt(definition.edition, definition.modules, pool, {
-              language:userPrefs.recap_output_language, deduplication, user:"",
+              widgetPreferences:userPrefs, language:userPrefs.recap_output_language, deduplication, user:"",
               defaultPrompt:customPrompt ? DEFAULT_PROMPTS.custom_topic : undefined,
             });
-            const recapVisuals = composed ? await moduleVisuals(definition.modules, composed.claims, pool) : await prepareRecapVisuals(candidateArticles);
+            const moduleImages = composed && await moduleVisuals(uid, composed.imageSections, pool);
+            const recapVisuals = moduleImages ? moduleImages.visuals : await prepareRecapVisuals(candidateArticles);
             const articleRefs = candidateArticles.map((a, i: number) => ({
-              ref: i + 1, title: a.title, source: a.feed_title || "Unknown", url: a.url, articleId: a.id,
+              ref: i + 1, title: a.title, source: a.feed_title || "Unknown", url: a.url, articleId: a.record_type === "attachment" ? String(a.parent_article_id) : a.id,
               ...recapVisuals[i],
               recapSection: definition ? undefined : a.recap_section || undefined,
             }));
@@ -982,7 +986,8 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             if (userPrefs.recaps?.[digestType]?.label) digestObj.title = userPrefs.recaps[digestType].label;
             if (digestType === "custom") digestObj.custom_options = { ...customOptions, lookbackHours: periodLookbackHours };
             if (renderedWidgets) digestObj.widgets = renderedWidgets;
-            if (composed?.notes.length) digestObj.module_notes = composed.notes;
+            const moduleNotes = [...(composed?.notes ?? []), ...(moduleImages?.notes ?? [])];
+            if (moduleNotes.length) digestObj.module_notes = moduleNotes;
             if (inputBudget) digestObj.input_budget = inputBudget;
             if (finishReason) digestObj.finish_reason = finishReason;
             if (deduplication) digestObj.deduplication = deduplication.metadata;
@@ -1047,12 +1052,11 @@ export async function sendDigestEmail(
   widgets?: RenderedWidget[],
 ) {
   try {
-    console.log(`sendDigestEmail: starting for user ${userId}, type ${digestType}, callerEmail=${callerEmail}`);
     // Use caller email from JWT if available, otherwise look up via Firebase Admin (cron path)
     let recapEmailAddr = callerEmail || null;
     if (!recapEmailAddr) {
       const { getAuth } = await import("../lib/firebase.js");
-      const fbUser = await getAuth().getUser(userId).catch((e) => { console.error("Firebase getUser fallback error:", e.message); return null; });
+      const fbUser = await getAuth().getUser(userId).catch(() => { console.error("Recap email recipient lookup failed"); return null; });
       recapEmailAddr = fbUser?.email || null;
     }
     const resendKey = await getSecret("RESEND_API_KEY");
@@ -1068,15 +1072,8 @@ export async function sendDigestEmail(
     const recapLabel = `${isTest ? "[Test] " : ""}${RECAP_LABELS[digestType] || userPrefs.recaps?.[digestType]?.label || digestType}`;
 
     const refMap = new Map<number, { url: string; title: string; isNewsletter: boolean }>();
-    // Thumbnails get auto-attached when a bullet cites an article whose image_url
-    // is one of our rehosted gallery images (cached-image route). Generic — works
-    // for any feed with fetch_via=brightdata + fetch_article_images=true.
-    // NETCARSHOW_RULE in prompts.ts tells the model to write a 🚗 New Cars
-    // section; this code makes that section actually show photos.
     const thumbMap = new Map<number, string[]>();
-    // Full caption+orientation photo gallery for recap_section refs (SRF "Bilder
-    // der Woche"): rendered full-width (portraits 2-up) with captions, separate
-    // from the 3-up thumbnail strip other gallery feeds use.
+    const inline = recapEmailImages(userId);
     const galleryMap = new Map<number, RecapPhoto[]>();
     for (const r of articleRefs) {
       const art = allArticles.find((a) => a.id === r.articleId);
@@ -1091,18 +1088,15 @@ export async function sendDigestEmail(
       // generated before imageUrls existed.
       const refImgs: string[] = Array.isArray((r).imageUrls)
         ? (r).imageUrls.filter(
-            (u) => typeof u === "string" && u.includes("/api/storage/cached-image/"),
+            (u) => typeof u === "string" && (u.includes("/api/storage/cached-image/") || !!parseRecapAttachmentPath(u)),
           )
         : [];
-      if (refImgs.length === 0 && typeof art?.image_url === "string" && art.image_url.includes("/api/storage/cached-image/")) {
+      if (!widgets && refImgs.length === 0 && typeof art?.image_url === "string" && art.image_url.includes("/api/storage/cached-image/")) {
         refImgs.push(art.image_url);
       }
       if (refImgs.length) thumbMap.set(r.ref, refImgs.slice(0, 3));
     }
 
-    // Render line-by-line so we can attach a thumbnail to bullets that cite a
-    // gallery article. Inline replacements (bold/italic/[[N]]) happen per-line
-    // so the per-bullet citation list is still introspectable as raw [[N]] tokens.
     const renderCitation = (n: string): string => {
       const ref = refMap.get(parseInt(n));
       if (!ref) return `<sup style="font-size:10px;color:#888">[${n}]</sup>`;
@@ -1113,71 +1107,74 @@ export async function sendDigestEmail(
       return `<a href="${escapeHtml(hrefSafe)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:${color}22;color:${color};font-size:9px;font-weight:700;text-decoration:none;vertical-align:super;line-height:1;margin:0 1px">${n}</a>`;
     };
 
-    // Full-width photo gallery for the 📸 Bilder der Woche section: each photo
-    // full-width, portrait photos paired 2-up, caption under each. Email-safe
-    // (tables + width:100% imgs, no flex/object-fit).
-    const renderEmailGallery = renderRecapEmailGallery;
+    const renderLine = async (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return "";
+      const withInline = escapeHtml(trimmed)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.+?)\*/g, "<em>$1</em>")
+        .replace(/\[\[(\d+)\]\]/g, (_match: string, n: string) => renderCitation(n));
 
-    const rawText = content
-      .split("\n")
-      .map((line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return "";
+      const mdHeader = withInline.match(/^#{2,4}\s+(.+)$/);
+      if (mdHeader) return `<h3 style="font-size:14px;font-weight:700;margin:16px 0 6px">${mdHeader[1]}</h3>`;
+      if (/^\*\*.+\*\*$/.test(trimmed)) return `<h3 style="font-size:15px;font-weight:700;margin:20px 0 4px">${withInline}</h3>`;
 
-        // Pull cited refs BEFORE we mangle the text into HTML — used to pick
-        // the bullet's lead thumbnail.
-        const citedRefs: number[] = [];
-        for (const m of trimmed.matchAll(/\[\[(\d+)\]\]/g)) citedRefs.push(parseInt(m[1]));
-        // Prefer the full photo gallery (📸 section) when a cited ref has one;
-        // otherwise the standard up-to-3 thumbnail strip.
-        const galleryRef = citedRefs.find((n) => galleryMap.has(n));
-        const galleryItems = galleryRef ? galleryMap.get(galleryRef)! : null;
-        const thumbRef = citedRefs.find((n) => thumbMap.has(n));
-        const thumbUrls = thumbRef && !galleryItems ? thumbMap.get(thumbRef)! : null;
-        // Up to 3 images as a gallery strip that FILLS the row. A fixed-layout
-        // table is the only email-safe primitive that reliably gives equal,
-        // full-width columns across clients (Proton/Apple/Gmail/Outlook). Earlier
-        // attempts with inline-block percentage widths rendered inconsistently —
-        // some clients collapsed them back to tiny thumbnails with big gaps.
-        // table-layout:fixed + width:100% on the table + width:100% on each img
-        // makes every column an equal share of the body regardless of how the
-        // client sizes things. Single image is px-capped so it isn't full-bleed.
-        let thumbHtml = "";
-        if (galleryItems && galleryItems.length) {
-          thumbHtml = renderEmailGallery(galleryItems);
-        } else if (thumbUrls && thumbUrls.length === 1) {
-          thumbHtml = `<br><img src="${escapeHtml(thumbUrls[0])}" alt="" width="260" style="width:260px;max-width:96%;height:auto;border-radius:6px;margin-top:8px;display:inline-block">`;
-        } else if (thumbUrls && thumbUrls.length > 1) {
-          const pct = Math.floor(100 / thumbUrls.length);
-          const cells = thumbUrls
-            .map((u, i) => {
-              const pad = i < thumbUrls.length - 1 ? "padding-right:6px;" : "";
-              return `<td width="${pct}%" style="${pad}vertical-align:top"><img src="${escapeHtml(u)}" alt="" style="width:100%;height:auto;border-radius:6px;display:block"></td>`;
-            })
-            .join("");
-          thumbHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:8px;table-layout:fixed;border-collapse:collapse"><tr>${cells}</tr></table>`;
+      // Pull cited refs BEFORE we mangle the text into HTML — used to pick
+      // the bullet's lead thumbnail.
+      const citedRefs: number[] = [];
+      for (const m of trimmed.matchAll(/\[\[(\d+)\]\]/g)) citedRefs.push(parseInt(m[1]));
+      // Prefer the full photo gallery (📸 section) when a cited ref has one;
+      // otherwise the standard up-to-3 thumbnail strip.
+      const galleryRef = citedRefs.find((n) => galleryMap.has(n));
+      const galleryItems: RecapPhoto[] = [];
+      for (const photo of galleryMap.get(galleryRef) ?? []) {
+        const url = await inline.resolve(photo.url);
+        if (url) galleryItems.push({ ...photo, url });
+      }
+      const thumbUrls: string[] = [];
+      if (!galleryItems.length) {
+        const thumbRef = citedRefs.find(n => thumbMap.has(n));
+        for (const photo of thumbMap.get(thumbRef) ?? []) {
+          const url = await inline.resolve(photo);
+          if (url) thumbUrls.push(url);
         }
+      }
+      // Up to 3 images as a gallery strip that FILLS the row. A fixed-layout
+      // table is the only email-safe primitive that reliably gives equal,
+      // full-width columns across clients (Proton/Apple/Gmail/Outlook). Earlier
+      // attempts with inline-block percentage widths rendered inconsistently —
+      // some clients collapsed them back to tiny thumbnails with big gaps.
+      // table-layout:fixed + width:100% on the table + width:100% on each img
+      // makes every column an equal share of the body regardless of how the
+      // client sizes things. Single image is px-capped so it isn't full-bleed.
+      let thumbHtml = "";
+      if (galleryItems.length) {
+        thumbHtml = renderRecapEmailGallery(galleryItems);
+      } else if (thumbUrls.length === 1) {
+        thumbHtml = `<br><img src="${escapeHtml(thumbUrls[0])}" alt="" width="260" style="width:260px;max-width:96%;height:auto;border-radius:6px;margin-top:8px;display:inline-block">`;
+      } else if (thumbUrls.length > 1) {
+        const pct = Math.floor(100 / thumbUrls.length);
+        const cells = thumbUrls
+          .map((u, i) => {
+            const pad = i < thumbUrls.length - 1 ? "padding-right:6px;" : "";
+            return `<td width="${pct}%" style="${pad}vertical-align:top"><img src="${escapeHtml(u)}" alt="" style="width:100%;height:auto;border-radius:6px;display:block"></td>`;
+          })
+          .join("");
+        thumbHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:8px;table-layout:fixed;border-collapse:collapse"><tr>${cells}</tr></table>`;
+      }
 
-        const withInline = trimmed
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/\*(.+?)\*/g, "<em>$1</em>")
-          .replace(/\[\[(\d+)\]\]/g, (_match: string, n: string) => renderCitation(n));
-
-        const mdHeader = withInline.match(/^#{2,4}\s+(.+)$/);
-        if (mdHeader) return `<h3 style="font-size:14px;font-weight:700;margin:16px 0 6px">${mdHeader[1]}</h3>`;
-        // Whole-line-bold theme header (**🚗 New Cars** / **📸 Bilder der Woche**):
-        // extra top margin so sections breathe, esp. after a photo gallery.
-        if (/^\*\*.+\*\*$/.test(trimmed)) return `<h3 style="font-size:15px;font-weight:700;margin:20px 0 4px">${withInline}</h3>`;
-        const bulletMatch = withInline.match(/^(?:[-*]\s+|[•●▪‣◦·]\s*)(\S.*)$/);
-        // Every bullet leads with an emoji (recap prompt) — it IS the list
-        // marker, so render a hanging-indent block instead of a disc-bulleted
-        // <li> (the disc + emoji read as a doubled marker). Hanging indent:
-        // first line starts at the emoji, wrapped lines align under the text.
-        // The thumbnail strip is a full-width sibling (outside the indent).
-        if (bulletMatch) return `<div style="margin:0 0 6px;padding-left:1.5em;text-indent:-1.5em">${bulletMatch[1]}</div>${thumbHtml}`;
-        return `<p style="margin:0 0 8px">${withInline}${thumbHtml}</p>`;
-      })
-      .join("\n");
+      const bulletMatch = withInline.match(/^(?:[-*]\s+|[•●▪‣◦·]\s*)(\S.*)$/);
+      // Every bullet leads with an emoji (recap prompt) — it IS the list
+      // marker, so render a hanging-indent block instead of a disc-bulleted
+      // <li> (the disc + emoji read as a doubled marker). Hanging indent:
+      // first line starts at the emoji, wrapped lines align under the text.
+      // The thumbnail strip is a full-width sibling (outside the indent).
+      if (bulletMatch) return `<div style="margin:0 0 6px;padding-left:1.5em;text-indent:-1.5em">${bulletMatch[1]}</div>${thumbHtml}`;
+      return `<p style="margin:0 0 8px">${withInline}${thumbHtml}</p>`;
+    };
+    const lines: string[] = [];
+    for (const line of content.split("\n")) lines.push(await renderLine(line));
+    const rawText = lines.join("\n");
 
     // List exactly the sources cited in the recap (parse [[N]] tokens) — recaps can now cite well
     // beyond the first 20 articles, so a fixed slice dropped most of the real sources.
@@ -1203,8 +1200,8 @@ export async function sendDigestEmail(
     const podcastChip = digestId
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
       : "";
-    const widgetHtml = (header:boolean) => widgets?.filter(w=>(w.placement==="header")===header)
-      .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data.map(location=>({...location,city:escapeHtml(location.city)}))):stocksEmailHtml(w.data)).join("") ?? "";
+    const widgetHtml = (header:boolean) => placedRecapWidgets(widgets ?? [], header)
+      .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data.map(location=>({...location,city:escapeHtml(location.city)}))):stocksEmailHtml(w.data)).join("");
     const htmlBody = `<!DOCTYPE html>
 <html lang="${emailLanguage}" dir="ltr"><head><title>${escapeHtml(recapLabel)}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:0 auto;padding:24px 16px;color:#111;background:#fff">
@@ -1233,6 +1230,7 @@ export async function sendDigestEmail(
         to: [recapEmailAddr],
         subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone }).format(now)}`,
         html: htmlBody,
+        ...(inline.attachments.length ? { attachments: inline.attachments } : {}),
         text: [recapLabel, formattedDate, content,
           weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
           stockData ? stocksPlainText(stockData) : "",
@@ -1241,11 +1239,8 @@ export async function sendDigestEmail(
     });
     if (!emailResp.ok) {
       throw new Error(`Recap email delivery failed (${emailResp.status})`);
-    } else {
-      console.log(`Recap email sent for ${digestType} to ${recapEmailAddr}`);
     }
-  } catch (emailErr) {
-    console.error("Email send error:", emailErr);
+  } catch {
     await reportProcessingFailure({ userId, job: `recap-email:${digestId || digestType}`,
       title: `${digestType} news recap`, stage: "Recap email delivery", automatic,
       outcome: "stopped", error: new Error("Recap email delivery failed") });

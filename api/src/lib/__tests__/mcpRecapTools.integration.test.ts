@@ -72,7 +72,9 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     expect(preview.prompt_diff_vs_saved).toContain("Saved wording.");
     expect(preview.user_message_preview).toContain("Sample item");
     expect(preview.modules).toContainEqual({ key: "sample", matched_count: 1, sample_titles: ["Sample item"] });
-    expect(preview.rendered_widgets).toContainEqual({ key: widget.key, renderer: "weather", config: widget.widget_config, placement: "header" });
+    expect(preview.rendered_widgets).toContainEqual({
+      key: widget.key, renderer: "weather", config: { ...widget.widget_config, selection: "explicit" }, placement: "header",
+    });
     expect(await revisions()).toEqual(saved);
     expect((await call("get_recap_module", { module_id })).prompt_snippet).toBe("Saved wording.");
     expect(state.generate).not.toHaveBeenCalled();
@@ -101,7 +103,7 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     });
     const widget_config = { tickers: [{ symbol: "SAMP", label: "Sample" }], timeframe: "1w" };
     const updated = await call("recap_update_module", { module_id: markets.id, expected_version: markets.version, widget_config });
-    expect(updated.widget_config).toEqual(widget_config);
+    expect(updated.widget_config).toEqual({ ...widget_config, selection: "explicit" });
     expect(updated.version).toBe(markets.version + 1);
   });
 

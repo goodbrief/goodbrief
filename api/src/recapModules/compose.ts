@@ -1,10 +1,12 @@
+import { resolveWidgetSelection, type SharedWidgetPreferences } from "./widgetSelection.js";
+import { validateModuleSelector } from "./validate.js";
 import { DEFAULT_PROMPTS } from "../lib/prompts.js";
 import { recapSourceType } from "../lib/customRecapOptions.js";
 import { evaluatePredicate } from "./predicate.js";
 import { finishPrompt, completeSummary, type PromptContext } from "./contracts.js";
 import { renderTemplate } from "./template.js";
 import { customModules, renderCustom } from "./custom/registry.js";
-import type { EditionInput, ModuleInput, RecapItem, RecapModule } from "./types.js";
+import type { EditionInput, ImageSelector, ModuleInput, RecapItem, RecapModule } from "./types.js";
 
 export function matchesBinding(module:ModuleInput,item:RecapItem) {
   const binding=module.inputs,sources=binding?.sources??{},type=recapSourceType(item);
@@ -17,7 +19,7 @@ export function matchesBinding(module:ModuleInput,item:RecapItem) {
   const d=module.custom_ref && "declarative" in module.custom_ref?module.custom_ref.declarative:undefined;
   return (!binding?.filter||evaluatePredicate(binding.filter,item))&&(!d?.filter||evaluatePredicate(d.filter,item));
 }
-export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Partial<RecapModule>)[],pool:RecapItem[],ctx:PromptContext={}) {
+export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Partial<RecapModule>)[],pool:RecapItem[],ctx:PromptContext & {widgetPreferences?: SharedWidgetPreferences}={}) {
   const ordered=modules.filter(m=>m.enabled!==false).sort((a,b)=>(a.position??0)-(b.position??0));
   const claimed=new Set<number>(), claims:Record<string,number[]>=Object.create(null);
   const main=ordered.find(m=>m.renderer==="prose_sections"&&m.kind==="prose");
@@ -29,11 +31,21 @@ export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Par
   const contractLines=new Set(contracts.split("\n"));
   const notes:string[]=[];
   const blocks:{key:string;text:string;placement:string}[]=[];
+  const imageSections: { key: string; selector: ImageSelector; indexes: number[] }[] = [];
   const widgets:{key:string;renderer:string;placement:string;config:ModuleInput["widget_config"]}[]=[];
   for(const m of ordered){
     const indexes=pool.flatMap((item,i)=>!claimed.has(i)&&matchesBinding(m,item)?[i]:[]);
     claims[m.key]=indexes;
     if(!indexes.length&&!m.always_include)continue;
+    let selector: ImageSelector | undefined;
+    try {
+      selector = validateModuleSelector(m);
+    } catch {
+      console.warn("Recap module image selector invalid");
+      notes.push("Skipped invalid image selector in module " + m.key.slice(0, 80));
+      claims[m.key] = [];
+      continue;
+    }
     let snippet=m.prompt_snippet;
     if(m.kind==="custom"){
       try{
@@ -56,11 +68,19 @@ export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Par
         continue;
       }
     }
-    modulesUsed.push({id:m.id??m.key,key:m.key,version:m.version??1});
     if(m.kind==="data_widget"){
-      widgets.push({key:m.key,renderer:m.renderer,placement:m.placement,config:m.widget_config});
-      continue;
+      try {
+        const config = resolveWidgetSelection(m.renderer, m.widget_config, ctx.widgetPreferences);
+        widgets.push({key:m.key,renderer:m.renderer,placement:m.placement,config});
+      } catch {
+        console.warn("Recap widget configuration invalid");
+        notes.push("Skipped invalid widget in module " + m.key.slice(0, 80));
+        continue;
+      }
     }
+    modulesUsed.push({id:m.id??m.key,key:m.key,version:m.version??1});
+    if(m.kind==="data_widget")continue;
+    if (selector && indexes.length) imageSections.push({ key: m.key, selector, indexes });
     if(m.inputs?.claim==="exclusive")indexes.forEach(i=>claimed.add(i));
     if(m!==main && snippet){
       const title=[m.emoji,m.title].filter(Boolean).join(" ");
@@ -79,5 +99,5 @@ export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Par
   const user=(ctx.user??pool.map((a,i)=>`[[${i+1}]] ${a.title??""}`).join("\n"))+routing+(ctx.deduplication?.context??"");
   let framedContracts=contracts;
   for(const [line,heading] of repeatedContracts)framedContracts=framedContracts.replace("\n"+line,"\n"+heading+"\n"+line);
-  return {system:system+framedContracts,user,modulesUsed,claims,widgets,blocks,notes};
+  return {system:system+framedContracts,user,modulesUsed,claims,imageSections,widgets,blocks,notes};
 }

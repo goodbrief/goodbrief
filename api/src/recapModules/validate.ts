@@ -1,9 +1,9 @@
 import { marketWatchlistError } from "../lib/marketSettings.js";
 import { validateTemplate } from "./template.js";
 import { validateControl, uuid, type Schema as ControlSchema } from "../lib/mcpControlSchema.js";
-import { compatible, editionSchema, moduleSchema, type Schema } from "./registry.js";
+import { compatible, editionSchema, moduleSchema, selectorSchema, weatherSchema, marketSchema, type Schema } from "./registry.js";
 import { allowedRecordPath, validatePredicate } from "./predicate.js";
-import { invalid, kinds, type Actor, type EditionInput, type ModuleInput, type ImageSelector } from "./types.js";
+import { invalid, kinds, type Actor, type EditionInput, type ModuleInput, type ImageSelector, type WidgetConfig } from "./types.js";
 
 export function check(value:unknown,schema:ControlSchema) {
   try { validateControl(value,schema); } catch { invalid("Invalid or unsupported recap setting"); }
@@ -16,10 +16,26 @@ export function validateEdition(value:unknown):Required<EditionInput> {
   checkWithPredicates(value,editionSchema);
   return {enabled:true,schedule:null,email_enabled:false,period_mode:"default",deduplicate:false,model:null,...value as EditionInput};
 }
-function selector(s:ImageSelector) {
-  if(!s.from.length||s.from.includes("record_field")&&!allowedRecordPath(s.record_field))invalid("Invalid image source");
-  if(s.record_field&&!allowedRecordPath(s.record_field))invalid("Unsupported record field");
-  if(s.caption_template?.replace(/{{(?:caption|alt|title|source)}}/g,"").match(/[{}]/))invalid("Unsupported caption field");
+function validateSelector(selector: ImageSelector, renderer?: string) {
+  checkWithPredicates(selector, selectorSchema);
+  if (renderer && renderer !== (selector.mode === "gallery" ? "image_gallery" : "image_thumbnails")) invalid("Image selector must match renderer");
+  if (selector.from.includes("record_field") && !allowedRecordPath(selector.record_field)) invalid("Invalid image source");
+  if (selector.caption_template?.replace(/{{(?:caption|alt|title|source)}}/g, "").match(/[{}]/)) invalid("Unsupported caption field");
+  return selector;
+}
+
+// Persisted JSON can predate write validation. Check it before composing claims or fetching images.
+export function validateModuleSelector(module: ModuleInput) {
+  if (module.kind === "images") return validateSelector(module.image_selector, module.renderer);
+  if (module.kind === "custom" && module.custom_ref && "declarative" in module.custom_ref) {
+    const value = module.custom_ref.declarative.selector;
+    if (value !== undefined) return validateSelector(value);
+  }
+}
+
+export function validateWidgetConfig(renderer: string, config: WidgetConfig) {
+  checkWithPredicates(config, renderer === "weather" ? weatherSchema : marketSchema);
+  if (renderer === "markets" && marketWatchlistError(config)) invalid("Invalid market watchlist");
 }
 // Validate recursive predicate slots independently with one bounded traversal.
 function checkWithPredicates(value:unknown,schema:Schema) {
@@ -45,20 +61,14 @@ export function validateModule(value:unknown):Required<ModuleInput> {
   const m=value as ModuleInput;
   if(!m||!kinds.includes(m.kind)||!compatible[m.kind].includes(m.renderer))invalid("Invalid module kind or renderer");
   checkWithPredicates(value,moduleSchema);
-  if(m.kind==="images"){
-    if(!m.image_selector || m.renderer!==(m.image_selector.mode==="gallery"?"image_gallery":"image_thumbnails"))invalid("Image selector must match renderer");
-    selector(m.image_selector);
-  }
+  validateModuleSelector(m);
   if(m.kind!=="data_widget"&&m.widget_config || m.kind!=="images"&&m.image_selector || m.kind!=="custom"&&m.custom_ref)invalid("Unexpected configuration for module kind");
-  if(m.kind==="data_widget"&&m.widget_config&&((m.renderer==="weather")!==("locations" in m.widget_config)))invalid("Widget configuration does not match renderer");
-  if(m.renderer==="markets"&&marketWatchlistError(m.widget_config))invalid("Invalid market watchlist");
-  if(m.kind==="data_widget"&&!m.widget_config)invalid("Missing widget configuration");
+  if(m.kind==="data_widget")validateWidgetConfig(m.renderer,m.widget_config);
   if(m.kind==="custom"){
     if(!m.custom_ref)invalid("Missing custom module");
     if("declarative" in m.custom_ref){
       const d=m.custom_ref.declarative;
       if(!(d.template||d.prompt_snippet||m.prompt_snippet))invalid("Missing custom output");
-      if(d.selector)selector(d.selector);
       if(d.template) validateTemplate(d.template);
     }
   }

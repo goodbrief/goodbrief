@@ -94,7 +94,8 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
       modules.push({
         key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "header",
         always_include: true, enabled: daily && locations.length > 0,
-        widget_config: { locations, forecastDays: extras.weather.forecastDays ?? 3, metrics: extras.weather.metrics ?? [] },
+        widget_config: { selection: Array.isArray(extras.weather.locations) ? "explicit" : "shared",
+          locations, forecastDays: extras.weather.forecastDays ?? 3, metrics: extras.weather.metrics ?? [] },
       });
     }
     if (extras?.stocks?.enabled) {
@@ -107,6 +108,7 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
         key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "header",
         always_include: true, enabled: daily && selected.length > 0,
         widget_config: {
+          selection: Array.isArray(extras.stocks.tickers) ? "explicit" : "shared",
           tickers, timeframe: (extras.stocks.timeframe || "1d") as StockTimeframe,
           timeframe2: (extras.stocks.timeframe2 ?? null) as StockTimeframe | null,
         },
