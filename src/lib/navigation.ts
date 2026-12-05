@@ -1,5 +1,5 @@
 // Address-bar state only: never credentials, drafts, or fetched/private content.
-export const panels = ["settings", "source-health", "ai", "profile", "appearance", "integrations", "mcp", "newsletter", "navigation", "admin", "tags", "feeds", "newsletters", "youtube", "podcasts", "publications", "agent-news", "x", "crawlers", "predictions", "bookmarks", "notes", "stories", "import-feeds"] as const;
+export const panels = ["settings", "recap-sections", "source-health", "ai", "profile", "appearance", "integrations", "mcp", "newsletter", "navigation", "admin", "tags", "feeds", "newsletters", "youtube", "podcasts", "publications", "agent-news", "x", "crawlers", "predictions", "bookmarks", "notes", "stories", "import-feeds"] as const;
 export const routeDefaults = {
   view: "all" as "all" | "unread" | "starred" | "tag" | "story" | "whatsnew",
   feed: null as string | null, article: null as string | null,

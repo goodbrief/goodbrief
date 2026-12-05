@@ -11,6 +11,7 @@ import { SettingsPagePresentation } from "./SettingsSurface";
 const Profile = lazy(() => import("../ProfileSettings"));
 const Appearance = lazy(() => import("../AppearanceSettings"));
 const AI = lazy(() => import("../AISettings"));
+const RecapSections = lazy(() => import("./recap/RecapSections"));
 const Health = lazy(() => import("../SourceHealth"));
 const Connections = lazy(() => import("../McpSettings"));
 const Tags = lazy(() => import("../TagManager"));
@@ -25,6 +26,7 @@ export const settingsSections: { id: SettingsPanel; label: string; description: 
   { id: "appearance", label: "Appearance", description: "Theme and visual style", group: "Reading", icon: Palette },
   { id: "navigation", label: "Navigation", description: "Order and visibility of sidebar sections", group: "Reading", icon: LayoutList },
   { id: "ai", label: "AI settings", description: "Recaps, schedules, audio, prompts, models and keys", group: "Intelligence", icon: Bot },
+  { id: "recap-sections", label: "Recap sections", description: "Edit editions, sections and their sources", group: "Intelligence", icon: LayoutList },
   { id: "mcp", label: "AI connections", description: "Connect your assistants and control their access", group: "Intelligence", icon: Plug },
   { id: "source-health", label: "Source Health", description: "Source reliability, cleanup and review emails", group: "Sources", icon: Rss },
   { id: "tags", label: "Tags", description: "Organize your articles", group: "Sources", icon: Tag },
@@ -82,6 +84,7 @@ export default function SettingsWorkspace({ panel, feeds, tags, stories, onFeeds
     case "profile": content = <Profile open onClose={close} onBack={back} onAccountDeleted={signOut} />; break;
     case "appearance": content = <Appearance open onClose={close} onBack={back} />; break;
     case "ai": content = <AI open onClose={close} onBack={back} feeds={feeds} stories={stories.map(s => ({ id: s.id, name: s.name, icon: s.icon, autoEnrichSchedule: s.autoEnrichSchedule, lastEnrichedAt: s.lastEnrichedAt }))} onOpenManager={type => setPanel(type === "newsletter" ? "newsletters" : type === "youtube" ? "youtube" : type === "crawler" ? "crawlers" : type === "x" ? "x" : "feeds")} />; break;
+    case "recap-sections": content = <RecapSections feeds={feeds} onClose={close} onBack={back} />; break;
     case "source-health": content = <Health onClose={close} onBack={back} onChanged={onFeedsChanged} />; break;
     case "mcp": content = <Connections open onClose={close} onBack={back} />; break;
     case "tags": content = <Tags open onOpenChange={open => { if (!open) close(); }} onBack={back} tags={tags} onTagsChanged={onFeedsChanged} />; break;

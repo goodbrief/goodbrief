@@ -75,8 +75,9 @@ describe("In-page settings navigation",()=>{
     desktop=false;open();
     expect(window.matchMedia).toHaveBeenCalledWith("(min-width: 1024px)");
     const nav=screen.getByRole("navigation",{name:"Settings sections"});
-    expect(within(nav).getAllByRole("button")).toHaveLength(10);
+    expect(within(nav).getAllByRole("button")).toHaveLength(11);
     expect(within(nav).getByRole("button",{name:/AI connections/})).toBeInTheDocument();
+    expect(within(nav).getByRole("button",{name:/Recap sections/})).toBeInTheDocument();
     expect(within(nav).getByRole("button",{name:/Source Health/})).toBeInTheDocument();
     expect(screen.queryByText("Profile controls")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();

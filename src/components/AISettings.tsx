@@ -1,3 +1,4 @@
+import RecapSectionsLink from "./settings/recap/RecapSectionsLink";
 import { zoneLabel } from "@/lib/scheduleTimeZone";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
@@ -1259,6 +1260,7 @@ export default function AISettings({ open, onClose, onBack, feeds = [], stories 
 
           ) : activeTab === "recaps" ? (
             <div className="space-y-4">
+              <RecapSectionsLink />
 
               <div className="border-b border-border pb-4">
                 <div className="flex items-start gap-3">

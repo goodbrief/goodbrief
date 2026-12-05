@@ -1,9 +1,21 @@
 # Handoff
 
-Branch feat/recap-modules-delivery is at 819b71c. Its uncommitted merge tree includes feat/recap-modules-mcp at 95c34f2. The worktree matches the temporary staging index because the branch metadata is read-only.
+Branch `feat/recap-modules-ui` at `85c1bd8` has a pending merge from
+`origin/main` at `709da03` for PR #116. HANDOFF.md was the sole conflict.
+The linked worktree metadata was read-only. The resolved merge is staged in a
+separate local Git directory that uses the same working files.
 
-The MCP integration tests verify explicit selection for manually supplied weather and market lists, and the generated reference includes the selection field. A synthetic morning, evening and weekly import regression verifies saved prompt parity, image routing and widget eligibility.
+Settings > Recap sections manages editions, ordered modules, input bindings,
+draft previews and revision rollback. The reader files match the feature tip.
+The adapter engine, idempotent newsletter handling and install schema match
+main. This reader branch has no install-config flag for recap modules.
 
-Disposable PostgreSQL 17.12 passed all 2,632 API tests across 222 files, including all six focused integration tests. All 438 reader tests and 16 install-config tests passed. Both typechecks, both builds and the API startup smoke passed. Lint reported zero errors and 44 warnings before and after the API build. The MCP reference and docs build passed, with 40,535 internal links and assets checked.
+All 2,568 API tests passed on disposable PostgreSQL 17.12. All 449 reader tests
+passed with one worker, including 17 recap settings tests. The first reader run
+had one listing test timeout. Playwright passed at 390px and 1440px against
+synthetic HTTP responses. Both typechecks and builds, the API startup smoke
+test and all 15 install-config tests passed. Lint recorded 44 warnings and zero
+errors. Both docs generators reproduced main. The docs build and link check passed.
 
-Hosted CI is pending.
+Recording the merge in the linked worktree, hosted CI and verification with
+the separate recap API implementation remain pending.

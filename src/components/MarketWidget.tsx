@@ -1,3 +1,4 @@
+import { tickerError } from "./settings/recap/widgetInputs";
 import type { TickerItem } from "@/lib/preferencesApi";
 import { defaultTickers as DEFAULT_SYMBOLS } from "@/adapters/registry";
 import { Modal } from "@/components/ui/modal";
@@ -134,10 +135,8 @@ export function TickerEditor({ tickers, showMinMax: initShowMinMax, feeds, autom
   const add = () => {
     const s = symbol.trim().toUpperCase();
     const l = label.trim() || s;
-    if (!s) { setErr("Symbol is required"); return; }
-    if (!/^[A-Z0-9^=.-]{1,40}$/.test(s)) { setErr("Enter a valid Yahoo Finance symbol"); return; }
-    if (list.length >= 50) { setErr("A watchlist supports at most 50 symbols"); return; }
-    if (list.some((t) => t.symbol === s)) { setErr("Already in list"); return; }
+    const error = tickerError(s, list);
+    if (error) { setErr(error); return; }
     setList((prev) => [...prev, { symbol: s, label: l, type: "stock" }]);
     setExcludeMap((prev) => ({ ...prev, [s]: true })); // new tickers excluded by default
     setSymbol(""); setLabel(""); setErr("");

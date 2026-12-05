@@ -1,3 +1,4 @@
+import { geocode } from "./settings/recap/widgetInputs";
 import type { DayForecast } from "@/lib/preferencesApi";
 import { useState, useEffect } from "react";
 import { Sun, Cloud, CloudRain, Settings, MapPin, Loader2, ChevronDown, Plus, X, ChevronLeft, ChevronRight } from "lucide-react";
@@ -34,20 +35,6 @@ function WeatherIcon({ type }: { type: "sun" | "partly" | "cloud" | "rain" }) {
     return <Sun className="w-3.5 h-3.5 text-[hsl(var(--weather-sun))]" />;
   if (type === "rain") return <CloudRain className="w-3.5 h-3.5 text-[hsl(var(--weather-rain))]" />;
   return <Cloud className="w-3.5 h-3.5 text-muted-foreground" />;
-}
-
-async function geocode(query: string): Promise<{ lat: number; lon: number; name: string } | null> {
-  const res = await fetch(
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`
-  );
-  const json = await res.json();
-  if (!json.results?.[0]) return null;
-  const r = json.results[0];
-  return {
-    lat: r.latitude,
-    lon: r.longitude,
-    name: `${r.name}${r.admin1 ? ", " + r.admin1 : ""}`,
-  };
 }
 
 async function fetchWeatherNow(lat: number, lon: number): Promise<DayForecast[]> {
