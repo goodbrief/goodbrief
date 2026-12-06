@@ -1,7 +1,6 @@
 import type { AIFeatureConfig } from "@/lib/preferencesApi";
 import type { ComponentType, ReactNode } from "react";
 import type { Article, Tag } from "@/types/rss";
-import type { DeepHandlerDef } from "@/lib/feedCustomizations";
 
 export interface FeedViewProps {
   feedId: string;
@@ -23,7 +22,6 @@ export interface NewsletterView {
   emptyText: string;
   View: ComponentType<FeedViewProps>;
   Add: ComponentType<{ onClose(): void; onFeedAdded(): void }>;
-  catalog: DeepHandlerDef;
   prompt: { id: string; label: string; description: string; fallback: string; help: ReactNode };
 }
 

@@ -4,6 +4,7 @@ import type { Feed } from "@/types/rss";
 import { sourceKinds, settingsDestination } from "@/lib/settingsNavigation";
 
 const Feeds = lazy(() => import("../FeedManager"));
+const Classifieds = lazy(() => import("../classifieds/ClassifiedsManager"));
 const Newsletters = lazy(() => import("../NewsletterManager"));
 const Youtube = lazy(() => import("../YouTubeManager"));
 const Podcasts = lazy(() => import("../PodcastManager"));
@@ -23,12 +24,14 @@ export default function SourceManagers({ feeds, onChange, onArticlesChanged }: {
     rss: "feeds", newsletter: "newsletters", youtube: "youtube", podcast: "podcasts", publication: "publications",
     agent_news: "agent-news", crawler: "crawlers", polymarket: "predictions", x: "x", web: "bookmarks", notes: "notes",
   };
-  const kind = params.get("kind") || (selected?.feedType && byType[selected.feedType]) || "feeds";
-  const rows = selected ? [selected, ...feeds.filter(f => f !== selected)] : feeds;
+  const kind = params.get("kind") || (selected?.feedSubtype === "classifieds" && "classifieds") || (selected?.feedType && byType[selected.feedType]) || "feeds";
+  const ordinary = feeds.filter(f => f.feedSubtype !== "classifieds");
+  const rows = selected && ordinary.includes(selected) ? [selected, ...ordinary.filter(f => f !== selected)] : ordinary;
   const refreshSource = () => { onChange(); onArticlesChanged(); };
   const props = { feeds: rows, onFeedsChanged: refreshSource, onArticlesChanged };
   function manager() {
     switch (kind) {
+      case "classifieds": return <Classifieds onChange={refreshSource} feeds={feeds} />;
       case "newsletters": return <Newsletters {...props} feeds={rows.filter(f => f.feedType === "newsletter")} />;
       case "youtube": return <Youtube {...props} feeds={rows.filter(f => f.feedType === "youtube")} />;
       case "podcasts": return <Podcasts {...props} feeds={rows.filter(f => f.feedType === "podcast")} />;

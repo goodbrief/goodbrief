@@ -5,7 +5,7 @@ import { useSettingsSurface } from "./settings/SettingsSurface";
 import { useEffect, useState } from "react";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { ExternalLink, ShieldAlert, CheckCircle2, Network } from "lucide-react";
-import { INTEGRATIONS, DEEP_HANDLERS, feedUsesIntegration, type IntegrationDef } from "@/lib/feedCustomizations";
+import { INTEGRATIONS, feedUsesIntegration, type IntegrationDef } from "@/lib/feedCustomizations";
 import { fetchFeedAdapters, type FeedAdapterDescriptor } from "@/lib/feedAdapters";
 import type { Feed } from "@/types/rss";
 import SettingsBackButton from './SettingsBackButton';
@@ -167,27 +167,8 @@ export default function IntegrationsSettings({ open, onClose, onBack, feeds }: P
             ))}
           </div>
 
-          {DEEP_HANDLERS.length > 0 && <div className="space-y-3">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Deep handlers</h3>
-              <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                Source-specific code paths with custom data models or rendering. Configure these in the matching source settings.
-              </p>
-            </div>
-            {DEEP_HANDLERS.map((h) => (
-              <div key={h.id} className="border-b border-border py-3">
-                <h4 className="text-sm font-semibold">{h.name}</h4>
-                <p className="text-[11px] text-muted-foreground/70 mt-0.5">{h.appliesTo}</p>
-                <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{h.description}</p>
-                <div className="pt-2 text-[10px] text-muted-foreground/60 font-mono truncate" title={h.codePath}>
-                  {h.codePath}
-                </div>
-              </div>
-            ))}
-          </div>}
-
           <div className="text-[10px] text-muted-foreground/60 text-center pt-2">
-            Source adapters are registered once in the backend. This client catalog is only for optional integrations and post-ingestion transformations.
+            Source adapters are registered once in the backend. This client catalog is only for optional integrations.
             {import.meta.env.VITE_SOURCE_GUIDE_URL && <a href={import.meta.env.VITE_SOURCE_GUIDE_URL} target="_blank" rel="noopener" className="ml-1 inline-flex items-center gap-1 text-primary/80 hover:text-primary">
               AGENTS.md <ExternalLink className="w-2.5 h-2.5" />
             </a>}

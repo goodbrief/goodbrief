@@ -1,17 +1,5 @@
 import type { FeedExtractionConfig } from "@/types/rss";
-import { newsletters } from "@/adapters/registry";
-// Catalog of optional per-feed integrations the settings UI knows about.
-//
-// Two tiers:
-//   1. INTEGRATIONS  — capabilities that span feeds: proxy fetchers (Bright Data,
-//                      Firecrawl), image-URL rewriters (Rokka, IL). Surfaced in
-//                      Settings → Sources & feeds → Integrations, configured globally per feed.
-//   2. DEEP_HANDLERS — post-ingestion transformations that are not feed sync
-//                      adapters.
-//
-// This is metadata only — it does NOT execute anything. Runtime source adapters
-// are authoritative in api/src/feeds/registry.ts and fetched from /api/feeds/adapters;
-// publication sub-adapters are authoritative in publicationSources.ts.
+// Optional per-feed integrations. Runtime source adapters come from /api/feeds/adapters.
 
 export type IntegrationId = "brightdata" | "firecrawl" | "article_hydration" | "rokka" | "il";
 
@@ -126,21 +114,6 @@ export const INTEGRATIONS: IntegrationDef[] = [
     codePath: "api/src/routes/articles.ts:applyExtractionConfig (il branch)",
   },
 ];
-
-
-export interface DeepHandlerDef {
-  id: string;
-  name: string;
-  appliesTo: string;
-  description: string;
-  codePath: string;
-  /** Whether this handler stores its data in a dedicated table (vs just articles). */
-  hasDedicatedSchema: boolean;
-}
-
-export const DEEP_HANDLERS = newsletters.map(n => n.catalog);
-
-// Lookup helpers used by Settings → Sources & feeds → Integrations + FeedManager Advanced.
 
 export function getIntegration(id: IntegrationId): IntegrationDef | undefined {
   return INTEGRATIONS.find((i) => i.id === id);

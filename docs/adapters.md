@@ -52,7 +52,7 @@ cross-owner records. Never register an arbitrary caller-selected table or SQL fr
 ## Web client
 
 A `UiAdapter` can register a `NewsletterView` with the same subtype, a sidebar key and icon,
-a creation dialog, a feed view, catalog text and prompt metadata. Components can use
+a creation dialog, a feed view and prompt metadata. Components can use
 `React.lazy`. Fetch owned data through the existing typed API helpers. The registry drives
 navigation, filter visibility, settings defaults and onboarding. The core newsletter manager
 continues to list ordinary feeds and saved feeds whose extension has been removed.
@@ -858,6 +858,14 @@ Ordinary feed update and delete routes, `source_update` (including
 `extraction_config_patch.paused`) and `delete_feed` with `confirm: true` also
 apply to classifieds. [MCP inputs and grants](../docs-site/src/content/docs/mcp/tools/sources.md)
 
+In the reader, the Classifieds gear opens Manage sources. The plus action creates
+an email or crawl source inline. Review accepts listing and non-listing samples,
+or a proposal ID from an assistant. Stored newsletter articles supply the subject
+and body. Enter their sender before sending samples to the model. A bound
+definition exposes its current passing edit for review. New, unbound proposals
+can be reopened by ID. Activation uses the verified session receipt and binds
+the source in active issue mode with search inclusion disabled.
+
 ### Owner-reviewed authoring
 
 The API mounts `/api/adapter-authoring` and exposes the scoped MCP authoring tools.
@@ -919,7 +927,7 @@ permission. The receipt and model routes require a verified owner HTTP session.
 [Authoring walkthrough](../docs-site/src/content/docs/adapters/authoring.md)
 
 POST `/model` with `samples`, `baseRevision` and optionally `definitionId` to
-request a candidate using the owner's Gemini credential. This sends the supplied
+request a candidate using the owner's Gemini credential. Include `view: "listing"` for a classifieds proposal that must declare a listing card. This sends the supplied
 samples to the model. Each call uses the repository default model, one attempt,
 an 8,192-token output ceiling and a 30-second deadline. The authoring budget
 uses tokens, with a cap of 262,144 per owner per UTC day and four requests per

@@ -3,7 +3,7 @@ title: "Build a classifieds newsletter adapter"
 sidebar:
   label: Build a classifieds adapter
 description: "Turn listing lines in a synthetic newsletter into articles, open them in the reader and fetch them over MCP."
-answer: "Register the classifieds subtype, process one queued issue into articles, and give the reader a view for those articles. The example uses the existing newsletter and article tables and needs no network or model call to parse an issue."
+answer: "Register the listing_bulletin subtype, process one queued issue into articles, and give the reader a view for those articles. The example uses the existing newsletter and article tables and needs no network or model call to parse an issue."
 ---
 
 This tutorial registers a trusted TypeScript extension. For the JSON engine, use the [car bulletin example](/adapters/car-bulletin/).
@@ -58,7 +58,7 @@ import type { Pool } from "pg";
 import { escapeHtml } from "../../../lib/html.js";
 import { parseListings } from "./parse.js";
 
-export const subtype = "classifieds";
+export const subtype = "listing_bulletin";
 
 export async function processNextIssue(pool: Pool) {
   const client = await pool.connect();
@@ -119,7 +119,7 @@ import { processNextIssue, subtype } from "./worker.js";
 export const classifieds: FeatureAdapter = {
   newsletter: {
     subtype, icon: "🏷️", sourceLabel: "classifieds newsletters", libraryLabel: "listing articles",
-    toolHelp: "Use feed_subtype=classifieds for plain-text listing newsletters.",
+    toolHelp: "Use feed_subtype=listing_bulletin for plain-text listing newsletters.",
   },
   contentRoutes(router, { requireCron }) {
     router.post("/classifieds/process-next", requireCron, async c =>
@@ -129,7 +129,7 @@ export const classifieds: FeatureAdapter = {
     resource: {
       kind: "classified_listing", description: "Articles from your classifieds newsletters.",
       scopes: ["articles:read"], from: "articles r JOIN feeds f ON f.id=r.feed_id AND f.user_id=$1",
-      guard: "f.feed_type='newsletter' AND f.feed_subtype='classifieds'",
+      guard: "f.feed_type='newsletter' AND f.feed_subtype='listing_bulletin'",
       fields: "r.id AS article_id,r.title,r.content,r.published_at", title: "r.title",
       parents: { article_id: "r.id", feed_id: "f.id" }, searchable: false,
     },
@@ -165,11 +165,11 @@ import { Tags } from "lucide-react";
 import type { UiAdapter } from "../../types";
 
 const AddNewsletter = lazy(() => import("@/components/AddNewsletter"));
-const subtype = "classifieds";
+const subtype = "listing_bulletin";
 
 export const classifieds: UiAdapter = {
   newsletter: {
-    subtype, nav: { key: "listing_bulletins", label: "Classifieds", emoji: "🏷️" }, Icon: Tags,
+    subtype, nav: { key: "listing_bulletins", label: "Listing bulletins", emoji: "🏷️" }, Icon: Tags,
     emptyText: "No classifieds feeds yet.",
     Add: props => <AddNewsletter {...props} feedSubtype={subtype} />,
     View: ({ articles, loading, onSelectArticle, hasMore, loadingMore, onLoadMore }) => {
@@ -181,11 +181,6 @@ export const classifieds: UiAdapter = {
         )}</ul>
         {hasMore && <button disabled={loadingMore} onClick={onLoadMore}>Load more listings</button>}
       </section>;
-    },
-    catalog: {
-      id: subtype, name: "Classifieds", appliesTo: "Plain-text classifieds newsletters",
-      description: "Saves one article per listing.", hasDedicatedSchema: false,
-      codePath: "api/src/adapters/examples/classifieds/worker.ts",
     },
     prompt: {
       id: "classifieds_summary", label: "Listing summary", description: "Suggested listing summary.",
@@ -206,7 +201,7 @@ import { classifieds } from "./examples/classifieds";
 export const adapters: readonly UiAdapter[] = [classifieds];
 ```
 
-Rebuild both sides after registering the adapter. In the reader, add a feed under **Classifieds** and copy the receiving address. With newsletter intake configured, a matching issue enters the queue. After the worker runs, open the feed and select **Reading desk**.
+Rebuild both sides after registering the adapter. In the reader, add a feed under **Listing bulletins** and copy the receiving address. With newsletter intake configured, a matching issue enters the queue. After the worker runs, open the feed and select **Reading desk**.
 
 ## 5. Verify locally
 

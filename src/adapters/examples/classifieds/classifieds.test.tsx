@@ -18,8 +18,8 @@ it("creates a classifieds feed and shows its receiving address", async () => {
   const [name] = await screen.findAllByRole("textbox");
   fireEvent.change(name, { target: { value: "Bulletin" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate Email Address" }));
-  expect(await screen.findByText("bulletin@example.test")).toBeInTheDocument();
-  expect(addNewsletterFeed).toHaveBeenCalledWith("Bulletin", "Newsletters", "classifieds");
+  expect(await screen.findByDisplayValue("bulletin@example.test")).toBeInTheDocument();
+  expect(addNewsletterFeed).toHaveBeenCalledWith("Bulletin", "Newsletters", "listing_bulletin");
   expect(added).toHaveBeenCalledOnce();
 });
 

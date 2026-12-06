@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { escapeHtml } from "../../../lib/html.js";
 import { parseListings } from "./parse.js";
 
-export const subtype = "classifieds";
+export const subtype = "listing_bulletin";
 
 export async function processNextIssue(pool: Pool) {
   const client = await pool.connect();

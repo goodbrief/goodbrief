@@ -606,7 +606,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
   });
 
   it("preserves the public classifieds consumer and publishes C1 issue children and C4 typed observations", async () => {
-    const registered = await source("newsletter", "classifieds");
+    const registered = await source("newsletter", "listing_bulletin");
     const { contentRoutes } = await import("../../../routes/content.js");
     for (const mail of classifieds) {
       expect(await deliver(registered, mail)).toMatchObject({ queued: true });

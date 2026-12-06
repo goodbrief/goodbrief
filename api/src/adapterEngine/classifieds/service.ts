@@ -21,6 +21,10 @@ export async function list(owner: string, input: unknown) {
         CASE WHEN f.feed_type='newsletter' THEN f.newsletter_address END AS inbound_address,
         CASE WHEN f.paused='true'::jsonb OR b.paused_at IS NOT NULL OR d.status<>'active' THEN 'paused'
           WHEN b.id IS NULL THEN 'needs_setup' ELSE b.mode END AS status,
+        coalesce(f.paused='true'::jsonb, false) AS feed_paused,
+        (SELECT p.id FROM adapter_proposals p WHERE p.user_id=$1 AND p.definition_id=v.definition_id
+          AND d.current_version_id=v.id AND p.base_revision=v.version AND NOT p.superseded AND p.confirmed_version_id IS NULL
+          AND p.result->'passed'='true'::jsonb AND p.candidate #> '{view,listing}' IS NOT NULL LIMIT 1) AS review_proposal_id,
         CASE WHEN b.id IS NOT NULL THEN json_build_object('id', b.id, 'mode', b.mode,
           'publish_mode', b.publish_mode, 'paused', b.paused_at IS NOT NULL,
           'definition_id', v.definition_id, 'version', v.version) END AS binding,
@@ -46,7 +50,7 @@ export async function create(owner: string, input: unknown) {
   try {
     const row = await createFeed(owner, { ...fields, feed_type: kind === "email" ? "newsletter" : "crawler", feed_subtype: "classifieds" });
     return { feed_id: row.id, title: row.title, category: row.category, kind, inbound_address: row.newsletter_address ?? null,
-      status: "needs_setup", binding: null, record_count: 0, last_delivery_at: null, accepted_sender: null };
+      status: "needs_setup", feed_paused: false, review_proposal_id: null, binding: null, record_count: 0, last_delivery_at: null, accepted_sender: null };
   } catch (err) {
     if (err instanceof FeedCreateError) throw new AuthoringError(400, err.message);
     if ((err as { code?: string }).code === "23505") throw new AuthoringError(409, "A source already uses this URL");

@@ -50,6 +50,15 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("model proposals and prepaid
     expect(JSON.stringify(events.rows)).not.toContain(samples.positive[0].subject);
   });
 
+  it("requires a listing view from a model asked to design classifieds", async () => {
+    const { view, ...withoutView } = definition;
+    expect(view.listing).toBeDefined();
+    await expect(modelProposal(owner, { ...input, view: "listing" }, async (_, request) => {
+      expect(request.schema).toMatchObject({ required: expect.arrayContaining(["view"]) });
+      return { value: withoutView, tokens: 700 };
+    })).rejects.toMatchObject({ status: 422 });
+  });
+
   it.each(["unexpected", "unmetered"])("discards a %s answer with fail-closed accounting", async mode => {
     const value = mode === "unexpected" ? { ...definition, script: "extra member" } : definition;
     const replay = runRecorded({ models: { [digest]: value } }, async ({ model }) =>

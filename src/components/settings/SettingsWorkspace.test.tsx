@@ -91,12 +91,18 @@ describe("In-page settings navigation",()=>{
     const audio = views().getByRole("tab", { name: "Audio" });
     fireEvent.keyDown(audio, { key: "Enter" });
     expect(screen.getByRole("tabpanel", { name: "Audio" })).toHaveAttribute("id", audio.getAttribute("aria-controls"));
-    fireEvent.mouseDown(within(pages).getByRole("tab", { name: "Sections" }), { button: 0 });
+    const sections = within(pages).getByRole("tab", { name: "Sections" });
+    fireEvent.click(sections);
+    fireEvent.click(sections); // Reselecting the page must not add a history entry.
     expect(views().getByRole("tab", { name: "Ordered sections", selected: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(views().getByRole("tab", { name: "Audio", selected: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(views().getByRole("tab", { name: "Schedules", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(views().getByRole("tab", { name: "Audio", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(views().getByRole("tab", { name: "Ordered sections", selected: true })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recaps" })).toBeNull();
   });
   it.each(["", "#podcast-stt", "#youtube"])("uses the global podcast form for the processing page %s", async hash => {

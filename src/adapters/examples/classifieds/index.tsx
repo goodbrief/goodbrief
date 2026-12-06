@@ -3,11 +3,11 @@ import { Tags } from "lucide-react";
 import type { UiAdapter } from "../../types";
 
 const AddNewsletter = lazy(() => import("@/components/AddNewsletter"));
-const subtype = "classifieds";
+const subtype = "listing_bulletin";
 
 export const classifieds: UiAdapter = {
   newsletter: {
-    subtype, nav: { key: "listing_bulletins", label: "Classifieds", emoji: "🏷️" }, Icon: Tags,
+    subtype, nav: { key: "listing_bulletins", label: "Listing bulletins", emoji: "🏷️" }, Icon: Tags,
     emptyText: "No classifieds feeds yet.",
     Add: props => <AddNewsletter {...props} feedSubtype={subtype} />,
     View: ({ articles, loading, onSelectArticle, hasMore, loadingMore, onLoadMore }) => {
@@ -19,11 +19,6 @@ export const classifieds: UiAdapter = {
         )}</ul>
         {hasMore && <button disabled={loadingMore} onClick={onLoadMore}>Load more listings</button>}
       </section>;
-    },
-    catalog: {
-      id: subtype, name: "Classifieds", appliesTo: "Plain-text classifieds newsletters",
-      description: "Saves one article per listing.", hasDedicatedSchema: false,
-      codePath: "api/src/adapters/examples/classifieds/worker.ts",
     },
     prompt: {
       id: "classifieds_summary", label: "Listing summary", description: "Suggested listing summary.",

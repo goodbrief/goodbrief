@@ -65,7 +65,7 @@ it("projects typed address parts, labelled quantities, money and transaction fil
     address: "Example Lane 2\n0123 Côte des Pins", price: { amount: 1250000, currency: "CHF" }, rooms: 3.5, area: 85, transaction: "buy" });
   expect(second).not.toHaveProperty("street");
   expect(second).not.toHaveProperty("priceAmount");
-  const deps = { now: 0, timeZone: "UTC", network: def.network };
+  const deps = { now: 0, timeZone: "UTC", fields: def.fields, network: def.network };
   const view = (filters = {}) => computeListingView(def.view.listing, result.items, { filters }, deps);
   expect(view().cards.map(c => c.price)).toEqual(["CHF 1’250’000", "On request"]);
   expect(view({ price: { min: 0 }, area: { min: 80 }, rooms: { max: 3.5 }, city: "CÔTE", transaction: "buy" }).total).toBe(1);

@@ -1,6 +1,7 @@
+import SourceAddress from "./SourceAddress";
 import { Modal } from "@/components/ui/modal";
 import { useState } from "react";
-import { X, Mail, Copy, Check, RefreshCw } from "lucide-react";
+import { X, Mail, RefreshCw } from "lucide-react";
 import { addNewsletterFeed } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 
@@ -16,8 +17,6 @@ export default function AddNewsletter({ onClose, onFeedAdded, feedSubtype }: Add
   const [category, setCategory] = useState("Newsletters");
   const [creating, setCreating] = useState(false);
   const [createdAddress, setCreatedAddress] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
 
   const handleCreate = async () => {
     if (!title.trim()) {
@@ -35,13 +34,6 @@ export default function AddNewsletter({ onClose, onFeedAdded, feedSubtype }: Add
     } finally {
       setCreating(false);
     }
-  };
-
-  const handleCopy = async () => {
-    if (!createdAddress) return;
-    await navigator.clipboard.writeText(createdAddress);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -102,15 +94,7 @@ export default function AddNewsletter({ onClose, onFeedAdded, feedSubtype }: Add
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-secondary">
-                <code className="flex-1 text-sm text-foreground break-all select-all">{createdAddress}</code>
-                <button
-                  onClick={handleCopy}
-                  className="flex-shrink-0 p-2 rounded-lg hover:bg-background transition-colors"
-                >
-                  {copied ? <Check className="w-4 h-4 text-primary" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
-                </button>
-              </div>
+              <SourceAddress address={createdAddress} />
 
               <p className="text-xs text-muted-foreground text-center">
                 Use this address when subscribing. Incoming emails will automatically appear in your feed.

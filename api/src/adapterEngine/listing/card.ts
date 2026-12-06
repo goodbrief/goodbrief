@@ -1,6 +1,6 @@
 import { displayMoney } from "../money.js";
 import { allowedUrl, containsPolicyUrl } from "../urls.js";
-import type { Value } from "../types.js";
+import type { Field, Locale, Value } from "../types.js";
 import type { Row } from "../helpers/types.js";
 import type { ListingDefinition, ListingDeps } from "./types.js";
 
@@ -11,30 +11,49 @@ export function formatListingNumber(amount: number) {
   return groupedNumber.format(amount).replace(/'/g, "’");
 }
 
-function display(value?: Value, price = false) {
+const unitSymbols = { squareMetres: "m²", km: "km", PS: "PS", kW: "kW" } as const;
+
+function priceLabel(value: number | { amount: number; currency: string }, locale: Locale = "en-US") {
+  const options: Intl.NumberFormatOptions = { maximumSignificantDigits: 21 };
+  if (typeof value !== "number") Object.assign(options, { style: "currency", currency: value.currency, currencyDisplay: "code" });
+  return new Intl.NumberFormat(locale, options).format(typeof value === "number" ? value : value.amount)
+    .replace(/\u00a0/g, " ").replace(/'/g, "’");
+}
+
+function display(value?: Value, price = false, field?: Field) {
   if (value == null) return "";
   if (Array.isArray(value)) return value.join(", ");
-  if (price && typeof value === "number") return formatListingNumber(value);
+  const locale = field?.derive?.helper === "parseMoney" ? field.derive.params.locale : field?.locale;
+  if (price && typeof value === "number") return priceLabel(value, locale);
   if (typeof value !== "object") return String(value);
-  if (!price || value.amount === null) return displayMoney(value);
-  const amount = formatListingNumber(value.amount);
-  const label = value.currency === "CHF" ? `CHF ${amount}` : `${amount} ${value.currency}`;
+  if (!price || value.amount === null || !locale) return displayMoney(value);
+  const label = priceLabel({ amount: value.amount, currency: value.currency }, locale);
   return value.qualifier ? `${label} ${value.qualifier}` : label;
 }
 
 export function cardFor(card: ListingDefinition["card"], row: Row, deps: ListingDeps) {
   const get = (key?: string) => key ? row[key] : undefined;
   const text = (key?: string, price = false) => {
-    const value = display(get(key), price);
+    const value = display(get(key), price, deps.fields?.find(f => f.name === key));
     return containsPolicyUrl(value) ? "" : value;
   };
   const url = (key?: string) => {
     const value = get(key);
     return typeof value === "string" ? allowedUrl(deps.network, value)?.href ?? null : null;
   };
+  const badge = (key: string) => {
+    const label = text(key);
+    const quantity = deps.fields?.find(f => f.derive?.helper === "parseQuantity" && f.derive.params.field === key);
+    const step = quantity?.derive;
+    if (step?.helper !== "parseQuantity" || !(step.params.unit in unitSymbols)) return label;
+    const symbol = unitSymbols[step.params.unit as keyof typeof unitSymbols];
+    const parts = /^(\d+(?:[.,]\d+)?)\s*([^\d\s]+(?:\^?[23])?)$/u.exec(label);
+    const unit = parts?.[2].replace(/\^?2$/, "²").replace(/\^?3$/, "³");
+    return unit === symbol ? parts[1] + " " + symbol : label;
+  };
   return {
     title: text(card.title), subtitle: text(card.subtitle), price: text(card.price, true),
     image: url(card.image), link: url(Object.prototype.hasOwnProperty.call(row, "$canonicalUrl") ? "$canonicalUrl" : card.link),
-    badges: (card.badges ?? []).map(key => text(key).replace(/^(\d+(?:[.,]\d+)?)\s*m\^?2$/u, "$1 m²")).filter(Boolean),
+    badges: (card.badges ?? []).map(badge).filter(Boolean),
   };
 }

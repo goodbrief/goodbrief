@@ -157,11 +157,12 @@ export default function SettingsWorkspace({ panel, feeds, tags, stories, onFeeds
       <button onClick={close} className="mb-4 flex w-full items-center gap-2 px-2 py-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Back to reading</button>
       {sections.map(s => <button key={s.id} onClick={() => setPanel(s.id)} aria-current={activePanel === s.id ? "page" : undefined} className={`mb-1 block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${activePanel === s.id ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"}`}>{s.label}</button>)}
     </nav>}
-    <Tabs value={section} onValueChange={id => navigate(settingsDestination(location.search, activePanel, id))} activationMode="manual" className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <Tabs value={section} activationMode="manual" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {(!desktop || canShowPages) && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
         {!desktop && <button onClick={back} aria-label="Back to settings" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary"><ArrowLeft className="h-4 w-4" /></button>}
         {canShowPages && <TabsList key={activePanel} aria-label={activeSection.label + " pages"}>
-          {Object.entries(pages).map(([id, label]) => <TabsTrigger key={id} value={id} ref={id === section ? revealTab : undefined}>{label}</TabsTrigger>)}
+          {Object.entries(pages).map(([id, label]) => <TabsTrigger key={id} value={id} ref={id === section ? revealTab : undefined}
+            onClick={() => { if (id !== section) navigate(settingsDestination(location.search, activePanel, id)); }}>{label}</TabsTrigger>)}
         </TabsList>}
       </div>}
       {canShowPages ? Object.keys(pages).map(id => <TabsContent key={activePanel + "/" + id} value={id} className={tabPanelClassName}>

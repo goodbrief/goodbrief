@@ -1,8 +1,9 @@
+import SourceAddress from "./SourceAddress";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import { errorMessage } from "@/lib/errorMessage";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
 import { useState } from "react";
-import { X, Pencil, Trash2, Check, Loader2, Copy, Eye, EyeOff } from "lucide-react";
+import { X, Pencil, Trash2, Check, Loader2, Eye, EyeOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -25,7 +26,6 @@ export default function NewsletterManager({ feeds, onFeedsChanged }: Props) {
   const [editValue, setEditValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const startEdit = (feed: Feed, field: "title" | "category") => {
@@ -63,12 +63,6 @@ export default function NewsletterManager({ feeds, onFeedsChanged }: Props) {
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const handleCopy = async (address: string, feedId: string) => {
-    await navigator.clipboard.writeText(address);
-    setCopiedId(feedId);
-    setTimeout(() => setCopiedId(null), 2000);
   };
 
   const toggleExclude = async (feed: Feed) => {
@@ -120,17 +114,10 @@ export default function NewsletterManager({ feeds, onFeedsChanged }: Props) {
                           <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/10 text-primary">{feed.feedSubtype}</span>
                         )}
                       </div>
-                      {feed.newsletterAddress && (
-                        <p className="text-[10px] text-muted-foreground truncate font-mono">{feed.newsletterAddress}</p>
-                      )}
+                      {feed.newsletterAddress && <SourceAddress address={feed.newsletterAddress} />}
                       <div className="mt-0.5"><FeedSyncBadge feed={feed} /></div>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                      {feed.newsletterAddress && (
-                        <Button size="sm" variant="ghost" onClick={() => handleCopy(feed.newsletterAddress!, feed.id)} className="h-7 w-7 p-0" title="Copy email address">
-                          {copiedId === feed.id ? <Check className="w-3.5 h-3.5 text-primary" /> : <Copy className="w-3.5 h-3.5 text-muted-foreground" />}
-                        </Button>
-                      )}
                       <Button size="sm" variant="ghost" onClick={() => startEdit(feed, "title")} className="h-7 w-7 p-0" title="Rename">
                         <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
                       </Button>

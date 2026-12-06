@@ -114,7 +114,7 @@ async function checkCron(app: Hono, pool: Pool) {
 async function checkQueue(app: Hono, pool: Pool) {
   const address = "classifieds@example.com";
   await pool.query(`INSERT INTO feeds(user_id,title,url,feed_type,feed_subtype,newsletter_address)
-    VALUES ($1,'Listings','https://example.com/listings','newsletter','classifieds',$2)`, [owner, address]);
+    VALUES ($1,'Listings','https://example.com/listings','newsletter','listing_bulletin',$2)`, [owner, address]);
   expect(await json(deliver(app, address, classifieds[0]))).toEqual({ success: true, queued: true });
   expect(await consume(app)).toEqual({ processed: true, listings: classifieds[0].expected.asReceived.length });
   expect(await consume(app)).toEqual({ processed: false });

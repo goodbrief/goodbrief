@@ -114,7 +114,7 @@ export function getResult(owner: string, input: unknown) {
   return transaction(async c => {
     const { proposal: p } = await loadProposal(c, owner, id);
     return { proposalId: id, definitionId: p.definition_id, baseRevision: p.base_revision, candidateDigest: p.candidate_digest,
-      fixtureDigest: p.fixture_digest, candidate: p.candidate, result: p.result, superseded: p.superseded, confirmedVersionId: p.confirmed_version_id };
+      fixtureDigest: p.fixture_digest, candidate: p.candidate, sampleTime: p.samples.now, result: p.result, superseded: p.superseded, confirmedVersionId: p.confirmed_version_id };
   });
 }
 export { authoringService } from "./service.js";

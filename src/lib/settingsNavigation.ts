@@ -14,7 +14,7 @@ export const settingsPages = {
 export type Category = keyof typeof settingsPages;
 export type SettingsPanel = Category | "settings";
 export const sourceKinds = {
-  feeds: "RSS feeds", newsletters: "Newsletters", youtube: "YouTube", podcasts: "Podcasts",
+  feeds: "RSS feeds", newsletters: "Newsletters", classifieds: "Classifieds", youtube: "YouTube", podcasts: "Podcasts",
   publications: "Publications", "agent-news": "Agent News", x: "X", crawlers: "Crawlers",
   predictions: "Predictions", bookmarks: "Bookmarks", notes: "Notes",
 } as const;

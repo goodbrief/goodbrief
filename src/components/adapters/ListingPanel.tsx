@@ -51,13 +51,14 @@ export function ListingPanel({ model, state, setState, tab, setTab, statistics, 
   const selected = !model.hasStatistics && tab !== "emails" ? "listings" : tab;
   const selectedGroup = model.filters.find(f => f.chips && typeof state.filters?.[f.name] === "string" && state.filters[f.name]);
   const unique = state.dedup ?? model.dedup;
+  const hasFilters = Boolean(chips.length || primary.length || model.dedupLabel || advanced.length);
   return <section aria-label={model.label}><Tabs value={selected} onValueChange={v => setTab(v as ListingTab)}>
     {(model.hasStatistics || emails) && <div className="border-b border-border px-4 py-2"><TabsList aria-label={model.label}>
       {model.hasStatistics && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
       <TabsTrigger value="listings">Listings{emails && <small className="ml-1 text-muted-foreground">({model.rawTotal.toLocaleString()})</small>}</TabsTrigger>
       {emails && <TabsTrigger value="emails">Emails{emailCount !== undefined && <small className="ml-1 text-muted-foreground">({emailCount})</small>}</TabsTrigger>}
     </TabsList></div>}
-    {selected !== "emails" && <div className="space-y-2 border-b px-4 py-2">{chips}
+    {selected !== "emails" && hasFilters && <div className="space-y-2 border-b px-4 py-2">{chips}
       <div className="flex flex-wrap items-center gap-2">{primary}
         {model.dedupLabel && <Button size="chip" aria-pressed={unique} variant={unique ? "default" : "outline"}
           onClick={() => update({ dedup: !unique })}>{model.dedupLabel}</Button>}

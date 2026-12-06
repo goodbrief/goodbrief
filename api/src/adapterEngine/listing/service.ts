@@ -2,12 +2,11 @@ import { allFieldsCompatible, hasListingPopulation } from "../listingHistory.js"
 import type { PoolClient } from "pg";
 import { bindingParents, transaction } from "../persistence.js";
 import { RecordServiceError } from "../recordService.js";
-import { listingFields } from "../recordView.js";
+import { listingCardFields } from "./fields.js";
 import { usesListingResolver } from "../identity.js";
 import { containsPolicyUrl } from "../urls.js";
 import { normalizeNetwork } from "../network.js";
 import type { Definition } from "../types.js";
-import type { Row } from "../helpers/types.js";
 import { chipLabels } from "./filters.js";
 import { visibleStatistic } from "./statistics.js";
 import { cardFor } from "./card.js";
@@ -76,15 +75,13 @@ async function page({ c, owner, binding, pin, view, state }: Context): Promise<L
   // Project the card keys only for the visible slice, including on deep pages.
   const { rows } = await c.query(base + `SELECT jsonb_build_object(${pairs.join(",")}) AS fields FROM
     (SELECT fields FROM ${q.from} ORDER BY ${order} LIMIT ${q.bind(pageSize)} OFFSET ${q.bind((pageNumber - 1) * pageSize)}) visible`, q.args);
-  const deps = { now: Date.now(), timeZone: state.zone ?? "UTC", network: pin.definition.network && normalizeNetwork(pin.definition.network) };
+  const deps = { fields: pin.definition.fields, now: Date.now(), timeZone: state.zone ?? "UTC", network: pin.definition.network && normalizeNetwork(pin.definition.network) };
   const resolved = usesListingResolver(pin.definition);
   return {
     label: view.label, icon: view.icon ?? "list", filters: controls, appliedFilters: q.appliedFilters, dedup: q.dedup, dedupLabel: view.dedup?.label,
     search: !!view.searchFields?.length, sortFields: sorts.map(f => f.name), hasStatistics: listingBlocks(view).length > 0,
     total, rawTotal, page: pageNumber, pages, pageSize, cards: rows.map(({ fields }) => {
-      const row: Row = listingFields(resolved ? { ...fields, $canonicalUrl: fields.$canonicalUrl ?? "" } : fields);
-      // The scalar population projection flattens qualified money for other readers.
-      if (view.card.price && fields[view.card.price] != null) row[view.card.price] = fields[view.card.price];
+      const row = listingCardFields(resolved ? { ...fields, $canonicalUrl: fields.$canonicalUrl ?? "" } : fields, view.card.price);
       return cardFor(view.card, row, deps);
     })
   };
@@ -132,7 +129,7 @@ export function readReaderListing(owner: string, target: string | { feedId: stri
     if (!view) throw new RecordServiceError(404, "Listing unavailable");
     const binding = pin.binding_id;
     const context = { c, owner, binding, pin, view: { ...view, searchFields: view.searchFields ?? pin.definition.view.searchFields }, state };
-    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v4", kind, state, day: pin.today }, () =>
+    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v5", kind, state, day: pin.today }, () =>
       kind === "page" ? page(context) : statistics(context));
   });
 }

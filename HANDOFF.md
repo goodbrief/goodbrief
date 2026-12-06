@@ -1,26 +1,22 @@
 # Handoff
 
-PR #134 brings feat/classifieds-service at b9a164d together with main at
-4ffe7555. The merge keeps the listing history, shared feed controls and
-Settings changes from main. The adapter guide describes both the current
-listing behavior and the classifieds creation and approval contracts.
+Draft PR #136 on feat/classifieds-manage includes main at f604893. This
+reconciles the landed #134 with the identical service tree at 85fcd3d.
+The filter fix is ab3039d.
 
-Implementation commit 9382803 adds REST and MCP operations to create and
-list owned classifieds sources. An owner can retrieve an inbound address
-before a source has a binding. Creation uses the ordinary feed defaults,
-crawler provider checks and a serialized limit of 25 sources per owner.
-Existing feed operations handle edits, pause and deletion.
+Listings render the bordered filter row only when chips, primary controls,
+a deduplication label or advanced controls are present. The regression
+covers a filterless model and a model with an advanced filter.
 
-The app and MCP share a transaction that checks the locked proposal, its
-passing test and the definition head before writing a version and binding.
-The app consumes a verified-session receipt. MCP requires the sources grant,
-an owned classifieds feed and a listing candidate, and records confirm_mcp.
-The service uses the existing schema.
+The Classifieds gear opens Manage Classifieds, the plus opens inline
+creation, and a feed opens inline Listings. The Stories gear opens Manage
+Stories. Settings tabs navigate on activation and preserve history when
+reselected.
 
-Both typechecks, builds and the API startup import passed. On PostgreSQL
-17, 2,699 API tests passed, including nine classifieds cases. Two API
-tests were skipped. The frontend passed 531 tests with five skips.
-Lint reported zero errors and 42 warnings. The MCP reference matched
-discovery. The docs build checked 40,656 references across 190 pages.
-Dependency signatures, provenance and advisory checks passed. Hosted CI
-covers PostgreSQL 15 and the image builds before maintainer review.
+Both application typechecks and builds passed. Lint reported 42 warnings
+and zero errors. All 554 frontend tests passed. With local UTF-8 PostgreSQL,
+2,701 API tests passed and two skipped. The API startup import passed.
+The Chromium fixture passed 146 assertions at 1280 and 390 pixels.
+
+The draft PR records the hosted checks for this branch. Review the service
+in #134 before the workspace changes in #136.

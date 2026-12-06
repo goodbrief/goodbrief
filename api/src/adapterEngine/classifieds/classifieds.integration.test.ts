@@ -188,6 +188,9 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("classifieds REST and MCP", 
     expect((await c.request("/api/adapter-authoring/confirm", { intent, receipt })).status).toBe(200);
     expect((await c.request("/api/adapter-authoring/confirm", { intent, receipt })).status).toBe(409);
     expect((await c.request("/api/classifieds")).data.sources[0]).toMatchObject({ status: "shadow", binding: { publish_mode: "item" } });
+    const edit = await proposal(c, { definitionId: p.definitionId, baseRevision: 1 });
+    expect(await replay(c, edit.proposalId)).toBe(true);
+    expect((await c.request("/api/classifieds")).data.sources[0].review_proposal_id).toBe(edit.proposalId);
     await db.query("UPDATE adapter_definitions SET status='paused' WHERE user_id=$1 AND id=$2", [c.owner, p.definitionId]);
     expect((await c.request("/api/classifieds")).data.sources[0].status).toBe("paused");
   });

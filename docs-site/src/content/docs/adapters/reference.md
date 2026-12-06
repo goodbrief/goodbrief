@@ -83,7 +83,6 @@ export interface RecapRule {
 import type { AIFeatureConfig } from "@/lib/preferencesApi";
 import type { ComponentType, ReactNode } from "react";
 import type { Article, Tag } from "@/types/rss";
-import type { DeepHandlerDef } from "@/lib/feedCustomizations";
 
 export interface FeedViewProps {
   feedId: string;
@@ -105,7 +104,6 @@ export interface NewsletterView {
   emptyText: string;
   View: ComponentType<FeedViewProps>;
   Add: ComponentType<{ onClose(): void; onFeedAdded(): void }>;
-  catalog: DeepHandlerDef;
   prompt: { id: string; label: string; description: string; fallback: string; help: ReactNode };
 }
 
@@ -123,7 +121,7 @@ export interface UiAdapter {
 <!-- /source -->
 
 - `newsletter.nav`, `Icon` and `emptyText` describe the sidebar and empty state. `Add` creates a feed and notifies the parent. `View` receives the selected feed’s article list, loading state and callbacks for selection, starring and pagination.
-- `newsletter.catalog` is the settings catalog entry defined by `DeepHandlerDef` in `src/lib/feedCustomizations.ts`. `prompt` supplies the preference key, label, description, fallback text and help for Settings → Models & advanced → Feature prompts.
+- `prompt` supplies the preference key, label, description, fallback text and help for Settings → Models & advanced → Feature prompts.
 - `tickers` supplies initial watchlist entries. `legacyRecap` supplies the identity, labels, icon, days and default feature configuration for a legacy edition. Align corresponding API and reader defaults.
 
 [Build a classifieds adapter](/adapters/classifieds/) · [MCP tool discovery](/mcp/tools/)

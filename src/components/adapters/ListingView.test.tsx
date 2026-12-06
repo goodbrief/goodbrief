@@ -2,11 +2,29 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
+import type { ListingPage } from "../../../api/src/adapterEngine/listing/types";
+import { ListingPanel } from "./ListingPanel";
 import ListingView from "./ListingView";
 import { http } from "@/lib/http";
 
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => null }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it("renders the bordered filter row only when there are filter controls", () => {
+  const model: ListingPage = {
+    label: "Stock", icon: "list", page: 1, pageSize: 50, pages: 1, total: 0, rawTotal: 0,
+    filters: [], appliedFilters: {}, dedup: false, search: true, sortFields: [], hasStatistics: false, cards: [],
+  };
+  const props = { state: {}, setState: vi.fn(), tab: "listings" as const, setTab: vi.fn() };
+  const { container, rerender } = render(<ListingPanel {...props} model={model} />);
+  expect(screen.getByRole("searchbox", { name: "Search listings" })).toBeVisible();
+  expect(container.querySelector(".border-b")).toBeNull();
+
+  rerender(<ListingPanel {...props} model={{
+    ...model, filters: [{ name: "quantity", label: "Quantity", kind: "range", options: [] }],
+  }} />);
+  expect(container.querySelector(".border-b")).toContainElement(screen.getByRole("button", { name: "Filters" }));
+});
 
 it("opens the dashboard immediately and loads filtered statistics when returning from the grid", async () => {
   const path = "/records/listings/sample";

@@ -1,6 +1,6 @@
 import { compatibleSlot, hasListingPopulation, latestIssueRecord, listingRecords, observationFields, recordFields, versionInHistory } from "./listingHistory.js";
 import type { PoolClient } from "pg";
-import { displayMoney } from "./money.js";
+import { listingFields, type ListingFields } from "./listing/fields.js";
 import { trackerField } from "./embeddedDestination.js";
 import { usesListingResolver } from "./identity.js";
 import { limits } from "./limits.js";
@@ -22,23 +22,7 @@ interface PopulationRow {
   inputId: string | null; cardIndex: number | null; definitionVersionId: string;
 }
 type DatabaseRow = PopulationRow & { exactDate: string };
-type ListingFields = Record<string, string | number | { amount: number; currency: string }>;
 export type ViewRow = Omit<PopulationRow, "fields"> & { fields: ListingFields; cursor: { value: Value | null; id: string } };
-
-// C5 consumes scalar display values. Keep typed cursors independent of this projection.
-export function listingFields(fields: RecordFields): ListingFields {
-  const result: ListingFields = Object.create(null);
-  for (const [name, value] of Object.entries(fields)) {
-    if (typeof value === "string" || typeof value === "number") result[name] = value;
-    else if (typeof value === "boolean") result[name] = String(value);
-    else if (value && !Array.isArray(value)) {
-      const { amount, currency, qualifier } = value;
-      if (qualifier) result[name] = displayMoney(value);
-      else if (amount !== null) result[name] = { amount, currency };
-    }
-  }
-  return result;
-}
 
 export function listListingBindings(owner: string) {
   return transaction(async c => (await c.query<{ bindingId: string; feedId: string }>(`SELECT b.id AS "bindingId", b.feed_id AS "feedId"

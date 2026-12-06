@@ -42,7 +42,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("classifieds installation", 
   it("receives signed mail, publishes once and exposes scoped list and fetch", async () => {
     await pool.query("INSERT INTO profiles(user_id) VALUES ($1), ($2)", [user, other]);
     await pool.query(`INSERT INTO feeds(id,user_id,title,url,feed_type,feed_subtype,newsletter_address)
-      VALUES ($1,$2,'Classifieds','https://example.test/bulletin','newsletter','classifieds',$3)`,
+      VALUES ($1,$2,'Classifieds','https://example.test/bulletin','newsletter','listing_bulletin',$3)`,
       [feed, user, address]);
     const date = new Date(), id = randomUUID();
     const body = JSON.stringify({ data: { to: [address], subject: "Bulletin", text: listing } });
@@ -77,8 +77,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("classifieds installation", 
     await pool.query("INSERT INTO profiles(user_id) VALUES ($1), ($2)", [owner, stranger]);
     const queued = [];
     for (const [type, paused, mailOwner] of [
-      ["ordinary", false, owner], ["classifieds", true, owner], ["classifieds", false, stranger],
-      ["classifieds", false, owner],
+      ["ordinary", false, owner], ["listing_bulletin", true, owner], ["listing_bulletin", false, stranger],
+      ["listing_bulletin", false, owner],
     ] as const) {
       const id = randomUUID();
       await pool.query(`INSERT INTO feeds(id,user_id,title,url,feed_type,feed_subtype,extraction_config)

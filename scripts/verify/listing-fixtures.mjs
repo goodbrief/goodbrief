@@ -39,7 +39,7 @@ export function fixtures(check) {
   const [click, images] = definition.network.allowedOrigins;
   const bind = text => text.replaceAll("https://click.example.com", click).replaceAll("https://img.example.org", images);
   const dates = { "daily-1": "2040-01-06", "weekly": "2040-02-07", "daily-2": "2040-05-08", "top-vehicle": "2040-06-09", empty: "2040-06-10" };
-  const deps = { now: Date.parse("2040-07-01"), timeZone: "UTC", network: definition.network };
+  const deps = { now: Date.parse("2040-07-01"), timeZone: "UTC", fields: definition.fields, network: definition.network };
   const records = [];
   const goldenCards = [];
   const expected = json(alerts + "expected.json");
@@ -55,7 +55,7 @@ export function fixtures(check) {
       const fuel = golden.fuel ?? golden.specLine.split(", ").at(-1);
       check([row.title, row.priceLabel, row.price, row.priceAmount, row.registration, row.fuel, row.specLine, row.hero, row.detailLink, row.observedAt],
         [golden.title, golden.priceLabel, { amount, currency: "EUR" }, amount, year + "-" + month, fuel, golden.specLine, bind(golden.hero), bind(golden.detailLink), receivedAt], name + " card " + i);
-      goldenCards.push({ title: golden.title, subtitle: golden.specLine, price: amount.toLocaleString("de-CH").replaceAll("'", "’") + " EUR",
+      goldenCards.push({ title: golden.title, subtitle: golden.specLine, price: amount.toLocaleString("de-DE") + " EUR",
         badges: [fuel, year + "-" + month, golden.priceLabel, golden.emissionClassShort].filter(Boolean), image: bind(golden.hero), link: bind(golden.detailLink) });
       const { title, priceLabel, price, registration, specLine, hero, detailLink, observedAt, priceAmount, emissionClassShort } = row;
       records.push({ title, priceLabel, price, registration, fuel: row.fuel, specLine, hero, detailLink, observedAt, priceAmount,
@@ -93,7 +93,7 @@ export function fixtures(check) {
       subject: "1 rental listing", body }).items;
   });
   return {
-    housing: { viewDefinition: housing.view.listing, records: housingRows, deps: { ...deps, network: housing.network } },
+    housing: { viewDefinition: housing.view.listing, records: housingRows, deps: { ...deps, fields: housing.fields, network: housing.network } },
     alerts: { viewDefinition: listing, records, deps },
     hostile: { viewDefinition: listing, records: hostile, deps },
     classifieds: { viewDefinition: classifiedView, records: [...lots, ...issue], deps },

@@ -1,5 +1,5 @@
 import type { Bucket, Params, Point, Ref, Trend } from "../helpers/types.js";
-import type { Network } from "../types.js";
+import type { Field, Network } from "../types.js";
 
 export const listingIcons = ["list", "tag", "grid"] as const;
 export const timeWindows = ["all", "last3Months", "last6Months", "last12Months", "last24Months"] as const;
@@ -63,6 +63,7 @@ export interface ListingState {
   pageSize?: number;
 }
 export interface ListingDeps {
+  fields?: readonly Field[];
   now: number;
   timeZone: string;
   // Normalized by the API when it validates the owning definition.

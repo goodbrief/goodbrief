@@ -682,7 +682,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   );
 
   const listingEntryFeed = !settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
-    (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
+    (currentFeed?.feedType === "crawler" || currentFeed?.feedType === "newsletter")
     ? currentFeed.id : undefined;
   const inlineMobileNavigation = isMobile && !panel && !!listingFeed;
   const sidebarProps = {
@@ -698,6 +698,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
       setSearchQuery("");
       const noStateChange = selectedFeedId === id && !selectedCategory && !selectedNoteFolder && (!id || viewMode === "all");
       setSelectedFeedId(id); setSelectedCategory(null); setSelectedNoteFolder(null); if (id) setViewMode("all"); setSelectedArticleId(null); setSelectedStoryId(null); setArticles([]); setLoadingArticles(true);
+      if (id && feeds.some(feed => feed.id === id && feed.feedSubtype === "classifieds")) setListings("1");
       if (noStateChange) loadArticles(false);
     },
     onSelectStory: handleSelectStory,
