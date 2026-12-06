@@ -123,7 +123,9 @@ describe("Recap sections", () => {
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(base + "/editions", expect.objectContaining({ key: "daily", enabled: false })));
   });
   it("validates symbols and edits the module watchlist", async () => {
-    await add("Markets"); change("Ticker symbol", "bad symbol"); click("Add symbol"); expect(screen.getByRole("alert")).toHaveTextContent("valid Yahoo");
+    await add("Markets");
+    expect(screen.getByLabelText("Section placement")).toHaveValue("after_body");
+    change("Ticker symbol", "bad symbol"); click("Add symbol"); expect(screen.getByRole("alert")).toHaveTextContent("valid Yahoo");
     change("Ticker symbol", "test"); click("Add symbol"); change("Second timeframe", "ytd"); click("Save section");
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(editionPath + "/modules", expect.objectContaining({
       widget_config: { tickers: [{ symbol: "TEST", type: "stock", label: "TEST" }], timeframe: "1d", timeframe2: "ytd" },

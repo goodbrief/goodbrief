@@ -52,7 +52,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("legacy owner import parity"
     }])),
   };
   const seed = {
-    sectionSnippets: Object.fromEntries(fixture.sections.map(s => [s.key, { title: s.title, snippet: s.rule }])),
+    sectionSnippets: Object.fromEntries(fixture.sections.map(s => [s.key, { title: s.title, snippet: s.rule,
+      placement: s.type === "rss" ? "after_body" as const : "end" as const }])),
     editions: { sample_weekly: { defaultPrompt: [YOUTUBE_RULE, PODCAST_RULE].join("\n") } },
   };
   const pool: RecapItem[] = [];
@@ -83,7 +84,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("legacy owner import parity"
     expect(modules.find(m => m.key === "main").prompt_snippet).toBe(prefs.recaps[key].customPrompt);
     expect(modules.find(m => m.key === "markets")).toMatchObject({ enabled: false, widget_config: { selection: "shared", tickers: [] } });
     expect(result.widgets.map(w => w.key)).toEqual(key === "morning" ? ["weather"] : []);
-    if (key === "morning") expect(result.widgets[0].config).toMatchObject({ locations: [place] });
+    if (key === "morning") expect(result.widgets[0]).toMatchObject({ placement: "after_body", config: { locations: [place] } });
 
     expect(modules.filter(m => m.kind === "images").map(m => m.key)).toEqual(["sample_photos", "sample_gallery"]);
     let before = legacyPrompt(key, prefs, pool, ctx, seed);
@@ -91,14 +92,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("legacy owner import parity"
     for (const [i, section] of fixture.sections.entries()) {
       const gallery = section.type === "rss";
       expect(modules.find(m => m.key === section.key)).toMatchObject({
-        kind: "images", renderer: gallery ? "image_gallery" : "image_thumbnails",
+        kind: "images", placement: gallery ? "after_body" : "end", renderer: gallery ? "image_gallery" : "image_thumbnails",
         inputs: { sources: { feed_ids: [pool[i].feed_id] }, claim: "exclusive" },
         image_selector: { from: gallery ? ["content_images", "article_image"] : ["supplied_photo_urls"] },
       });
       expect(result.claims[section.key]).toEqual([i]);
       expect(result.claims.main).not.toContain(i);
       before = removeOnce(before, "\n\n" + section.title + ":\n" + section.rule);
-      const header = section.title.toUpperCase() + ' (section "' + section.title + '", placement after_body):';
+      const header = section.title.toUpperCase() + ' (section "' + section.title + '", placement ' + (gallery ? "after_body" : "end") + "):";
       after = removeOnce(after, "\n\n" + header + "\n" + section.rule);
     }
     const additions = [

@@ -18,7 +18,7 @@ export function initialModule({ kind, renderer, code }: ModuleChoice): ModuleInp
   const thumbnails = renderer === "image_thumbnails";
   return {
     kind, renderer, key: "", title: "", enabled: true, inputs: { sources: {}, claim: "shared" },
-    placement: kind === "data_widget" ? "header" : "body", prompt_snippet: null, always_include: false,
+    placement: kind === "data_widget" ? "after_body" : "body", prompt_snippet: null, always_include: false,
     ...(kind === "images" && { image_selector: {
       from: ["content_images"], max_per_item: 1, max_total: 12, dedupe: "url", mode: thumbnails ? "thumbnails" : "gallery",
     } }),

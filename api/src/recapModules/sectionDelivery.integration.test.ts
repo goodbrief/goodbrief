@@ -12,7 +12,7 @@ import type { WeatherLocation, TickerItem } from "../lib/weather-stocks.js";
 const state = vi.hoisted(() => ({ db: null as Pool, owner: "", cache: vi.fn() }));
 vi.mock("../middleware/auth.js", async importOriginal => ({
   ...await importOriginal<typeof import("../middleware/auth.js")>(),
-  requireAuth: (async (c, next) => { c.set("userId", state.owner); await next(); }) satisfies MiddlewareHandler,
+  requireAuth: (async (c, next) => { c.set("userId", state.owner); c.set("userEmail", "reader@example.com"); await next(); }) satisfies MiddlewareHandler,
 }));
 vi.mock("../lib/db.js", () => ({
   getPool: () => state.db,
@@ -20,6 +20,7 @@ vi.mock("../lib/db.js", () => ({
   queryOne: async (sql: string, args: unknown[]) => (await state.db.query(sql, args)).rows[0],
   queryRows: async (sql: string, args: unknown[]) => (await state.db.query(sql, args)).rows,
 }));
+vi.mock("../lib/secrets.js", () => ({ getSecret: async () => "fixture" }));
 vi.mock("../lib/llm.js", async importOriginal => ({
   ...await importOriginal<typeof import("../lib/llm.js")>(),
   callLLM: async () => ({ text: "A finding [[1]]." }),
@@ -45,10 +46,10 @@ async function saveSidebar(locations: WeatherLocation[], tickers: TickerItem[]) 
   expect(response.status).toBe(200);
 }
 
-async function generate() {
+async function generate(body = {}) {
   const response = await digestsRoutes.request("/generate", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ digestType: "morning", force: true }),
+    body: JSON.stringify({ digestType: "morning", force: true, ...body }),
   });
   expect(response.status).toBe(200);
   const [result] = (await response.json()).results;
@@ -76,7 +77,56 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
       VALUES ($1,$2,'Sample update',$3,'https://example.test/story',$4,$4)`, [state.owner, feed.rows[0].id,
       '<img src="https://example.test/a"><img src="https://example.test/b"><img src="https://example.test/c">', "2026-11-11T02:00:00Z"]);
   });
-  afterEach(() => { vi.useRealTimers(); state.cache.mockReset(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); state.cache.mockReset(); });
+
+  it.each(["legacy", "imported", "weather only"])("delivers the %s recap email in legacy order", async mode => {
+    const hasMarkets = mode !== "weather only";
+    await saveSidebar([oldLocation], hasMarkets ? [oldTicker] : []);
+    await state.db.query(`UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1`,
+      [state.owner, { recaps: { morning: { emailEnabled: true } } }]);
+    if (mode !== "legacy") await importLegacy(state.owner, { dryRun: false });
+    const send = vi.fn().mockResolvedValue(new Response());
+    vi.stubGlobal("fetch", send);
+    const saved = await generate();
+    if (mode !== "legacy") {
+      expect(saved.widgets).toMatchObject([
+        { renderer: "weather", placement: "after_body" },
+        ...(hasMarkets ? [{ renderer: "markets", placement: "after_body" }] : []),
+      ]);
+    } else {
+      expect(saved.widgets).toBeUndefined();
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+    const { html, text } = JSON.parse(send.mock.calls[0][1].body);
+    expect(text.includes("Markets (snapshot")).toBe(hasMarkets);
+    expect(html.match(/A finding|☀️ Weather|📈 Markets|>Sources</g)).toEqual([
+      "A finding", "☀️ Weather", ...(hasMarkets ? ["📈 Markets"] : []), ">Sources<",
+    ]);
+  });
+
+  it("keeps one-off cited images after importing recurring editions", async () => {
+    const image = "https://example.test/api/storage/cached-image/sample.png";
+    await state.db.query("UPDATE articles SET image_url=$2 WHERE user_id=$1", [state.owner, image]);
+    const request = { customPrompt: "Summarize the sample." };
+    const before = await generate(request);
+    await importLegacy(state.owner, { dryRun: false });
+    const after = await generate(request);
+    expect(before.refs[0].imageUrl).toBe(image);
+    expect(after).toEqual(before);
+  });
+
+  it("keeps edition source filters on a one-off using legacy presentation", async () => {
+    await importLegacy(state.owner, { dryRun: false });
+    await state.db.query("UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1",
+      [state.owner, { recap_source_filters: { include_rss: false } }]);
+    await state.db.query("UPDATE feeds SET extraction_config=$2 WHERE user_id=$1",
+      [state.owner, { recap_section: "sample_gallery" }]);
+    const response = await digestsRoutes.request("/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customPrompt: "Summarize the sample." }),
+    });
+    expect((await response.json()).results).toMatchObject([{ status: "empty" }]);
+  });
 
   it.each(["shared", "unmarked", "edition edit"])("previews and publishes the %s widget selection after a sidebar change", async mode => {
     await saveSidebar([oldLocation], [oldTicker]);

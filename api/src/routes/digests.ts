@@ -579,7 +579,9 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
         for (const digestType of digestTypesToRun) {
           const definition = await generationEdition(uid, digestType, editions);
-          if (editions.length && (!definition || isCron && definition.edition.enabled === false)) continue;
+          // A one-off without a saved definition uses the legacy prompt and cited images.
+          if (editions.length && !definition && digestType !== "custom") continue;
+          if (isCron && definition?.edition.enabled === false) continue;
           const mainSnippet = definition?.modules.find(m => m.enabled && m.kind === "prose" && m.renderer === "prose_sections")?.prompt_snippet;
           const isTest = !isCron && !body.scheduled && digestType !== "custom";
           const failureJob = `${isTest ? "recap-test" : "recap"}:${digestType}`;
@@ -700,7 +702,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               .sort(compareRecapCandidates);
 
             const sourceFiltered = (articles || []).filter(
-              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined, !definition),
+              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined, editions.length === 0),
             );
 
             const recapFocus = customPrompt || mainSnippet
@@ -1233,7 +1235,7 @@ export async function sendDigestEmail(
         ...(inline.attachments.length ? { attachments: inline.attachments } : {}),
         text: [recapLabel, formattedDate, content,
           weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
-          stockData ? stocksPlainText(stockData) : "",
+          stockData?.length ? stocksPlainText(stockData) : "",
           citedRefs.map(r => `[${r.ref}] ${r.title}: ${r.articleId ? `${reader}/?article=${encodeURIComponent(r.articleId)}` : (safeExternalUrl(r.url) || "")}`).join("\n")].filter(Boolean).join("\n\n"),
       }),
     });

@@ -36,12 +36,16 @@ describe("What's New feed layout",()=>{
     expect(screen.queryByText("Legacy forecast")).toBeNull();
     expect(screen.queryByText("Legacy quote")).toBeNull();
   });
-  it.each([true, false])("uses legacy bottom fields only when the widget snapshot is absent (%s)", async legacy => {
-    const content = JSON.stringify({ text: "Sample prose", refs: [], weather, stocks, ...(legacy ? {} : { widgets: [] }) });
+  it.each(["legacy", "imported", "empty"])("renders the %s snapshot after prose in legacy order", async mode => {
+    const widgets = mode === "empty" ? [] : [
+      { key: "weather", renderer: "weather", placement: "after_body", data: weather },
+      { key: "markets", renderer: "markets", placement: "after_body", data: stocks },
+    ];
+    const content = JSON.stringify({ text: "Sample prose", refs: [], weather, stocks, ...(mode === "legacy" ? {} : { widgets }) });
     mocks.get.mockResolvedValue([{ ...row, content, read_at: null }]);
     open();
     const prose = await screen.findByText("Sample prose");
-    if (legacy) {
+    if (mode !== "empty") {
       const forecast = screen.getByText("Legacy forecast");
       expect(prose.compareDocumentPosition(forecast) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(forecast.compareDocumentPosition(screen.getByText("Legacy quote")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

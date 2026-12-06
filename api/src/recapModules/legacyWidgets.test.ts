@@ -31,8 +31,8 @@ describe("legacy widget import", () => {
     { prefs: {}, seed: {}, expected: { symbol: "ADP", label: "Adapter" } },
   ])("prefills markets without enabling a new recap block", ({ prefs, seed, expected }) => {
     expect(widgets(prefs, seed)).toMatchObject([
-      { key: "weather", enabled: false, widget_config: { locations: [] } },
-      { key: "markets", enabled: false, widget_config: { tickers: [expected] } },
+      { key: "weather", placement: "after_body", enabled: false, widget_config: { locations: [] } },
+      { key: "markets", placement: "after_body", enabled: false, widget_config: { tickers: [expected] } },
     ]);
   });
 
@@ -46,8 +46,8 @@ describe("legacy widget import", () => {
       recap_extras, market_watchlist: { tickers: [saved, watched] }, market_tickers: [seeded],
       weather: { locations: [place, { ...place, id: "second" }] },
     }, {}, "evening")).toMatchObject([
-      { key: "weather", enabled: true, widget_config: { selection: all ? "shared" : "explicit", locations: all ? [place, { ...place, id: "second" }] : [place], forecastDays: 2 } },
-      { key: "markets", enabled: true, widget_config: { selection: all ? "shared" : "explicit", tickers: all ? [saved, watched] : [watched], timeframe: "1w", timeframe2: "ytd" } },
+      { key: "weather", placement: "after_body", enabled: true, widget_config: { selection: all ? "shared" : "explicit", locations: all ? [place, { ...place, id: "second" }] : [place], forecastDays: 2 } },
+      { key: "markets", placement: "after_body", enabled: true, widget_config: { selection: all ? "shared" : "explicit", tickers: all ? [saved, watched] : [watched], timeframe: "1w", timeframe2: "ytd" } },
     ]);
   });
 
@@ -58,7 +58,7 @@ describe("legacy widget import", () => {
       } },
       market_watchlist: { tickers: [watched] }, weather: { locations: [place] },
     })).toMatchObject([
-      { key: "weather", enabled: false }, { key: "markets", enabled: false },
+      { key: "weather", placement: "after_body", enabled: false }, { key: "markets", placement: "after_body", enabled: false },
     ]);
   });
 
@@ -67,7 +67,7 @@ describe("legacy widget import", () => {
       recaps: { weekly: {} }, recap_extras: { weekly: extras },
       market_watchlist: { tickers: [watched] }, weather: { locations: [place] },
     }, {}, "weekly")).toMatchObject([
-      { key: "weather", enabled: false }, { key: "markets", enabled: false },
+      { key: "weather", placement: "after_body", enabled: false }, { key: "markets", placement: "after_body", enabled: false },
     ]);
   });
 });

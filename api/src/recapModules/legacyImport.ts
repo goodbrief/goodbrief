@@ -92,7 +92,7 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
     if (extras?.weather?.enabled) {
       const locations = select(prefs.weather?.locations ?? [], extras.weather.locations, "id");
       modules.push({
-        key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "header",
+        key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "after_body",
         always_include: true, enabled: daily && locations.length > 0,
         widget_config: { selection: Array.isArray(extras.weather.locations) ? "explicit" : "shared",
           locations, forecastDays: extras.weather.forecastDays ?? 3, metrics: extras.weather.metrics ?? [] },
@@ -105,7 +105,7 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
       const tickers = watchlist.length ? selected :
         [prefs.market_tickers, seed.tickers, defaultTickers].find(list => list?.length) ?? [];
       modules.push({
-        key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "header",
+        key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "after_body",
         always_include: true, enabled: daily && selected.length > 0,
         widget_config: {
           selection: Array.isArray(extras.stocks.tickers) ? "explicit" : "shared",

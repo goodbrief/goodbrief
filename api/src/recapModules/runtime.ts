@@ -5,7 +5,7 @@ import { cachedVisuals } from "./imageSelector.js";
 import { type RecapVisuals } from "../lib/recapImages.js";
 import { queryOne } from "../lib/db.js";
 import { listModules } from "./service.js";
-import type { RecapEdition,RecapItem,RecapModule } from "./types.js";
+import type { RecapEdition,RecapItem } from "./types.js";
 import type { composeRecapPrompt } from "./compose.js";
 
 export async function runtimeEditions(uid:string){
@@ -21,7 +21,6 @@ export function editionPreferences(saved:UserPreferences,editions:RecapEdition[]
 export async function generationEdition(uid:string,key:string,editions:RecapEdition[]){
   const edition=editions.find(e=>e.key===key);
   if(edition)return {edition,modules:await listModules(uid,edition.id)};
-  if(editions.length&&key==="custom")return {edition:{key,label:"Custom",enabled:true,model:null},modules:[] as RecapModule[]};
   return null;
 }
 export async function moduleVisuals(uid: string, sections: ReturnType<typeof composeRecapPrompt>["imageSections"], pool: RecapItem[]) {

@@ -93,9 +93,9 @@ export class RecapStore {
 }
 // Serialize bounded writes for one owner, including capacity checks, audit and
 // child restoration. Read-only generation never holds this lock during a model call.
-export async function write<T>(uid:string,actor:Actor,run:(store:RecapStore)=>Promise<T>):Promise<T>{
+export async function write<T>(uid: string, actor: Actor, run: (store: RecapStore) => Promise<T>, pool = getPool()): Promise<T> {
   checkActor(actor);
-  const client=await getPool().connect();
+  const client=await pool.connect();
   try {
     await client.query("BEGIN");
     if(!(await client.query("SELECT user_id FROM profiles WHERE user_id=$1 FOR UPDATE",[uid])).rowCount)notFound();

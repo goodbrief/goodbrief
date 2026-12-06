@@ -16,6 +16,17 @@ Use an authenticated owner session to preview the import with `POST /api/recap-m
 
 For morning and evening editions, an enabled legacy extra becomes an enabled widget only when its selection matches saved weather locations or watchlist tickers. If the legacy watchlist is absent or empty, the markets module starts disabled. Its configuration uses the first nonempty list from saved `market_tickers`, seed tickers, and adapter defaults, so the owner can enable it later. Other editions keep imported widgets disabled because legacy generation only included these extras in daily recaps.
 
+Imported snapshots use `after_body`. Weather precedes Markets after the recap text and its cited images, before email Sources.
+
+For editions imported with header snapshots, build the API and preview the repair from the repository root using the operator's configured `PG*` connection settings.
+
+```sh
+npm --prefix api run build
+node api/dist/scripts/repairRecapWidgetPlacement.js
+```
+
+The preview lists edition and module keys and reports counts. Add `--apply` to update version-one weather and markets headers whose only module revision is their migration creation. Each update records a revision that can be undone in edition history. Concurrent edits take precedence. The repair affects future recaps. Published snapshots retain their saved order.
+
 Weather and markets each store a `widget_config.selection` mode. Import keeps a copy of the selected list for editing. A legacy “all” selection uses `shared`. A legacy list of location IDs or ticker symbols uses `explicit`, even if it selected every entry at import time.
 
 Preview and generation resolve `shared` from the owner's current `weather.locations` or `market_watchlist.tickers`. Removing all entries from the shared list clears that widget's output. Older stored configs without a selection marker follow the same shared rule automatically. Forecast days, weather metrics and market timeframes remain edition settings.

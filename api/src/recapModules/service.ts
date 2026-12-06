@@ -1,3 +1,4 @@
+import type { Pool } from "pg";
 import { widgetSelectionForEdit } from "./widgetSelection.js";
 import { moduleTypeCatalog } from "./registry.js";
 import { RecapStore, write, editionInput, moduleInput, conflict } from "./store.js";
@@ -56,7 +57,9 @@ async function patchModule(s:RecapStore,id:string,patch:Partial<ModuleInput>,act
   await s.audit(before.edition_id,id,"update_module",before,after,actor);
   return after;
 }
-export const updateModule=(uid:string,id:string,patch:Partial<ModuleInput>,expectedVersion:number,actor:Actor)=>write(uid,actor,s=>patchModule(s,id,patch,actor,{version:expectedVersion}));
+export function updateModule(uid: string, id: string, patch: Partial<ModuleInput>, expectedVersion: number, actor: Actor, pool?: Pool) {
+  return write(uid, actor, store => patchModule(store, id, patch, actor, { version: expectedVersion }), pool);
+}
 const setField=(uid:string,id:string,patch:Partial<ModuleInput>,actor:Actor)=>write(uid,actor,s=>patchModule(s,id,patch,actor));
 export const setModuleEnabled=(uid:string,id:string,enabled:boolean,actor:Actor)=>setField(uid,id,{enabled},actor);
 export const bindInputs=(uid:string,id:string,inputs:InputBinding,actor:Actor)=>setField(uid,id,{inputs},actor);
