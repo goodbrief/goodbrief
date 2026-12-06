@@ -45,7 +45,7 @@ const readGrants = discoveryGrants(MCP_SCOPES, 'read');
 const writeGrants = discoveryGrants(MCP_WRITE_PERMISSIONS, 'write');
 const sections = new Map<string, string[]>();
 for (const tool of tools) {
-  const group = toolWritePermission(tool.name, authoringService) ?? 'read';
+  const group = tool.name === 'list_classifieds_sources' ? 'sources' : toolWritePermission(tool.name, authoringService) ?? 'read';
   const { inputSchema: schema, description } = tool;
   const grants = readGrants.get(tool.name)!.flatMap(scopes =>
     writeGrants.get(tool.name)!.map(permissions => [...scopes, ...permissions]));

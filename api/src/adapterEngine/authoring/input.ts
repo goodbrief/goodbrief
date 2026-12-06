@@ -1,3 +1,4 @@
+import { databaseText } from "../../lib/controlCharacters.js";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../canonicalJson.js";
 import { DefinitionError, limits } from "../limits.js";
@@ -46,7 +47,6 @@ export function candidate(value: unknown) {
     throw err;
   }
 }
-const databaseText = (s: string) => !s.includes("\0") && !/[\uD800-\uDFFF]/u.test(s);
 function string(value: unknown, limit: number) {
   return typeof value === "string" && Buffer.byteLength(value) <= limit && databaseText(value);
 }

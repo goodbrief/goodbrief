@@ -1,3 +1,4 @@
+import { classifiedsTools, classifiedsTool, executeClassifieds } from "../adapterEngine/classifieds/mcp.js";
 import { discoverSettingsAliases, settingsHandler, settingReads, executeSettingsRead } from "./mcpSettingsTools.js";
 import type { AuthoringService } from "../adapterEngine/authoring/service.js";
 import { authoringTools } from "../adapterEngine/authoring/mcp.js";
@@ -33,6 +34,7 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
         && (!tool.annotations.destructiveHint || writePermissions.has("destructive")))
       .map(({ permission: _permission, ...tool }) => tool),
+    ...(scopes.has("articles:read") ? classifiedsTools.filter(tool => tool.annotations.readOnlyHint || writePermissions.has("sources")) : []),
     ...(authoring && scopes.has("articles:read") && writePermissions.has("sources") ? authoringTools : []),
     ...(records && scopes.has(recordReadScope) ? adapterRecordTools : []),
   ].flatMap(discoverSettingsAliases);
@@ -40,6 +42,8 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
 
 export function toolWritePermission(name: string, authoring?: AuthoringService): McpWritePermission | null {
   name = settingsHandler(name);
+  const classifieds = classifiedsTool(name);
+  if (classifieds) return classifieds.annotations.readOnlyHint ? null : "sources";
   if (authoring && authoringTools.some(tool => tool.name === name)) return "sources";
   return [...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools].find(tool => tool.name === name)?.permission || null;
 }
@@ -55,6 +59,8 @@ export async function executeMcpTool(
   clientId?: string,
 ): Promise<unknown> {
   name = settingsHandler(name);
+  const classifieds = classifiedsTool(name);
+  if (classifieds) return executeClassifieds(classifieds, userId, scopes, writePermissions, args);
   if (isRecapTool(name)) return executeRecapTool(userId, scopes, writePermissions, name, args, clientId);
   if (authoring && authoringTools.some(tool => tool.name === name)) {
     const { executeAuthoringTool } = await import("../adapterEngine/authoring/service.js");

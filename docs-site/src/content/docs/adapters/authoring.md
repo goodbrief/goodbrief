@@ -39,6 +39,8 @@ To promote a shadow binding, propose the same candidate as an edit with its `def
 
 To restore an earlier version, use its originally confirmed proposal and digests, the **current** base revision and `operation: "rollback"`. Request and consume a fresh receipt through the same two routes. Rollback appends the restored content as a new version.
 
+For an owned classifieds feed, a connection with `articles:read` and `sources` can also approve the current, passing proposal with `activate_classifieds_source`. Review the candidate and both digests before calling it. The candidate must declare `view.listing`. [Classifieds tool inputs](/mcp/tools/sources/#activate_classifieds_source)
+
 ## Ask the model for a candidate
 
 A verified owner session can send `POST /model` with `samples`, `baseRevision` and optional `definitionId`. This sends the recorded samples to Gemini using the owner's credential. A valid response creates a proposal for the same offline test and owner review. Model generation and both receipt operations are HTTP-only. [Service limits and database setup](https://github.com/goodbrief/goodbrief/blob/main/docs/adapters.md#owner-reviewed-authoring)

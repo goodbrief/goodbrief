@@ -1,9 +1,10 @@
+import { checkCrawlUrl } from "../adapterEngine/classifieds/input.js";
+import { createFeed, FeedCreateError, toPgValue, configUsesBrightData, validateAndNormalizeRecapPrompt } from "../feeds/create.js";
+import { AuthoringError } from "../adapterEngine/authoring/mcp.js";
 import { storageBuckets } from "../lib/storageBuckets.js";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { agentNewsUrl } from "../lib/agentNews.js";
-import { randomUUID } from 'node:crypto';
-import { independentFeedPolicySql, validateFeedRecapPolicy } from "../lib/feedRecapPolicy.js";
+import { independentFeedPolicySql } from "../lib/feedRecapPolicy.js";
 import { isLocalSourcePolicyPatch,validExpectedInterval } from "../feeds/following.js";
 import { Hono } from "hono";
 import { automaticWorkAllowed } from "../lib/sourceHealth.js";
@@ -14,13 +15,12 @@ import { query, queryOne, queryRows } from "../lib/db.js";
 import { logError } from "../lib/errorLogger.js";
 import { stripHtml, stripCdata, parseRSSorAtom } from "../lib/xml.js";
 import { isYcLaunchesUrl, parseYcLaunchesJson, YC_LAUNCHES_URL } from "../lib/ycLaunches.js";
-import { isSrfBilderFeedUrl, SRF_BILDER_SUBTYPE, withSrfBilderConfig } from "../lib/srfBilder.js";
 import { hydrationPolicyConfig, resolveFeedHydrationPolicy } from "../lib/feedHydrationPolicy.js";
 import { resolveUserBrightDataCredential } from "../lib/brightdata.js";
 import { resolveUserFirecrawlKey } from "../lib/firecrawl.js";
-import { newsletterFor, crawlerUsesFirecrawl as configUsesFirecrawl } from "../adapters/registry.js";
-import { resolvePublicationAdapter, validatePublicationFeedConfig } from "../lib/publicationSources.js";
-import { XKeyRequiredError, resolveUserXBearerToken } from "../lib/xCredentials.js";
+import { crawlerUsesFirecrawl as configUsesFirecrawl } from "../adapters/registry.js";
+import { validatePublicationFeedConfig } from "../lib/publicationSources.js";
+import { resolveUserXBearerToken } from "../lib/xCredentials.js";
 import { safeFetch, SsrfError } from "../lib/ssrf.js";
 import { parsePolymarketUrl, fetchEventBySlug, summarizeEvent } from "../lib/polymarket.js";
 import { resolveFeedForSync } from "../feeds/resolve.js";
@@ -33,7 +33,7 @@ import { normalizeYouTubeUrl } from "../lib/youtubeSource.js";
 import { syncPodcast } from "../feeds/adapters/podcast.js";
 import { syncPublication } from "../feeds/adapters/publication.js";
 import { syncXAccount, syncXNews } from "../feeds/adapters/x.js";
-import { DEFAULT_X_NEWS_POLLING, validateXConfig } from "../lib/xPolicy.js";
+import { validateXConfig } from "../lib/xPolicy.js";
 import { readXUsage, xFetch } from "../lib/xUsage.js";
 import { syncPolymarket } from "../feeds/adapters/polymarket.js";
 import { syncCrawler } from "../feeds/adapters/crawler.js";
@@ -718,20 +718,6 @@ feedsRoutes.post("/refresh-weather", requireAuth, async (c) => {
 //   silently ignored. user_id/id/created_at are never writable.
 // - crawler_data_points is scoped via ownership join on the parent feed.
 
-// JSONB-safe parameter encoding — same convention as the db.ts proxy.
-function toPgValue(val: unknown): unknown {
-  return typeof val === "object" && val !== null ? JSON.stringify(val) : val;
-}
-
-// Insert allowlist. Covers every shim insert call site (addFeed, addTickerFeed,
-// addNewsletterFeed, notesApi getOrCreateNotesFeed, AddXAccount, AddXNewsSearch,
-// AddYouTubeChannel, AddCrawlerDialog, BookmarkImporter, QuickAddUrl).
-const FEED_INSERT_COLUMNS = [
-  "title", "url", "category", "icon", "feed_type", "feed_subtype",
-  "exclude_from_all", "include_in_recaps",
-  "recap_signal_only", "recap_prompt", "recap_priority", "recap_placement", "extraction_config",
-] as const;
-
 // Update allowlist. `url` is included beyond the base spec because two live
 // call sites update it (XManager x-news query rename rewrites url +
 // extraction_config; AddCrawlerDialog edit mode updates url). extraction_config
@@ -741,149 +727,12 @@ const FEED_UPDATE_COLUMNS = [
   "recap_signal_only", "recap_prompt", "recap_priority", "recap_placement",
 ] as const;
 
-const FEED_RECAP_PROMPT_MAX_LENGTH = 4000;
-
-function validateAndNormalizeRecapPrompt(body: Record<string, unknown>): string | null {
-  const policyError = validateFeedRecapPolicy(body);
-  if (policyError) return policyError;
-  if (body.recap_prompt === undefined) return null;
-  if (body.recap_prompt !== null && typeof body.recap_prompt !== "string") {
-    return "recap_prompt must be a string or null";
-  }
-  if (typeof body.recap_prompt === "string") {
-    const normalized = body.recap_prompt.trim();
-    if (normalized.length > FEED_RECAP_PROMPT_MAX_LENGTH) {
-      return `recap_prompt must be at most ${FEED_RECAP_PROMPT_MAX_LENGTH} characters`;
-    }
-    body.recap_prompt = normalized || null;
-  }
-  return null;
-}
-
-function configUsesBrightData(config: Record<string, unknown>): boolean {
-  return config.fetch_via === "brightdata"
-    || (config.fetch_article_images === true && config.image_fetch_via !== "direct");
-}
-
-// Create a feed. Body keys outside FEED_INSERT_COLUMNS are ignored; absent
-// columns fall back to their DB defaults (category 'Uncategorized', icon '📡',
-// feed_type 'rss'). Returns the inserted row. A duplicate (user_id, url)
-// surfaces as a 500 with the unique-violation message — same visible behavior
-// as the old shim insert path.
-feedsRoutes.post("/", requireAuth, async (c) => {
+feedsRoutes.post("/", requireAuth, async c => {
   try {
-    const userId = c.get("userId");
-    const body = await c.req.json();
-    if (body?.feed_type === "agent_news") body.url = agentNewsUrl();
-    let newsletterAddress: string | undefined;
-    if (body?.feed_type === "newsletter") {
-      const profile = await queryOne("SELECT preferences FROM profiles WHERE user_id = $1", [userId]);
-      const cfg = profile?.preferences?.newsletter_config;
-      const domain=cfg?.inbound_email_domain&&cfg?.resend_api_key?cfg.inbound_email_domain:
-        process.env.INBOUND_EMAIL_DOMAIN||process.env.DEFAULT_NEWSLETTER_DOMAIN||'mail.goodbrief.co';
-      const slug = randomUUID();
-      newsletterAddress = `newsletter-${slug}@${domain.toLowerCase()}`;
-      if (!body.url) {
-        body.url = `newsletter://${slug}`;
-        body.icon = newsletterFor(body.feed_subtype)?.icon ?? "📧";
-        body.exclude_from_all = !!body.feed_subtype;
-        body.include_in_recaps = !body.feed_subtype;
-      }
-    }
-    if (typeof body?.title !== "string" || !body.title.trim() ||
-        typeof body?.url !== "string" || !body.url.trim()) {
-      return c.json({ error: "title and url are required" }, 400);
-    }
-    if (isYcLaunchesUrl(body.url)) {
-      body.feed_type = "rss";
-      body.feed_subtype = "yc_launches";
-    }
-    if (body.feed_subtype === SRF_BILDER_SUBTYPE) {
-      if (!isSrfBilderFeedUrl(body.url)) {
-        return c.json({ error: "The SRF Bilder der Woche preset requires the supported SRF feed URL" }, 400);
-      }
-      body.feed_type = "rss";
-      body.extraction_config = withSrfBilderConfig(body.extraction_config);
-      if (body.exclude_from_all === undefined) body.exclude_from_all = true;
-      if (body.include_in_recaps === undefined) body.include_in_recaps = true;
-    }
-    const effectiveFeedType = body.feed_type ?? "rss";
-    if (effectiveFeedType === "youtube") {
-      try {
-        const original = body.url;
-        body.url = normalizeYouTubeUrl(original);
-        if (body.title === original) body.title = body.url.slice("youtube://".length);
-      } catch (error: unknown) { return c.json({ error: (error as Error).message }, 400); }
-    }
-    const suppliedConfig = body.extraction_config && typeof body.extraction_config === "object"
-      ? body.extraction_config
-      : {};
-    if (effectiveFeedType === "x") {
-      const error = validateXConfig(suppliedConfig);
-      if (error) return c.json({ error }, 400);
-      body.extraction_config = { ...(body.feed_subtype === "news" ? { x_polling: DEFAULT_X_NEWS_POLLING } : {}), ...suppliedConfig };
-    }
-    if (effectiveFeedType === "rss" && body.feed_subtype !== "yc_launches" && suppliedConfig.hydrate_content === undefined) {
-      const urlPolicy = resolveFeedHydrationPolicy({ feedUrl: body.url });
-      if (!urlPolicy.hydrateContent) {
-        body.extraction_config = { ...suppliedConfig, ...hydrationPolicyConfig(urlPolicy) };
-      }
-    }
-    if (effectiveFeedType === "publication") {
-      try {
-        const adapter = resolvePublicationAdapter(body.url, suppliedConfig.publication_adapter);
-        if (!adapter.discoverable) return c.json({ error: "Manual publication collections are created through PDF upload" }, 400);
-        body.extraction_config = { ...suppliedConfig, publication_adapter: adapter.id };
-        const configError = validatePublicationFeedConfig(body.url, body.extraction_config);
-        if (configError) return c.json({ error: configError }, 400);
-      } catch (err: unknown) {
-        return c.json({ error: (err as Error)?.message || "Unsupported publication adapter" }, 400);
-      }
-    }
-    if (configUsesBrightData((body.extraction_config || {}) as Record<string, unknown>)) {
-      try {
-        await resolveUserBrightDataCredential(userId);
-      } catch (err: unknown) {
-        return c.json({ error: (err as Error)?.message || "Your Bright Data key is required" }, 400);
-      }
-    }
-    if (configUsesFirecrawl((body.extraction_config || {}) as Record<string, unknown>, effectiveFeedType, body.url || "")) {
-      try {
-        await resolveUserFirecrawlKey(userId, "feed-create");
-      } catch (err: unknown) {
-        return c.json({ error: (err as Error)?.message || "Your Firecrawl key is required" }, 400);
-      }
-    }
-    if (effectiveFeedType === "x") {
-      try {
-        await resolveUserXBearerToken(userId);
-      } catch (err: unknown) {
-        return c.json({ error: err instanceof XKeyRequiredError ? (err as Error).message : "Your X Bearer Token is required" }, 400);
-      }
-    }
-    const promptError = validateAndNormalizeRecapPrompt(body);
-    if (promptError) return c.json({ error: promptError }, 400);
-
-    const cols: string[] = ["user_id"];
-    const values: unknown[] = [userId];
-    if (effectiveFeedType === "newsletter" && newsletterAddress) {
-      cols.push("newsletter_address");
-      values.push(newsletterAddress);
-    }
-    for (const col of FEED_INSERT_COLUMNS) {
-      if (body[col] === undefined) continue;
-      cols.push(col);
-      values.push(toPgValue(body[col]));
-    }
-
-    const placeholders = cols.map((_, i) => `$${i + 1}`);
-    const row = await queryOne(
-      `INSERT INTO feeds (${cols.join(", ")}) VALUES (${placeholders.join(", ")}) RETURNING *`,
-      values,
-    );
-    return c.json(row);
-  } catch (err: unknown) {
-    console.error("POST /feeds error:", err);
+    return c.json(await createFeed(c.get("userId"), await c.req.json()));
+  } catch (err) {
+    if (err instanceof FeedCreateError) return c.json({ error: err.message }, 400);
+    if (err instanceof AuthoringError) return c.json({ error: err.message }, err.status);
     return c.json({ error: "An unexpected error occurred." }, 500);
   }
 });
@@ -935,8 +784,9 @@ feedsRoutes.patch("/:id", requireAuth, async (c) => {
     const feedId = c.req.param("id");
     const body = await c.req.json();
     if (body.url !== undefined) {
-      const source = await queryOne(`SELECT feed_type FROM feeds WHERE id = $1 AND user_id = $2`, [feedId, userId]);
+      const source = await queryOne(`SELECT feed_type, feed_subtype FROM feeds WHERE id = $1 AND user_id = $2`, [feedId, userId]);
       if (!source) return c.json({ error: "Feed not found" }, 404);
+      if (source.feed_subtype === "classifieds" && source.feed_type === "crawler") await checkCrawlUrl(body.url);
       if (source.feed_type === "youtube") {
         try { body.url = normalizeYouTubeUrl(body.url); }
         catch (error: unknown) { return c.json({ error: (error as Error).message }, 400); }
@@ -1009,6 +859,7 @@ feedsRoutes.patch("/:id", requireAuth, async (c) => {
     if (!row) return c.json({ error: "Feed not found" }, 404);
     return c.json(row);
   } catch (err: unknown) {
+    if (err instanceof AuthoringError) return c.json({ error: err.message }, err.status);
     console.error("PATCH /feeds/:id error:", err);
     return c.json({ error: "An unexpected error occurred." }, 500);
   }

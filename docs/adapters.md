@@ -460,8 +460,9 @@ A definition version stores validated A1 JSON (up to 256 KiB) and the SHA-256 di
 its UTF-8 serialization with sorted object keys. Saving uses the expected integer base
 version, starting at zero. Each binding pins a version, publication mode (`item` or
 `issue`) and search choice. Saving a version alone leaves existing pins in place. Binding and
-resuming require explicit confirmation by the authenticated feed owner. Internal MCP
-delegation and cron identities cannot confirm. See [owner-reviewed authoring](#owner-reviewed-authoring)
+resuming require explicit confirmation by the authenticated feed owner. The app uses a
+verified session and a receipt. An owner can also authorize MCP to
+activate a [classifieds source](#classifieds-sources). See [owner-reviewed authoring](#owner-reviewed-authoring)
 to promote a shadow binding.
 
 The verified webhook enqueues the body selected by the pinned extraction format.
@@ -823,6 +824,39 @@ For a C4 schema rollback, first complete the copy withdrawal above. Preserve
 required observation history and stop API versions and workers that use C4. Run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-records.down.sql`
 before the A2 schema rollback. The C4 down migration retains A2 records and articles.
+
+### Classifieds sources
+
+Create a source with `POST /api/classifieds` or `create_classifieds_source`. Supply a
+`title` (1–200 characters, trimmed), optional `category` (up to 120 characters) and
+`kind`. An `email` source allocates a newsletter address and takes no URL. A `crawl`
+source requires a public HTTPS `url` of up to 4,000 characters and the ordinary
+crawler provider credentials. Each owner can create up to 25 sources. Both kinds
+start hidden from All and excluded from scheduled recaps.
+
+`GET /api/classifieds` and `list_classifieds_sources` return `sources`, including
+unbound feeds. Filter by `feed_id` or request `include_total` for `total_count`.
+Pages are ordered by feed UUID. The default `limit` is 25 (range 1–100).
+While `has_more` is true, pass `next_cursor` as `cursor` to continue.
+Each source includes its title, category, kind, feed ID, inbound address (null for
+crawl), binding and status. Status is `paused` if the feed or binding is paused or the definition is inactive,
+`needs_setup` for an unbound feed, or the binding mode (`shadow` or `active`).
+The binding includes its ID, mode, publication mode, paused flag, definition ID
+and version. `record_count` counts stored records for this binding.
+`last_delivery_at` is the latest recorded adapter run start, archived email arrival
+or crawler extraction. `accepted_sender` is the pinned match's address or domain.
+Both values can be null.
+
+Use the existing proposal and replay tools to test a definition with `view.listing`.
+The app uses the verified session receipt flow below. With `articles:read` and the
+`sources` write permission, `activate_classifieds_source` can confirm a passing
+proposal for an owned classifieds feed. Supply the feed and proposal UUIDs and
+the reviewed base revision, candidate digest and fixture digest. The transaction
+checks the current head, saves the version, binds the feed and audits the owner
+under `confirm_mcp`. Defaults are active mode, issue publication and search off.
+Ordinary feed update and delete routes, `source_update` (including
+`extraction_config_patch.paused`) and `delete_feed` with `confirm: true` also
+apply to classifieds. [MCP inputs and grants](../docs-site/src/content/docs/mcp/tools/sources.md)
 
 ### Owner-reviewed authoring
 

@@ -1,3 +1,4 @@
+import { classifiedsTool } from "../adapterEngine/classifieds/mcp.js";
 import { AuthoringError, authoringTools } from "../adapterEngine/authoring/mcp.js";
 import { clientAddress } from "../lib/apiIngress.js";
 import type { Context, Next } from "hono";
@@ -398,18 +399,18 @@ mcpRoutes.post("/mcp", async (c) => {
       const started = Date.now();
       const name = String(request?.params?.name || "");
       const isAuthoring = c.get("adapterAuthoring") && authoringTools.some(tool => tool.name === name);
-      const args = request?.params?.arguments && typeof request.params.arguments === "object" ? request.params.arguments : {};
+      const args = request.params.arguments ?? {};
       try {
         const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring"), access.clientId);
         const writePermission = toolWritePermission(name, c.get("adapterAuthoring"));
         const payload = data as Record<string, unknown> & Partial<Record<"feed" | "article" | "story" | "tag" | "note" | "metric", { id?: string }>>;
-        const targetId = isAuthoring ? payload?.proposalId : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
+        const targetId = name === "create_classifieds_source" ? payload?.feed_id : isAuthoring ? payload?.proposalId : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
           .map((key) => args[key]).find((value) => typeof value === "string")
           || [payload?.feed, payload?.article, payload?.story, payload?.tag, payload?.note, payload?.metric]
             .map((item) => item?.id).find((value) => typeof value === "string")
           || null;
         const collectionKeys = name === "list_adapter_records" || name === "search_adapter_records"
-          ? ["records"] : ["results", "articles", "recaps", "stories", "feeds", "tags", "notes", "messages", "metrics"];
+          ? ["records"] : ["results", "sources", "articles", "recaps", "stories", "feeds", "tags", "notes", "messages", "metrics"];
         const count = collectionKeys.map((key) => payload?.[key]).find(Array.isArray)?.length ?? 1;
         await query(
           `INSERT INTO mcp_usage
@@ -437,7 +438,7 @@ mcpRoutes.post("/mcp", async (c) => {
            VALUES ($1, $2, $3, 'error', $4, $5, $6)`,
           [access.userId, access.tokenId, name || "unknown", Date.now() - started,
             toolWritePermission(name, c.get("adapterAuthoring")),
-            isAuthoring ? null : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
+            isAuthoring || classifiedsTool(name) ? null : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
               .map((key) => args[key]).find((value) => typeof value === "string") || null],
         ).catch(() => undefined);
         return c.json({

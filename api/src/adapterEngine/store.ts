@@ -68,39 +68,43 @@ export async function bindFeed(owner: string, approval: BindingApproval, session
   if (approval.confirmed !== true || !owner || session.get("userId") !== owner ||
     session.get("isCron") !== false || internalRequestOwner(session.req.raw))
     throw new Error("Owner confirmation required");
-  return inTransaction(client, async client => {
-    const { rows: [b] } = await client.query(`INSERT INTO feed_adapter_bindings
-      (user_id,feed_id,definition_version_id,mode,publish_mode,include_in_search)
-      SELECT $1,f.id,v.id,$4,$5,$6 FROM feeds f, adapter_definition_versions v
-      JOIN adapter_definitions d ON d.id=v.definition_id AND d.user_id=v.user_id
-      WHERE f.id=$2 AND f.user_id=$1 AND v.id=$3 AND v.user_id=$1 AND d.status='active'
-        AND (v.definition #>> '{publish,mode}' IS NULL OR
-          v.definition #>> '{publish,mode}' = CASE WHEN $5='item' THEN 'items' ELSE $5 END)
-        AND d.kind=f.feed_type AND d.kind IN ('newsletter','crawler')
-        AND EXISTS (SELECT 1 FROM profiles p WHERE p.user_id=$1 AND p.approved AND p.signup_rejected_at IS NULL)
-      ON CONFLICT (feed_id) DO UPDATE SET definition_version_id=excluded.definition_version_id,
-        mode=excluded.mode,paused_at=NULL
-      WHERE feed_adapter_bindings.user_id=excluded.user_id
-        AND feed_adapter_bindings.publish_mode=excluded.publish_mode
-        AND feed_adapter_bindings.include_in_search=excluded.include_in_search
-        AND (feed_adapter_bindings.definition_version_id=excluded.definition_version_id OR EXISTS (
-          SELECT 1 FROM adapter_definition_versions pinned
-          JOIN adapter_definition_versions proposed ON proposed.definition_id=pinned.definition_id
-            AND proposed.user_id=pinned.user_id AND proposed.version>pinned.version
-          WHERE pinned.id=feed_adapter_bindings.definition_version_id AND pinned.user_id=excluded.user_id
-            AND proposed.id=excluded.definition_version_id))
-      RETURNING id`,
-      [owner, approval.feedId, approval.versionId, approval.mode, approval.publishMode === "items" ? "item" : approval.publishMode, approval.includeInSearch]);
-    if (!b) throw new Error("Feed or version unavailable");
-    if (approval.mode === "shadow") {
-      await client.query(`UPDATE adapter_runs SET shadow=true WHERE user_id=$1 AND binding_id=$2
-        AND status IN ('pending','running')`, [owner, b.id]);
-    }
-    const { rows: [v] } = await client.query("SELECT definition_id,digest FROM adapter_definition_versions WHERE user_id=$1 AND id=$2",
-      [owner, approval.versionId]);
-    await appendAudit(client, owner, v.definition_id, "bind_" + approval.mode, v.digest);
-    return b.id;
-  });
+  return inTransaction(client, c => persistReviewedBinding(c, owner, approval));
+}
+
+// Called inside the transaction that authorized the binding.
+export async function persistReviewedBinding(client: PoolClient, owner: string, approval: BindingApproval): Promise<string> {
+  const { rows: [b] } = await client.query(`INSERT INTO feed_adapter_bindings
+    (user_id,feed_id,definition_version_id,mode,publish_mode,include_in_search)
+    SELECT $1,f.id,v.id,$4,$5,$6 FROM feeds f, adapter_definition_versions v
+    JOIN adapter_definitions d ON d.id=v.definition_id AND d.user_id=v.user_id
+    WHERE f.id=$2 AND f.user_id=$1 AND v.id=$3 AND v.user_id=$1 AND d.status='active'
+      AND (v.definition #>> '{publish,mode}' IS NULL OR
+        v.definition #>> '{publish,mode}' = CASE WHEN $5='item' THEN 'items' ELSE $5 END)
+      AND (f.feed_subtype IS DISTINCT FROM 'classifieds' OR jsonb_typeof(v.definition #> '{view,listing}')='object')
+      AND d.kind=f.feed_type AND d.kind IN ('newsletter','crawler')
+      AND EXISTS (SELECT 1 FROM profiles p WHERE p.user_id=$1 AND p.approved AND p.signup_rejected_at IS NULL)
+    ON CONFLICT (feed_id) DO UPDATE SET definition_version_id=excluded.definition_version_id,
+      mode=excluded.mode,paused_at=NULL
+    WHERE feed_adapter_bindings.user_id=excluded.user_id
+      AND feed_adapter_bindings.publish_mode=excluded.publish_mode
+      AND feed_adapter_bindings.include_in_search=excluded.include_in_search
+      AND (feed_adapter_bindings.definition_version_id=excluded.definition_version_id OR EXISTS (
+        SELECT 1 FROM adapter_definition_versions pinned
+        JOIN adapter_definition_versions proposed ON proposed.definition_id=pinned.definition_id
+          AND proposed.user_id=pinned.user_id AND proposed.version>pinned.version
+        WHERE pinned.id=feed_adapter_bindings.definition_version_id AND pinned.user_id=excluded.user_id
+          AND proposed.id=excluded.definition_version_id))
+    RETURNING id`,
+    [owner, approval.feedId, approval.versionId, approval.mode, approval.publishMode === "items" ? "item" : approval.publishMode, approval.includeInSearch]);
+  if (!b) throw new Error("Feed or version unavailable");
+  if (approval.mode === "shadow") {
+    await client.query(`UPDATE adapter_runs SET shadow=true WHERE user_id=$1 AND binding_id=$2
+      AND status IN ('pending','running')`, [owner, b.id]);
+  }
+  const { rows: [v] } = await client.query("SELECT definition_id,digest FROM adapter_definition_versions WHERE user_id=$1 AND id=$2",
+    [owner, approval.versionId]);
+  await appendAudit(client, owner, v.definition_id, "bind_" + approval.mode, v.digest);
+  return b.id;
 }
 
 export function pauseBinding(owner: string, bindingId: string) {

@@ -1,25 +1,26 @@
 # Handoff
 
-Branch chore/settings-remove-source-link-tabs is PR #133, stacked on
-PR #135 at 0c7a5c5 on feat/listing-chip-scroll. The Settings changes
-are one commit above that checkpoint.
+PR #134 brings feat/classifieds-service at b9a164d together with main at
+4ffe7555. The merge keeps the listing history, shared feed controls and
+Settings changes from main. The adapter guide describes both the current
+listing behavior and the classifieds creation and approval contracts.
 
-Sources removes link-only tabs and the duplicate story charts view.
-Manage sources and Manage Stories share the Settings workspace.
-Retired source URLs resolve to Manage sources, and Source processing
-keeps the global podcast transcription form. Shared segmented tabs
-preserve panel URLs, browser history and mobile navigation.
+Implementation commit 9382803 adds REST and MCP operations to create and
+list owned classifieds sources. An owner can retrieve an inbound address
+before a source has a binding. Creation uses the ordinary feed defaults,
+crawler provider checks and a serialized limit of 25 sources per owner.
+Existing feed operations handle edits, pause and deletion.
 
-Edit edition opens the selected edition's form. Preview and Version
-history use matching outline buttons. Source health uses matching
-styles for peer actions. Embedded editors and workspace pages drop
-repeated headings.
+The app and MCP share a transaction that checks the locked proposal, its
+passing test and the definition head before writing a version and binding.
+The app consumes a verified-session receipt. MCP requires the sources grant,
+an owned classifieds feed and a listing candidate, and records confirm_mcp.
+The service uses the existing schema.
 
-TabsList overflow lives once in the shared tabs component from the
-#135 base. The listings title-focus fix is in that base. All Stories
-keeps the base's feed width assertion, which excludes the tablist.
-Recap tests cover the markets placement default, edition editing,
-section headings and preview and history styling.
-
-Local lint, typecheck and build passed on the previous stacked head.
-Hosted CI verifies this rebased head.
+Both typechecks, builds and the API startup import passed. On PostgreSQL
+17, 2,699 API tests passed, including nine classifieds cases. Two API
+tests were skipped. The frontend passed 531 tests with five skips.
+Lint reported zero errors and 42 warnings. The MCP reference matched
+discovery. The docs build checked 40,656 references across 190 pages.
+Dependency signatures, provenance and advisory checks passed. Hosted CI
+covers PostgreSQL 15 and the image builds before maintainer review.

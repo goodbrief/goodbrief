@@ -122,7 +122,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "update_feed", title: "Edit source",
-    description: `Edit an owned source's name, URL, category, visibility, scheduled-recap participation, high-signal flag, custom recap focus, or extraction configuration. Set extraction_config_patch.paused=true to stop following and keep history; false resumes. X supports x_polling:{frequency:hourly|twice_daily|daily|manual,hours:[0-23]} (two distinct hours for twice_daily, one for daily, ${scheduleTimeZone}), and news_freshness:complete|recent. Recent is 48h with overlap/downtime expansion and weekly 7-day catch-up, NOT lossless or guaranteed cheaper. Sync now bypasses cadence and may incur charges. expected_interval_days (1–730, null for default) controls Source Health silence warnings. Internal X sync progress is not writable.`,
+    description: `Edit an owned source (including classifieds). Update its name, URL, category, visibility, scheduled-recap participation, high-signal flag, custom recap focus, or extraction configuration. Set extraction_config_patch.paused=true to stop following and keep history; false resumes. X supports x_polling:{frequency:hourly|twice_daily|daily|manual,hours:[0-23]} (two distinct hours for twice_daily, one for daily, ${scheduleTimeZone}), and news_freshness:complete|recent. Recent is 48h with overlap/downtime expansion and weekly 7-day catch-up, NOT lossless or guaranteed cheaper. Sync now bypasses cadence and may incur charges. expected_interval_days (1–730, null for default) controls Source Health silence warnings. Internal X sync progress is not writable.`,
     inputSchema: { type: "object", properties: {
       feed_id: id("Owned feed ID."), title: { type: "string", maxLength: 200 }, url: { type: "string", maxLength: 4000 },
       category: { type: "string", maxLength: 120 }, icon: { type: "string", maxLength: 32 },
@@ -142,7 +142,7 @@ export const writeToolDefinitions: WriteDefinition[] = [
   },
   {
     name: "delete_feed", title: "Remove source",
-    description: "Permanently remove an owned source and its associated articles/data. Requires confirm=true.",
+    description: "Permanently remove an owned source, including classifieds, and its associated articles/data. Requires confirm=true.",
     inputSchema: { type: "object", properties: { feed_id: id("Owned feed ID."), confirm }, required: ["feed_id", "confirm"], additionalProperties: false },
     annotations: DELETE, permission: "sources",
   },
@@ -456,6 +456,7 @@ export async function executeMcpWriteTool(userId: string, name: string, args: Re
     let feedType = optionalString(args, "feed_type", 40) || "rss";
     if (!["rss", "youtube", "podcast", "publication", "x", "crawler", "polymarket", "agent_news"].includes(feedType)) throw new Error("Unsupported feed_type");
     let feedSubtype = optionalString(args, "feed_subtype", 100);
+    if (feedSubtype === "classifieds") throw new Error("feed_subtype must use create_classifieds_source for classifieds");
     let config = optionalObject(args, "extraction_config") || {};
     if (isYcLaunchesUrl(url)) {
       feedType = "rss";
@@ -540,6 +541,10 @@ export async function executeMcpWriteTool(userId: string, name: string, args: Re
     const scalar: Array<[string, string, number]> = [
       ["title", "title", 200], ["url", "url", 4000], ["category", "category", 120], ["icon", "icon", 32], ["recap_focus", "recap_prompt", 4000],
     ];
+    if (args.url !== undefined && existing.feed_type === "crawler" && existing.feed_subtype === "classifieds") {
+      const { checkCrawlUrl } = await import("../adapterEngine/classifieds/input.js");
+      await checkCrawlUrl(args.url);
+    }
     for (const [arg, column, max] of scalar) {
       const value = optionalString(args, arg, max);
       if (value === undefined) continue;

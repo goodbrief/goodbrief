@@ -3,7 +3,7 @@ import { storedTimeZone } from "./scheduleTimeZone.js";
 // Small closed JSON-schema subset, shared by tool discovery and runtime validation.
 // Never trust a client to enforce tool schemas.
 export type Schema = {
-  type?: string; anyOf?: Schema[]; properties?: Record<string, Schema>; required?: string[];
+  type?: string; default?: unknown; anyOf?: Schema[]; properties?: Record<string, Schema>; required?: string[];
   additionalProperties?: false | Schema; enum?: unknown[]; pattern?: string;
   format?: "iana-time-zone";
   maxLength?: number; minLength?: number; minimum?: number; maximum?: number;
