@@ -55,8 +55,8 @@ async function client(scope = "articles:read", writes = ["sources"]) {
 }
 type Client = Awaited<ReturnType<typeof client>>;
 const email = { title: " Cars ", kind: "email", category: "Vehicles" };
-const cars = [{ title: "Compact", price: 10000, mileage: 50000, firstYear: 2020, key: "compact" },
-  { title: "Saloon", price: 18000, mileage: 60000, firstYear: 2024, key: "saloon" }];
+const cars = [{ title: "Compact", price: 10000, mileage: 50000, registration: "2020-06", firstYear: 2020, key: "compact" },
+  { title: "Saloon", price: 18000, mileage: 60000, registration: "2024-07", firstYear: 2024, key: "saloon" }];
 const numeric = ["price", "mileage", "firstYear"];
 const listing = { version: 1, label: "Cars", card: { title: "title", price: "price" }, statistics: {
   ratios: [{ name: "perKm", numerator: "price", denominator: "mileage" }],
@@ -64,15 +64,17 @@ const listing = { version: 1, label: "Cars", card: { title: "title", price: "pri
     label: field, step: { helper: "mean", params: { field } },
   })) }],
 } };
-const candidate = { ...template, fields: [...template.fields, ...numeric.map(name => ({ name, type: "integer" }))],
-  extract: { json: { items: "$[*]", columns: Object.keys(cars[0]).map(field => ({ field, path: "$." + field })) } },
+const candidate = { ...template, fields: [...template.fields, ...numeric.slice(0, 2).map(name => ({ name, type: "integer" })),
+  { name: "registration", type: "month" },
+  { name: "firstYear", type: "integer", derive: { helper: "datePart", params: { field: "registration", part: "year" } } }],
+  extract: { json: { items: "$[*]", columns: Object.keys(cars[0]).filter(field => field !== "firstYear").map(field => ({ field, path: "$." + field })) } },
   view: { listing } };
 const sample = { kind: "newsletter", subject: "Car alerts", sender: "cars@example.com", body: JSON.stringify(cars) };
 const samples = { positive: [sample], negative: [{ ...sample, sender: "other@other.example.com" }] };
 
 async function proposal(c: Client, patch = {}) {
   const { data, status } = await c.request("/api/adapter-authoring/proposals", { candidate, samples, baseRevision: 0, ...patch });
-  expect(status).toBe(201);
+  expect(status, data.error).toBe(201);
   return data;
 }
 function activation(feed: string, p: Record<string, unknown>) {
@@ -94,7 +96,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("classifieds REST and MCP", 
     const c = await client(), other = await client();
     const { status, data: source } = await c.request("/api/classifieds", email);
     expect(status).toBe(201);
-    expect(source).toMatchObject({ title: "Cars", kind: "email", status: "needs_setup", record_count: 0,
+    expect(source).toMatchObject({ title: "Cars", kind: "email", status: "needs_setup", listing_count: 0,
       inbound_address: expect.stringMatching(/^newsletter-.*@example\.com$/), accepted_sender: null, last_delivery_at: null, binding: null });
     expect((await db.query("SELECT exclude_from_all,include_in_recaps FROM feeds WHERE id=$1", [source.feed_id])).rows)
       .toEqual([{ exclude_from_all: true, include_in_recaps: false }]);
@@ -168,14 +170,52 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("classifieds REST and MCP", 
     }
     await db.query("INSERT INTO newsletter_raw_emails(user_id,feed_id) VALUES ($1,$2)", [c.owner, source.feed_id]);
     const current = (await c.request("/api/classifieds")).data.sources[0];
-    expect(current).toMatchObject({ status: "active", record_count: 2, accepted_sender: "example.com",
+    expect(current).toMatchObject({ status: "active", listing_count: 2, accepted_sender: "example.com",
       last_delivery_at: expect.any(String), binding: { id: bindingId, definition_id: p.definitionId, mode: "active",
         publish_mode: "issue", version: 1, paused: false } });
     expect((await db.query("SELECT include_in_search FROM feed_adapter_bindings WHERE id=$1", [bindingId])).rows[0].include_in_search).toBe(false);
     const def = validateDefinition(candidate);
-    const expected = computeListingView(def.view.listing, cars, {}, { now: 0, timeZone: "UTC" }).statistics;
+    const expected = computeListingView(def.view.listing, cars, {}, { now: 0, timeZone: "UTC", fields: def.fields }).statistics;
     expect(expected[0]).toMatchObject({ values: [14000, 55000, 2022, 0.25].map(value => ({ value })) });
+    expect(expected[0]).toMatchObject({ values: [{ display: undefined }, { display: undefined }, { display: { format: "year" } }, { display: undefined }] });
     expect(JSON.parse((await readReaderListing(c.owner, bindingId, {}, "statistics")).body)).toEqual(expected);
+  });
+
+  it("counts default grid listings for both populations, including unresolved and deduplicated observations", async () => {
+    const c = await client();
+    const sources = [];
+    for (const population of ["observations", "latestPerListing"]) {
+      const observations = population === "observations";
+      const view = { ...listing, population, dedup: { label: "Unique", defaultEnabled: true, step: {
+        helper: "dedupByFields", params: { fields: ["title"], dateField: "listed", keep: "earliest", order: "dateDesc" }
+      } } };
+      const definition = validateDefinition({ ...candidate, name: population, fields: [
+        ...candidate.fields, { name: "listed", type: "text", fromInput: "receivedAt" },
+      ], view: { listing: view } });
+      const p = await proposal(c, { candidate: definition });
+      expect(await replay(c, p.proposalId)).toBe(true);
+      const { data: source } = await c.request("/api/classifieds", { ...email, title: population });
+      const { bindingId, version } = (await c.tool("activate_classifieds_source", {
+        ...activation(source.feed_id, p), publish_mode: "item",
+      })).structuredContent;
+      if (observations) {
+        await db.query(`INSERT INTO adapter_record_observations(user_id,binding_id,definition_version_id,observation_key,input_id,card_index,observed_at,fields)
+          SELECT $1,$2,$3,lpad(i::text,64,'0'),'delivery',i,now(),jsonb_build_object('title','Vehicle '||i%2)
+          FROM generate_series(1,3) i`, [c.owner, bindingId, version.id]);
+      } else {
+        await db.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,listing_version_id,identity_key,fields)
+          VALUES($1,$2,$3,$4,repeat('a',64),'{"title":"Apartment"}')`, [c.owner, source.feed_id, bindingId, version.id]);
+      }
+      const page = JSON.parse((await readReaderListing(c.owner, { feedId: source.feed_id })).body);
+      expect(page).toMatchObject({ dedup: true, total: observations ? 2 : 1 });
+      if (observations) expect(page.rawTotal).toBe(3);
+      sources.push({ feed_id: source.feed_id, listing_count: page.total });
+    }
+    const manager = (await c.request("/api/classifieds")).data;
+    expect(manager.sources).toMatchObject(sources.sort((a, b) => a.feed_id.localeCompare(b.feed_id)));
+    expect(manager.sources.every(source => !("pin" in source) && !("record_count" in source))).toBe(true);
+    const mcp = await c.tool("list_classifieds_sources", {});
+    expect(mcp.structuredContent).toEqual(manager);
   });
 
   it("confirms a classifieds binding through the session receipt", async () => {

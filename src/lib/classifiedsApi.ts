@@ -12,7 +12,7 @@ export interface ClassifiedsSource {
   review_proposal_id: string | null;
   inbound_address: string | null;
   accepted_sender: string | null;
-  record_count: number;
+  listing_count: number;
   last_delivery_at: string | null;
 }
 export async function listClassifieds(feedId?: string) {

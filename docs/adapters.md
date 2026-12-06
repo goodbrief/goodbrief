@@ -251,8 +251,8 @@ Histograms can apply `percentileClip` before counting buckets. See the
 A bound feed opens its inline reader at `/?feed=<feedId>&listings=1` after the
 usual account checks. Dashboard and Listings share period, deduplication and
 range controls. Group selection filters in place. A headline count opens the
-filtered grid. The Listings tab shows the total of visible observations before
-deduplication and filters. Emails displays the ordinary article list, with a
+filtered grid. The Listings tab shows the grid total with the current population,
+filters and deduplication. Emails displays the ordinary article list, with a
 count when the complete feed has loaded.
 
 The `listingTab` parameter selects `dashboard`, `listings` or `emails`. Search, filters, sort and page use
@@ -383,9 +383,10 @@ disposable local `MCP_TEST_DATABASE_URL`.
 Enum filters can declare a `chips` mapLabel on their grouping field. A summary
 with `headline: true` displays its first measure, optional min/max range and
 count link. Measures accept `display` with `prefix`, `suffix` and `compact`.
+Measures of integer fields derived with `datePart` for the year use ungrouped digits.
 A time series can name its `referenceHeadline` to show the overall value,
-sample sizes and direction. Time series and yearly blocks can set
-`hideWhenInsufficient: true` to omit an empty result.
+sample sizes and direction. Tables, time series and histograms with no rows
+are omitted.
 
 ### HTML card layouts and observation statistics
 
@@ -842,7 +843,9 @@ Each source includes its title, category, kind, feed ID, inbound address (null f
 crawl), binding and status. Status is `paused` if the feed or binding is paused or the definition is inactive,
 `needs_setup` for an unbound feed, or the binding mode (`shadow` or `active`).
 The binding includes its ID, mode, publication mode, paused flag, definition ID
-and version. `record_count` counts stored records for this binding.
+and version. `listing_count` is the default Listings grid total for the source.
+It uses the pinned population, filters and deduplication defaults and is zero
+for a source without a listing view.
 `last_delivery_at` is the latest recorded adapter run start, archived email arrival
 or crawler extraction. `accepted_sender` is the pinned match's address or domain.
 Both values can be null.

@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { House, SlidersHorizontal } from "lucide-react";
 import { containsPolicyUrl } from "../../../api/src/adapterEngine/urls";
+import { listingCountLabel } from "../../../api/src/adapterEngine/listing/card";
 import type { FilterValue, ListingPage, ListingState, StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ export function ListingPanel({ model, state, setState, tab, setTab, statistics, 
   return <section aria-label={model.label}><Tabs value={selected} onValueChange={v => setTab(v as ListingTab)}>
     {(model.hasStatistics || emails) && <div className="border-b border-border px-4 py-2"><TabsList aria-label={model.label}>
       {model.hasStatistics && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
-      <TabsTrigger value="listings">Listings{emails && <small className="ml-1 text-muted-foreground">({model.rawTotal.toLocaleString()})</small>}</TabsTrigger>
+      <TabsTrigger value="listings">Listings{emails && <small className="ml-1 text-muted-foreground">({model.total.toLocaleString()})</small>}</TabsTrigger>
       {emails && <TabsTrigger value="emails">Emails{emailCount !== undefined && <small className="ml-1 text-muted-foreground">({emailCount})</small>}</TabsTrigger>}
     </TabsList></div>}
     {selected !== "emails" && hasFilters && <div className="space-y-2 border-b px-4 py-2">{chips}
@@ -82,7 +83,7 @@ export function ListingPanel({ model, state, setState, tab, setTab, statistics, 
           choices={[["", "Newest first"], ...model.sortFields.flatMap(f => ["asc", "desc"].map((d): [string, string] => [f + "/" + d, f + (d === "asc" ? " ↑" : " ↓")]))]}
           onChange={v => { const [field, direction] = v.split("/"); update({ sort: field ? { field, direction: direction === "asc" ? "asc" : "desc" } : undefined }); }} /></label>}
       </div>
-      <p role="status" className="text-sm text-muted-foreground">{model.total} {model.total === 1 ? "listing" : "listings"}</p>
+      <p role="status" className="text-sm text-muted-foreground">{listingCountLabel(model.total)}</p>
       <ul aria-busy={!!busy} aria-label="Listings" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{model.cards.map((card, i) =>
         <li key={i} className="min-w-0"><Card><CardContent className="space-y-1 break-words p-3">
           <div className="relative flex h-20 items-center justify-center rounded bg-muted text-muted-foreground"><House aria-hidden />

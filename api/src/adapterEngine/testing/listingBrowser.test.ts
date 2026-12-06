@@ -164,7 +164,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
             boxShadow,
           };
         })).toEqual({ focused: true, outlineVisible: false, boxShadow: "none" });
-        expect(await listings.innerText()).toContain("9,000");
+        expect(await listings.innerText()).toContain("8,190");
         const chip = pane.getByRole("button", { name: "8700 Küsnacht" }), period = pane.getByRole("button", { name: "3M", exact: true });
         const region = (name: string) => pane.getByRole("region", { name, exact: true });
         const monthly = region("Price/m² over time"), histogram = region("Price distribution");
@@ -187,7 +187,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         expect(await chip.getAttribute("aria-pressed")).toBe("true");
         await chip.click();
         const cards = pane.getByRole("list", { name: "Listings" }).getByRole("listitem");
-        await pane.getByText("8190 listings", { exact: true }).waitFor();
+        await pane.getByText("8,190 listings", { exact: true }).waitFor();
         expect(await cards.count()).toBe(50);
         for (const image of await cards.locator("img").all()) {
           await image.scrollIntoViewIfNeeded();

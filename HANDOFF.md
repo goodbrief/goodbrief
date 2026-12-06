@@ -1,22 +1,17 @@
 # Handoff
 
-Draft PR #136 on feat/classifieds-manage includes main at f604893. This
-reconciles the landed #134 with the identical service tree at 85fcd3d.
-The filter fix is ab3039d.
+Branch fix/listing-dashboard-polish starts at public main 67b595e1.
 
-Listings render the bordered filter row only when chips, primary controls,
-a deduplication label or advanced controls are present. The regression
-covers a filterless model and a model with an advanced filter.
-
-The Classifieds gear opens Manage Classifieds, the plus opens inline
-creation, and a feed opens inline Listings. The Stories gear opens Manage
-Stories. Settings tabs navigate on activation and preserve history when
-reselected.
+Listing statistics format measures of derived year fields without grouping.
+Empty tables, series and histograms are omitted. Manage Classifieds and
+MCP return listing_count from the default Listings population and dedup
+query. The Listings badge and grid use the same total.
 
 Both application typechecks and builds passed. Lint reported 42 warnings
-and zero errors. All 554 frontend tests passed. With local UTF-8 PostgreSQL,
-2,701 API tests passed and two skipped. The API startup import passed.
-The Chromium fixture passed 146 assertions at 1280 and 390 pixels.
+and zero errors. All 555 frontend tests passed with CI layout checks
+enabled. The API suite passed 2,702 tests with two scoped skips. The
+optional property browser test passed separately. The vehicle and property
+fixture passed 30 assertions across 1280 and 390 pixels.
 
-The draft PR records the hosted checks for this branch. Review the service
-in #134 before the workspace changes in #136.
+Review hosted checks on the exact PR head before landing. The listing
+definition schema and database schema require no changes for this fix.

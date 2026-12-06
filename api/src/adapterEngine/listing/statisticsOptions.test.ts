@@ -59,10 +59,11 @@ it("computes all measures on eligible rows, with chart-specific sample gates", (
   expect(months).toMatchObject({ points: [{ key: "2024-01", value: 40 }, { key: "2024-06", value: 80 }] });
   expect(trend).toMatchObject({ value: "up" });
   expect(hist).toMatchObject({ buckets: expect.arrayContaining([{ bucket: 75, count: 3 }]) });
-  expect(run(rows.slice(0, 5)).statistics[2]).toMatchObject({ points: [] });
-  expect(run(rows.slice(0, 1)).statistics[3]).toMatchObject({ value: "flat" });
-  expect(run(rows.slice(0, 9)).statistics[1]).toMatchObject({ rows: [] });
-  expect(run(rows.map(r => ({ ...r, listed: "2024-01-01" }))).statistics[1]).toMatchObject({ rows: [] });
+  expect(run(rows.slice(0, 5)).statistics.map(b => b.label)).not.toContain("Month");
+  expect(run(rows.slice(0, 1)).statistics).toContainEqual({ kind: "trend", label: "Direction", value: "flat" });
+  expect(run(rows.slice(0, 9)).statistics.map(b => b.label)).not.toContain("Years");
+  expect(run(rows.map(r => ({ ...r, listed: "2024-01-01" }))).statistics.map(b => b.label)).not.toContain("Years");
+  expect(run([]).statistics.map(b => b.label)).toEqual(["Sample", "Direction"]);
 });
 it("uses calendar months and deduplicates before narrowing to the selected window", () => {
   const missingKeys = rows.map(({ key: _key, ...rest }) => rest);

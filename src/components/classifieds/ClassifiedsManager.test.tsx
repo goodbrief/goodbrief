@@ -13,7 +13,7 @@ vi.mock("@/lib/firebase-auth", () => ({ getCurrentUser: () => null }));
 vi.mock("@/lib/http", () => ({ http: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 const source: ClassifiedsSource = { feed_id: "feed", title: "Workshop offers", category: "Equipment",
   kind: "email", inbound_address: "offers@example.com", accepted_sender: "alerts.example.com",
-  feed_paused: false, review_proposal_id: null, status: "active", binding: null, record_count: 3, last_delivery_at: null };
+  feed_paused: false, review_proposal_id: null, status: "active", binding: null, listing_count: 3, last_delivery_at: null };
 function open(hash = "") {
   render(<MemoryRouter initialEntries={["/?panel=sources&sub=manage&kind=classifieds" + hash]}>
     <SettingsPagePresentation><ClassifiedsManager feeds={[]} onChange={vi.fn()} /></SettingsPagePresentation>
@@ -29,6 +29,7 @@ it.each([["needs_setup", "Needs setup"], ["shadow", "Shadow"], ["active", "Activ
   "opens the %s source from the manage list and links its own listings", async (status, label) => {
     vi.mocked(http.get).mockResolvedValue({ sources: [{ ...source, status }], next_cursor: null });
     open();
+    expect(await screen.findByText("3 listings")).toBeVisible();
     fireEvent.click(await screen.findByRole("link", { name: source.title }));
     expect(await screen.findByRole("heading", { name: source.title })).toBeVisible();
     expect(screen.getByText(label)).toBeVisible();

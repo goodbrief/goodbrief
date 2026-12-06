@@ -83,11 +83,12 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("paged listing reader", () =
     expect(await get("", state)).toMatchObject({ total: 4, cards: [{ title: "Item 6" }, { title: "Item 7" }] });
     const constrained = await get("/statistics", state);
     expect(constrained[0].values[0].value).toBe(4);
-    expect(constrained[4].rows).toEqual([]);
+    expect(constrained.map(b => b.label)).not.toContain("Yearly prices");
     expect(await get("", { filters: { quantity: {} } })).toMatchObject({ total: 12, appliedFilters: {} });
     expect(await get("", { q: "catalog-12" })).toMatchObject({ total: 1 });
     expect((await get("/statistics", { filters: { category: "desk" } }))[2].points[0]).toHaveProperty("comparison");
     expect(await get("", { filters: { period: "last3Months" } })).toMatchObject({ total: 0 });
+    expect((await get("/statistics", { q: "missing" })).map(b => b.kind)).toEqual(["summary", "trend"]);
     await pool.query(`UPDATE adapter_records SET fields=jsonb_set(fields,'{quantity}','101') WHERE binding_id=$1 AND fields->>'key'='catalog-1'`, [binding]);
     expect((await get("/statistics"))[0].values[0].value).toBe(11);
   });

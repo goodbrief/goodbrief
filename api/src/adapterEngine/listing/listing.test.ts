@@ -106,12 +106,13 @@ it("combines all controls before dedup and computes options independently of fil
 
 it("uses the injected zone at a month boundary and handles an empty sample", () => {
   const data = [{ ...rows[0], listed: "2024-04-01T00:30:00Z" }, { ...rows[1], listed: "2024-04-01T08:00:00Z" }];
-  expect(compute({}, data).statistics[2]).toMatchObject({ points: [{ key: "2024-04", value: 6 }] });
-  expect(computeListingView(view, data, {}, { ...deps, timeZone: "UTC" }).statistics[2]).toMatchObject({ points: [] });
+  expect(compute({}, data).statistics.find(b => b.kind === "timeSeries")).toMatchObject({ points: [{ key: "2024-04", value: 6 }] });
+  expect(computeListingView(view, data, {}, { ...deps, timeZone: "UTC" }).statistics.some(b => b.kind === "timeSeries")).toBe(false);
   const empty = compute({}, []);
   expect(empty.cards).toEqual([]);
   expect(empty.statistics[0]).toMatchObject({ values: [{ value: 0 }, ...Array(4).fill({ value: null })] });
-  expect(empty.statistics[4]).toMatchObject({ value: null });
+  expect(empty.statistics.map(b => b.kind)).toEqual(["summary", "trend"]);
+  expect(empty.statistics[1]).toMatchObject({ value: null });
 });
 
 it("bounds input and pagination without silently changing aggregate totals", () => {

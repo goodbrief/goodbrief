@@ -3,8 +3,9 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "./chart";
 
 interface Datum { label: string; value: number | null; comparison?: number | null; count?: number; key?: string }
 
-export function SeriesChart({ data, bars, label, format = String, reference, onSelect, rotate, sampleLabel }: {
+export function SeriesChart({ data, bars, label, format = String, reference, formatReference = format, onSelect, rotate, sampleLabel }: {
   data: Datum[]; bars?: boolean; label: string; format?: (value: number) => string; reference?: number;
+  formatReference?: (value: number) => string;
   onSelect?: (key: string) => void; rotate?: boolean; sampleLabel?: string;
 }) {
   if (!data.length) return <p>No data</p>;
@@ -17,7 +18,7 @@ export function SeriesChart({ data, bars, label, format = String, reference, onS
         <span>{name === "comparison" ? "All groups" : label} · {format(Number(v))}
           {sampleLabel && entry.payload.count !== undefined && ` · ${entry.payload.count} ${sampleLabel}`}</span>} />} />
       {reference != null && <ReferenceLine y={reference} className="stroke-muted-foreground" strokeDasharray="4 3"
-        label={{ value: format(reference), position: "insideTopRight", className: "fill-muted-foreground text-xs font-normal" }} />}
+        label={{ value: formatReference(reference), position: "insideTopRight", className: "fill-muted-foreground text-xs font-normal" }} />}
       {data.some(p => p.comparison !== undefined) && <Line dataKey="comparison" className="text-muted-foreground"
         stroke="currentColor" strokeDasharray="4 3" dot={false} isAnimationActive={false} />}
       {bars ? <Bar dataKey="value" className="text-primary" fill="currentColor" isAnimationActive={false}

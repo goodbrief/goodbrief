@@ -1,14 +1,39 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
-import type { ListingPage } from "../../../api/src/adapterEngine/listing/types";
+import type { ListingPage, StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
+import { ListingStatistics } from "./ListingStatistics";
 import { ListingPanel } from "./ListingPanel";
 import ListingView from "./ListingView";
 import { http } from "@/lib/http";
 
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => null }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it("formats years without grouping and omits empty table and chart sections", () => {
+  const blocks: StatisticBlock[] = [
+    { kind: "summary", label: "Vehicle stock", values: [
+      { label: "Median registration year", value: 2021, display: { format: "year", compact: true } },
+      { label: "Distance", value: 2021, display: { suffix: "km" } },
+    ] },
+    { kind: "groupedTable", year: true, label: "Year over year", columns: ["Price"], rows: [] },
+    { kind: "groupedTable", label: "Empty locations", columns: ["Price"], rows: [] },
+    { kind: "timeSeries", label: "Monthly prices", points: [] },
+    { kind: "histogram", label: "Price distribution", buckets: [] },
+    { kind: "groupedTable", label: "By location", columns: ["Year", "Price"], displays: [{ format: "year" }, null],
+      rows: [{ key: "north", label: "North", values: [2021, 2021] }] },
+  ];
+  render(<>{blocks.map(block => <ListingStatistics key={block.label} block={block} blocks={blocks}
+    onSelect={vi.fn()} onListings={vi.fn()} />)}</>);
+  const summary = within(screen.getByRole("region", { name: "Vehicle stock" }));
+  expect(summary.getByText("2021")).toBeVisible();
+  expect(summary.getByText("2’021 km")).toBeVisible();
+  const table = within(screen.getByRole("table", { name: "By location" }));
+  expect(table.getByRole("cell", { name: "2021" })).toBeVisible();
+  expect(table.getByRole("cell", { name: "2’021" })).toBeVisible();
+  expect(screen.getAllByRole("region")).toHaveLength(2);
+});
 
 it("renders the bordered filter row only when there are filter controls", () => {
   const model: ListingPage = {
@@ -24,6 +49,9 @@ it("renders the bordered filter row only when there are filter controls", () => 
     ...model, filters: [{ name: "quantity", label: "Quantity", kind: "range", options: [] }],
   }} />);
   expect(container.querySelector(".border-b")).toContainElement(screen.getByRole("button", { name: "Filters" }));
+  rerender(<ListingPanel {...props} emails={<p>Delivery history</p>} model={{ ...model, total: 5, rawTotal: 6 }} />);
+  expect(screen.getByRole("tab", { name: "Listings (5)" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("5 listings");
 });
 
 it("opens the dashboard immediately and loads filtered statistics when returning from the grid", async () => {

@@ -1,15 +1,19 @@
 import { createFeed, FeedCreateError } from "../../feeds/create.js";
-import { queryOne } from "../../lib/boundedReadDb.js";
+import { boundedRead } from "../../lib/boundedReadDb.js";
 import { AuthoringError } from "../authoring/mcp.js";
-import { recordArticleGuard } from "../persistence.js";
+import { allFieldsCompatible } from "../listingHistory.js";
+import { listingCountSql, listingQuery, type ListingPin } from "../listing/query.js";
 import { activateInput, listInput } from "./schemas.js";
 import { createFields, validate } from "./input.js";
 
-export async function list(owner: string, input: unknown) {
+type SourceRow = { feed_id: string; binding: { id: string } | null; pin: ListingPin | null } & Record<string, unknown>;
+
+export function list(owner: string, input: unknown) {
   const { limit = 25, cursor, include_total = false, feed_id } = validate<{
     limit?: number; cursor?: string; include_total?: boolean; feed_id?: string;
   }>(input, listInput);
-  const { sources, total } = await queryOne(`
+  return boundedRead(async c => {
+    const { rows: [{ sources, total, today }] } = await c.query<{ sources: SourceRow[]; total: number | null; today: string }>(`
     WITH owned AS (
       SELECT id, title, category, feed_type, newsletter_address, extraction_config->'paused' AS paused
       FROM feeds WHERE user_id=$1 AND feed_subtype='classifieds' AND ($2::uuid IS NULL OR id=$2)
@@ -28,7 +32,9 @@ export async function list(owner: string, input: unknown) {
         CASE WHEN b.id IS NOT NULL THEN json_build_object('id', b.id, 'mode', b.mode,
           'publish_mode', b.publish_mode, 'paused', b.paused_at IS NOT NULL,
           'definition_id', v.definition_id, 'version', v.version) END AS binding,
-        (SELECT count(*) FROM adapter_records r WHERE r.user_id=$1 AND r.feed_id=f.id AND r.binding_id=b.id AND ${recordArticleGuard}) AS record_count,
+        CASE WHEN d.id IS NOT NULL AND v.definition #> '{view,listing}' IS NOT NULL THEN
+          json_build_object('definition', v.definition, 'publish_mode', b.publish_mode,
+            'feed_id', f.id, 'compatible', ${allFieldsCompatible}) END AS pin,
         greatest((SELECT max(started_at) FROM adapter_runs WHERE user_id=$1 AND binding_id=b.id),
           CASE WHEN f.feed_type='newsletter' THEN
             (SELECT max(created_at) FROM newsletter_raw_emails WHERE user_id=$1 AND feed_id=f.id)
@@ -38,11 +44,26 @@ export async function list(owner: string, input: unknown) {
       LEFT JOIN adapter_definition_versions v ON v.user_id=b.user_id AND v.id=b.definition_version_id
       LEFT JOIN adapter_definitions d ON d.user_id=v.user_id AND d.id=v.definition_id
     ) SELECT coalesce(json_agg(s ORDER BY feed_id),'[]') AS sources,
-        CASE WHEN $5 THEN (SELECT count(*)::int FROM owned) END AS total FROM sources s`,
-    [owner, feed_id, cursor, limit + 1, include_total]);
-  const has_more = sources.length > limit;
-  return { sources: sources.slice(0, limit), has_more, next_cursor: has_more ? sources[limit - 1].feed_id : null,
-    ...(include_total && { total_count: total }) };
+        CASE WHEN $5 THEN (SELECT count(*)::int FROM owned) END AS total,
+        to_char(current_timestamp AT TIME ZONE 'UTC','YYYY-MM-DD') AS today FROM sources s`,
+      [owner, feed_id, cursor, limit + 1, include_total]);
+    const has_more = sources.length > limit;
+    const page = sources.slice(0, limit);
+    const args: unknown[] = [owner];
+    const counts = page.map(({ binding, pin }) => pin ?
+      `(${listingCountSql(listingQuery(owner, binding.id, pin, pin.definition.view.listing, {}, today, { args }))})` : "0");
+    let totals = page.map(() => 0);
+    if (args.length > 1) {
+      // Run one count per bound source on this page, with one shared statement deadline.
+      await c.query("SET LOCAL jit = off");
+      const result = await c.query<{ counts: number[] }>(`SELECT ARRAY[${counts.join(",")}] AS counts`, args);
+      totals = result.rows[0].counts;
+    }
+    return {
+      sources: page.map(({ pin, ...source }, i) => ({ ...source, listing_count: totals[i] })),
+      has_more, next_cursor: has_more ? page.at(-1).feed_id : null, ...(include_total && { total_count: total }),
+    };
+  }, { snapshot: true });
 }
 
 export async function create(owner: string, input: unknown) {
@@ -50,7 +71,7 @@ export async function create(owner: string, input: unknown) {
   try {
     const row = await createFeed(owner, { ...fields, feed_type: kind === "email" ? "newsletter" : "crawler", feed_subtype: "classifieds" });
     return { feed_id: row.id, title: row.title, category: row.category, kind, inbound_address: row.newsletter_address ?? null,
-      status: "needs_setup", feed_paused: false, review_proposal_id: null, binding: null, record_count: 0, last_delivery_at: null, accepted_sender: null };
+      status: "needs_setup", feed_paused: false, review_proposal_id: null, binding: null, listing_count: 0, last_delivery_at: null, accepted_sender: null };
   } catch (err) {
     if (err instanceof FeedCreateError) throw new AuthoringError(400, err.message);
     if ((err as { code?: string }).code === "23505") throw new AuthoringError(409, "A source already uses this URL");

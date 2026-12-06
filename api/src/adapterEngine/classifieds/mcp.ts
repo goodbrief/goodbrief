@@ -4,7 +4,7 @@ import { activateInput, createInput, listInput } from "./schemas.js";
 
 export const classifiedsTools: ToolDefinition[] = [
   { name: "list_classifieds_sources", title: "List classifieds sources",
-    description: "List your classifieds sources, including empty sources. Pass next_cursor as cursor for the next page.",
+    description: "List your classifieds sources, including empty sources. listing_count is the default Listings grid total. Pass next_cursor as cursor for the next page.",
     inputSchema: listInput, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "create_classifieds_source", title: "Create a classifieds source",
     description: "Create an email or HTTPS crawl source. Email sources return an inbound address. Each owner can have up to 25.",

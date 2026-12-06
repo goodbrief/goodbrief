@@ -4,9 +4,9 @@ import { limits, listingLimits } from "../limits.js";
 import { readMoney } from "../money.js";
 import { cardFor } from "./card.js";
 import { chipLabels, listingFilter } from "./filters.js";
-import { statistic, visibleStatistic } from "./statistics.js";
+import { statistic, withStatisticDisplays } from "./statistics.js";
 import { groupByField } from "../helpers/statistics.js";
-import { listingBlocks } from "./types.js";
+import { listingBlocks, visibleStatistic } from "./types.js";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "./types.js";
 const has = (row: object, key: string) => Object.prototype.hasOwnProperty.call(row, key);
 
@@ -119,7 +119,7 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
       const comparison = filter && filter.kind === "enum" && typeof val === "string" && val
         ? { rows: eligible(filterRows(name)), field: filter.step.params.field, value: val } : undefined;
       const result = statistic(block, sample, deps.timeZone, advanced, comparison);
-      return visibleStatistic(block, result) ? [result] : [];
+      return visibleStatistic(result) ? [withStatisticDisplays(result, block, deps.fields)] : [];
     }),
   };
 }

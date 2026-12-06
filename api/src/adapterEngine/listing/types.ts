@@ -7,6 +7,7 @@ export type TimeWindow = Params["inTimeWindow"]["window"];
 export type Metric = "count" | "min" | "max" | "mean" | "median";
 export type ListingMetric = Ref<Metric> | { helper: "percentile"; params: { field: string; fraction: number } };
 export type NumberDisplay = { prefix?: string; suffix?: string; compact?: boolean };
+export type StatisticNumberDisplay = NumberDisplay & { format?: "year" };
 export type Measure = { display?: NumberDisplay; label: string; step: ListingMetric; positiveOnly?: boolean; decimals?: number };
 // The reader supplies the time zone and the user's range bounds at evaluation.
 export type PeriodStep = { helper: "groupByPeriod"; params: Omit<Params["groupByPeriod"], "zone"> };
@@ -71,12 +72,19 @@ export interface ListingDeps {
 }
 
 export type StatisticBlock = { label: string } & (
-  | { kind: "summary"; headline?: boolean; values: { metric?: Metric | "percentile"; display?: NumberDisplay; label: string; value: number | null }[] }
-  | { kind: "groupedTable"; year?: boolean; displays?: (NumberDisplay | "percent" | undefined)[]; columns: string[]; chartMeasure?: number; selectFilter?: string; rows: { key: string; label: string; values: (number | null)[] }[] }
-  | { kind: "timeSeries"; period?: PeriodStep["params"]["period"]; referenceHeadline?: string; points: (Point & { count?: number; mean?: number; comparison?: number | null })[] }
+  | { kind: "summary"; headline?: boolean; values: { metric?: Metric | "percentile"; display?: StatisticNumberDisplay; label: string; value: number | null }[] }
+  | { kind: "groupedTable"; year?: boolean; displays?: (StatisticNumberDisplay | "percent" | null)[]; columns: string[]; chartMeasure?: number; selectFilter?: string; rows: { key: string; label: string; values: (number | null)[] }[] }
+  | { kind: "timeSeries"; period?: PeriodStep["params"]["period"]; referenceHeadline?: string; display?: StatisticNumberDisplay; points: (Point & { count?: number; mean?: number; comparison?: number | null })[] }
   | { kind: "trend"; value: Trend | null }
-  | { kind: "histogram"; width?: number; overflow?: number; buckets: Bucket[] }
+  | { kind: "histogram"; width?: number; overflow?: number; format?: "year"; buckets: Bucket[] }
 );
+
+export function visibleStatistic(block: StatisticBlock) {
+  if (block.kind === "groupedTable") return block.rows.length > 0;
+  if (block.kind === "timeSeries") return block.points.length > 0;
+  if (block.kind === "histogram") return block.buckets.length > 0;
+  return true;
+}
 
 export interface ListingPage {
   label: string; icon: typeof listingIcons[number]; page: number; pageSize: number; pages: number; total: number; rawTotal: number;

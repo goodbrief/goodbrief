@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
+import { listingCountLabel } from "../../../api/src/adapterEngine/listing/card";
 import { deleteFeed, patchExtractionConfig } from "@/lib/api";
 import { createClassifieds, listClassifieds, type ClassifiedsSource } from "@/lib/classifiedsApi";
 import { errorMessage } from "@/lib/errorMessage";
@@ -18,7 +19,6 @@ import ClassifiedsSetup from "./ClassifiedsSetup";
 
 const manage = { panel: "sources", sub: "manage", kind: "classifieds" } as const;
 const statuses = { needs_setup: "Needs setup", shadow: "Shadow", active: "Active", paused: "Paused" };
-const count = (source: ClassifiedsSource) => source.record_count + (Number(source.record_count) === 1 ? " record" : " records");
 
 function CreateSource({ onCreated }: { onCreated: (source: ClassifiedsSource) => void }) {
   const form = useForm<{ title: string; category: string; kind: "email" | "crawl"; url: string }>({ defaultValues: { kind: "email" } });
@@ -83,7 +83,7 @@ export default function ClassifiedsManager({ feeds, onChange }: { feeds: Feed[];
         <span aria-hidden="true">🏷️</span>
         <div className="min-w-0 flex-1">
           <SettingsLink {...manage} hash={"#" + row.feed_id} className="text-sm font-medium underline">{row.title}</SettingsLink>
-          <p className="truncate text-xs text-muted-foreground">{count(row)}</p>
+          <p className="truncate text-xs text-muted-foreground">{listingCountLabel(row.listing_count)}</p>
         </div>
         <Badge variant="secondary">{statuses[row.status]}</Badge>
       </li>)}</ul> : <p className="py-8 text-center text-muted-foreground">No classifieds sources yet.</p>
@@ -108,7 +108,7 @@ export default function ClassifiedsManager({ feeds, onChange }: { feeds: Feed[];
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {source.category && <><dt>Category</dt><dd>{source.category}</dd></>}
               {source.kind === "email" && <><dt>Accepted sender</dt><dd>{source.accepted_sender || "Unspecified"}</dd></>}
-              <dt>Records</dt><dd>{source.record_count}</dd>
+              <dt>Listings</dt><dd>{source.listing_count.toLocaleString()}</dd>
               <dt>Last delivery</dt><dd>{source.last_delivery_at ? new Date(source.last_delivery_at).toLocaleString() : "None yet"}</dd>
             </dl>
             {source.status === "paused" && !source.feed_paused && <p className="text-muted-foreground">Processing is paused on the adapter binding or definition.</p>}

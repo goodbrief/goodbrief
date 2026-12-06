@@ -2,13 +2,24 @@ import { displayMoney } from "../money.js";
 import { allowedUrl, containsPolicyUrl } from "../urls.js";
 import type { Field, Locale, Value } from "../types.js";
 import type { Row } from "../helpers/types.js";
-import type { ListingDefinition, ListingDeps } from "./types.js";
+import type { ListingDefinition, ListingDeps, StatisticNumberDisplay } from "./types.js";
 
 const groupedNumber = new Intl.NumberFormat("de-CH", { maximumSignificantDigits: 21 });
+const yearNumber = new Intl.NumberFormat("de-CH", { maximumSignificantDigits: 21, useGrouping: false });
 
-// ICU versions differ on the Swiss grouping apostrophe.
-export function formatListingNumber(amount: number) {
-  return groupedNumber.format(amount).replace(/'/g, "’");
+export function formatStatisticNumber(value: number | null, display?: StatisticNumberDisplay) {
+  if (value == null) return "—";
+  const year = display?.format === "year";
+  const compact = display?.compact && !year;
+  // ICU versions differ on the Swiss grouping apostrophe.
+  const n = compact && Math.abs(value) >= 1e6 ? (value / 1e6).toFixed(1) + "M" :
+    compact && Math.abs(value) >= 1000 ? Math.round(value / 1000) + "k" :
+      (year ? yearNumber : groupedNumber).format(value).replace(/'/g, "’");
+  return [display?.prefix, n, display?.suffix].filter(Boolean).join(" ");
+}
+
+export function listingCountLabel(count: number) {
+  return count.toLocaleString() + (count === 1 ? " listing" : " listings");
 }
 
 const unitSymbols = { squareMetres: "m²", km: "km", PS: "PS", kW: "kW" } as const;

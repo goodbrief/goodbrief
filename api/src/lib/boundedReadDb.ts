@@ -33,20 +33,24 @@ export async function acquireBoundedClient(signal?:AbortSignal):Promise<PoolClie
     })]);
   } finally {clearTimeout(timer!);signal?.removeEventListener('abort',onAbort);}
 }
-export async function queryRows<T=QueryResultRow>(sql:string,params:unknown[]=[],budget:'interactive'|'background'='interactive'):Promise<T[]> {
+export async function boundedRead<T>(work: (client: PoolClient) => Promise<T>,
+  { budget = "interactive", snapshot = false }: { budget?: "interactive" | "background"; snapshot?: boolean } = {}): Promise<T> {
   const client=await acquireBoundedClient();
   let discard=false;
   try {
-    await client.query("BEGIN READ ONLY");
+    await client.query(snapshot ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY");
     await client.query(`SET LOCAL statement_timeout='${budget==='background'?30000:QUERY_MS}ms'`);
-    const result=await client.query(sql,params);
+    const result=await work(client);
     await client.query("COMMIT");
-    return result.rows as T[];
+    return result;
   } catch(error:unknown) {
     try {await client.query("ROLLBACK");} catch {discard=true;}
     if((error as { code?: string })?.code==="57014") throw new ReadBudgetError("timeout");
     throw error;
   } finally {client.release(discard);}
+}
+export async function queryRows<T=QueryResultRow>(sql:string,params:unknown[]=[],budget:'interactive'|'background'='interactive'):Promise<T[]> {
+  return boundedRead(async client => (await client.query(sql, params)).rows as T[], { budget });
 }
 export async function queryOne<T=QueryResultRow>(sql:string,params:unknown[]=[]):Promise<T|null> {
   return (await queryRows<T>(sql,params))[0]??null;

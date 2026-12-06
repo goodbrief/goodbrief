@@ -1,16 +1,36 @@
 import { localRegistry } from "../helpers/localRegistry.js";
 import { dateValue, parseDate } from "../helpers/dates.js";
 import type { Ref, Row } from "../helpers/types.js";
-import type { ListingBlock, Metric, ListingMetric, Measure, StatisticBlock } from "./types.js";
+import type { Field } from "../types.js";
+import type { ListingBlock, Metric, ListingMetric, Measure, StatisticBlock, StatisticNumberDisplay } from "./types.js";
 
-export function visibleStatistic(block: ListingBlock, result: StatisticBlock) {
-  return !("hideWhenInsufficient" in block && block.hideWhenInsufficient) ||
-    !(result.kind === "timeSeries" && !result.points.length || result.kind === "groupedTable" && !result.rows.length);
+export function withStatisticDisplays(result: StatisticBlock, block: ListingBlock, fields?: readonly Field[]): StatisticBlock {
+  function year(name: string) {
+    const field = fields?.find(f => f.name === name);
+    return field?.type === "integer" && field.derive?.helper === "datePart" && field.derive.params.part === "year" ? "year" as const : undefined;
+  }
+  function display(step: ListingMetric, options?: Measure["display"]): StatisticNumberDisplay | undefined {
+    const format = step.helper !== "count" ? year(step.params.field) : undefined;
+    return format ? { ...options, format } : options;
+  }
+  if (result.kind === "summary" && block.kind === "summary") {
+    return { ...result, values: result.values.map((value, i) => ({ ...value, display: display(block.measures[i].step, block.measures[i].display) })) };
+  }
+  if (result.kind === "groupedTable" && (block.kind === "groupedTable" || block.kind === "yearly")) {
+    const displays = block.measures.flatMap(({ step, display: options }) => {
+      const measure = display(step, options) ?? null;
+      return block.kind === "yearly" && step.helper !== "count" ? [measure, "percent" as const] : [measure];
+    });
+    return displays.some(Boolean) ? { ...result, displays } : result;
+  }
+  if (result.kind === "timeSeries" && block.kind === "timeSeries") return { ...result, display: display(block.measure) };
+  if (result.kind === "histogram" && block.kind === "histogram") return { ...result, format: year(block.bins.params.field) };
+  return result;
 }
 
 export function summary(block: Extract<ListingBlock, { kind: "summary" }>, values: (number | null)[]): StatisticBlock {
   return { kind: "summary", label: block.label, headline: block.headline, values: block.measures.map((m, i) => ({
-    label: m.label, value: values[i], display: m.display, metric: block.headline ? m.step.helper : undefined,
+    label: m.label, value: values[i], metric: block.headline ? m.step.helper : undefined,
   })) };
 }
 
@@ -18,7 +38,6 @@ export function annual(block: Extract<ListingBlock, { kind: "yearly" }>, data: {
   const enough = data.length >= block.minYears && data.reduce((sum, r) => sum + r.n, 0) >= block.minSample;
   return { kind: "groupedTable", label: block.label, year: true,
     columns: block.measures.flatMap(m => m.step.helper === "count" ? [m.label] : [m.label, "YoY"]),
-    displays: block.measures.flatMap(m => m.step.helper === "count" ? [m.display] : [m.display, "percent" as const]),
     rows: (enough ? data : []).map(({ key, vals }, i) => ({ key, label: key, values: vals.flatMap((value, j) => {
       if (block.measures[j].step.helper === "count") return [value];
       const last = data[i - 1]?.vals[j];

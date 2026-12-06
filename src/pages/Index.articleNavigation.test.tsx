@@ -105,7 +105,7 @@ describe("Reader data is separate from ordered feed pages", () => {
     expect(await main.findByRole("heading", { name: "Sample listing" })).toBeVisible();
     expect(main.getByRole("heading", { name: "Example feed" })).toHaveFocus();
     expect(container.querySelector('[role="dialog"],[aria-modal="true"]')).toBeNull();
-    expect(main.getByRole("tab", { name: "Listings (3)" })).toHaveAttribute("aria-selected", "true");
+    expect(main.getByRole("tab", { name: "Listings (1)" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByTestId("feed-ids")).toBeNull();
     fireEvent.mouseDown(main.getByRole("tab", { name: "Emails (1)" }), { button: 0 });
     expect(await main.findByTestId("feed-ids")).toHaveTextContent("Sample email");

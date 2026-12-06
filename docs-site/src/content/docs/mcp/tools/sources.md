@@ -522,7 +522,7 @@ Read the candidate, fixture digest and preview results.
 
 ## list_classifieds_sources
 
-List your classifieds sources, including empty sources. Pass next_cursor as cursor for the next page.
+List your classifieds sources, including empty sources. listing_count is the default Listings grid total. Pass next_cursor as cursor for the next page.
 
 **Discovery grants** `articles:read`
 
@@ -563,7 +563,7 @@ List your classifieds sources, including empty sources. Pass next_cursor as curs
 
 </details>
 
-<!-- Discovery fingerprint: 2b60a1414e1b5422b64ab093b6e651e39cc9d6dfdd46bec5f1218f32c449460d -->
+<!-- Discovery fingerprint: 94ce9470d05775bd1e1907f85158bd3258ed4e7fb69603c1cd5b8b6dc8696a0c -->
 
 ## preview_publication_source
 

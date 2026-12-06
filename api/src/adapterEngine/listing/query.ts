@@ -20,12 +20,15 @@ export function checkListingQuery(input: ListingQuery) {
   if (input.q && !literalText(input.q)) invalidQuery();
 }
 
+export interface ListingPin { definition: Definition; publish_mode: string; feed_id: string; compatible: boolean }
+
 // All names and operands are parameters. Only closed engine operations emit SQL.
-export function listingQuery(owner: string, binding: string, pin: { definition: Definition; id: string; publish_mode: string; feed_id: string; compatible: boolean },
-  view: ListingDefinition, state: ListingQuery, today: string, skipFilter?: string) {
-  const args: unknown[] = [];
+export function listingQuery(owner: string, binding: string, pin: ListingPin,
+  view: ListingDefinition, state: ListingQuery, today: string,
+  { skipFilter, args = [owner] }: { skipFilter?: string; args?: unknown[] } = {}) {
   const bind = (v: unknown) => "$" + args.push(v);
-  const ownerParam = bind(owner), bindingParam = bind(binding), feedParam = bind(pin.feed_id);
+  // Issue history also uses $1 for its owner. Batched counts share that parameter.
+  const ownerParam = "$1", bindingParam = bind(binding), feedParam = bind(pin.feed_id);
   const issue = pin.publish_mode === "issue";
   const history = view.population === "observations";
   const scope = `r.user_id=${ownerParam} AND r.binding_id=${bindingParam} AND r.feed_id=${feedParam}`;
@@ -124,3 +127,7 @@ export function listingQuery(owner: string, binding: string, pin: { definition: 
   return { args, bind, raw, text, numeric, date, options, from, ctes, order, dedup, appliedFilters };
 }
 export type ListingSql = ReturnType<typeof listingQuery>;
+
+export function listingCountSql(q: ListingSql) {
+  return `WITH ${q.ctes.join(",")} SELECT count(*)::int AS n FROM ${q.from}`;
+}

@@ -8,12 +8,12 @@ import { containsPolicyUrl } from "../urls.js";
 import { normalizeNetwork } from "../network.js";
 import type { Definition } from "../types.js";
 import { chipLabels } from "./filters.js";
-import { visibleStatistic } from "./statistics.js";
+import { withStatisticDisplays } from "./statistics.js";
 import { cardFor } from "./card.js";
 import { cachedView } from "./cache.js";
-import { listingBlocks, timeWindows, type StatisticBlock, type ListingPage, type ListingDefinition } from "./types.js";
+import { listingBlocks, timeWindows, visibleStatistic, type StatisticBlock, type ListingPage, type ListingDefinition } from "./types.js";
 import { aggregateBlocks, eligibility } from "./aggregate.js";
-import { checkListingQuery, invalidQuery, listingQuery, type ListingQuery } from "./query.js";
+import { checkListingQuery, invalidQuery, listingCountSql, listingQuery, type ListingQuery } from "./query.js";
 
 interface Pin { id: string; binding_id: string; definition: Definition; publish_mode: string; feed_id: string; revision: string; compatible: boolean; today: string }
 type Context = { c: PoolClient; owner: string; binding: string; pin: Pin; view: ListingDefinition; state: ListingQuery };
@@ -53,10 +53,10 @@ async function page({ c, owner, binding, pin, view, state }: Context): Promise<L
     }
     controls.push({ name: f.name, kind: f.kind, label: f.label, chips: chipLabels(f, options), options, moreOptions });
   }
-  total ??= (await c.query(base + "SELECT count(*)::int AS n FROM " + q.from, q.args)).rows[0].n as number;
+  total ??= (await c.query(listingCountSql(q), q.args)).rows[0].n as number;
   const raw = listingQuery(owner, binding, pin, { ...view, population: "observations", filters: [], dedup: undefined }, {}, pin.today);
   const rawTotal = view.population === "observations" && q.from === "population" ? total :
-    (await c.query("WITH " + raw.ctes.join(",") + " SELECT count(*)::int AS n FROM population", raw.args)).rows[0].n;
+    (await c.query(listingCountSql(raw), raw.args)).rows[0].n;
   const pageSize = state.pageSize ?? 50, pages = Math.max(1, Math.ceil(total / pageSize));
   const pageNumber = Math.min(state.page ?? 1, pages);
   const sorts = pin.definition.fields.filter(f => f.filterable && f.display !== false && !["url", "urlList", "textList"].includes(f.type));
@@ -105,12 +105,12 @@ async function statistics({ c, owner, binding, pin, view, state }: Context) {
   // aggregate expressions can take longer than computing the statistics.
   if (groups.size) await c.query("SET LOCAL jit = off");
   for (const [skip, { indices, comparison }] of groups) {
-    const q = listingQuery(owner, binding, pin, view, state, pin.today, skip);
+    const q = listingQuery(owner, binding, pin, view, state, pin.today, { skipFilter: skip });
     const advanced = !!state.q || view.filters?.some(f => ["contains", "range"].includes(f.kind) && q.appliedFilters[f.name] !== undefined);
     const result = await aggregateBlocks(c, q, indices.map(i => definitions[i]), advanced, comparison);
     indices.forEach((index, i) => { blocks[index] = result[i]; });
   }
-  return blocks.filter((result, i) => visibleStatistic(definitions[i], result));
+  return blocks.flatMap((result, i) => visibleStatistic(result) ? [withStatisticDisplays(result, definitions[i], pin.definition.fields)] : []);
 }
 
 export function readReaderListing(owner: string, target: string | { feedId: string }, state: ListingQuery = {}, kind: "page" | "statistics" = "page") {
@@ -129,7 +129,7 @@ export function readReaderListing(owner: string, target: string | { feedId: stri
     if (!view) throw new RecordServiceError(404, "Listing unavailable");
     const binding = pin.binding_id;
     const context = { c, owner, binding, pin, view: { ...view, searchFields: view.searchFields ?? pin.definition.view.searchFields }, state };
-    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v5", kind, state, day: pin.today }, () =>
+    return cachedView(c, owner, binding, pin.id, pin.revision, { view: kind === "page" ? "listing-v5" : "listing-v6", kind, state, day: pin.today }, () =>
       kind === "page" ? page(context) : statistics(context));
   });
 }
