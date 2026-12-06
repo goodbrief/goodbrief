@@ -1,19 +1,17 @@
 # Handoff
 
-Branch fix/listing-statistics-performance is one commit on the listing reader
-change (PR 128, 61a995e), which sits on the recap widget placement change
-(PR 126, b1b8f1c) on main at 87b787b. Land them in that order by fast-forward.
+Branch feat/listing-inline-pane adds one commit above bd874f0 (PR 129).
+The stack starts at main 87b787b and proceeds through PRs 126, 128 and 129.
 
-The listing statistics query now computes histogram bounds and bucket width
-once per histogram. PostgreSQL previously sorted the full numeric sample for
-each eligible row. Uncached statistics transactions also disable JIT locally.
-On disposable PostgreSQL 17 the synthetic dashboard returned within two
-seconds at 10,000 and 50,000 observations; the parent timed out unfiltered.
-The ten-second statement timeout still applies. No DDL is required.
+The feed reader opens engine Listings in its main pane. Existing saved URLs
+restore the dashboard, filtered grid or page. Emails clears the listing route
+and returns to the feed. The header link opens the reader again. The authoring
+preview keeps its offline controls.
 
-The histogram regression exercises copied observations, deduplication, exact
-bucket counts, sample gates and range and enum filters.
+The built reader was exercised at desktop and phone widths with the real
+service worker controlling the page. Cross-origin images decoded and the
+keyboard, postcode drill-down, pagination, history and reload checks passed.
+The mobile navigation can expand in the page while the feed remains visible.
 
-The reader change makes definitions with statistics open on Dashboard, shows
-card images from hosts without CORS headers, and formats prices and m².
-Remaining: owner review, merges, private pin, deploy, owner v2 re-pin.
+Review and fast-forward the stack from oldest to newest. Downstream readers
+that replace the main page need to incorporate its inline pane when updating.

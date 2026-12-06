@@ -116,6 +116,8 @@ async function run() {
         await page.screenshot({ path: join(dir, name + ".png"), fullPage, animations: "disabled" });
         log(name + ".png  " + detail);
       });
+      check(await page.getByRole("tab", { name: /^Emails/ }).count(), 0, "authoring preview has no feed navigation");
+      check(await page.locator('[role="dialog"]').count(), 0, "authoring preview stays inline");
       await context.close();
       check(unexpected, [], width + " unexpected requests");
       log(width + "px passed with zero browser errors and zero outbound requests");

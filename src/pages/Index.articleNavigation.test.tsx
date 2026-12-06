@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => "test-token" }));
 vi.mock("@/lib/http", () => ({ http: { get: (...args: unknown[]) => mocks.get(...args) } }));
 vi.mock("@/lib/api", () => ({
-  fetchArticles: (...args: unknown[]) => mocks.list(...args), fetchFeeds: async () => [], fetchTags: async () => [],
+  fetchArticles: (...args: unknown[]) => mocks.list(...args), fetchFeeds: async () => [{ id: "feed", title: "Example feed", feedType: "newsletter" }], fetchTags: async () => [],
   updateArticle: (...args: unknown[]) => mocks.update(...args), fetchTopStories: (...args: unknown[]) => mocks.top(...args),
   syncAllFeeds: vi.fn(), syncSingleFeed: vi.fn(), searchArticles: (...args: unknown[]) => mocks.search(...args), triggerTopStoriesCluster: vi.fn(),
 }));
@@ -89,6 +89,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Reader data is separate from ordered feed pages", () => {
+  it("opens a saved Listings route inline and returns to the feed's articles through Emails", async () => {
+    const path = "/api/adapter-records/listings";
+    mocks.list.mockResolvedValue([article("Sample email")]);
+    mocks.get.mockImplementation(async url => {
+      if (url === path) return { bindings: [{ feedId: "feed", bindingId: "binding" }] };
+      if (url === path + "/feed/feed") return {
+        label: "Stock", icon: "list", filters: [], appliedFilters: {}, sortFields: [], total: 1,
+        pages: 1, page: 1, cards: [{ title: "Sample listing", badges: [] }],
+      };
+      return {};
+    });
+    const { container } = open("/?feed=feed&listings=1");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByRole("heading", { name: "Sample listing" })).toBeVisible();
+    expect(main.getByRole("heading", { name: "Example feed" })).toHaveFocus();
+    expect(container.querySelector('[role="dialog"],[aria-modal="true"]')).toBeNull();
+    expect(main.getByRole("tab", { name: "Listings (1)" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("feed-ids")).toBeNull();
+    fireEvent.mouseDown(main.getByRole("tab", { name: "Emails (1)" }), { button: 0 });
+    expect(await main.findByTestId("feed-ids")).toHaveTextContent("Sample email");
+    expect(await main.findByRole("link", { name: "Dashboard / Listings" })).toHaveAttribute("href", "/?feed=feed&listings=1");
+  });
   it("executes a short search permalink and supports explicit submission after editing", async () => {
     open("/?q=x");
     await waitFor(() => expect(mocks.search).toHaveBeenCalledWith("x", expect.anything()));

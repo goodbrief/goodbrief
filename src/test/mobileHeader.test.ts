@@ -53,6 +53,6 @@ describe("compact installed-iPhone header", () => {
     expect(index).toContain('className="gb-main-header flex items-center');
     expect(index).toContain("pb-3 pt-[calc(0.75rem_+_env(safe-area-inset-top,0px))]");
     expect(index).toContain('className="gb-main-header-actions flex items-center');
-    expect(index).toContain('aria-label="Open navigation"');
+    expect(index).toContain('aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}');
   });
 });

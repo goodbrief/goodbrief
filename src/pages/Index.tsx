@@ -16,7 +16,7 @@ import AuthPage from "@/pages/Auth";
 import AccountSecurityGate from "@/components/AccountSecurityGate";
 import PendingApproval from "@/components/PendingApproval";
 import EmailVerification from "@/components/EmailVerification";
-import { ListingEntry } from "@/components/adapters/ListingEntry";
+import { ListingEntry, listingsPath } from "@/components/adapters/ListingEntry";
 import FeedSidebar from "@/components/FeedSidebar";
 import ArticleList from "@/components/ArticleList";
 import ArticleView from "@/components/ArticleView";
@@ -38,6 +38,7 @@ import { useSessionTimeZone } from "@/hooks/useSessionTimeZone";
 import { ReaderTimeZoneContext } from "@/hooks/useReaderTimeZone";
 import { useIsMobile } from "@/hooks/use-mobile";
 
+const ListingView = lazy(() => import("@/components/adapters/ListingView"));
 const SettingsWorkspace = lazy(() => import("@/components/settings/SettingsWorkspace"));
 const McpAuthorizationDialog = lazy(() => import("@/components/McpAuthorizationDialog"));
 
@@ -76,6 +77,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const [tags, setTags] = useState<Tag[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
   const [selectedFeedId, setSelectedFeedId] = useRouteField("feed");
+  const [listings, setListings] = useRouteField("listings", true);
   const [selectedArticleId, setSelectedArticleId] = useRouteField("article");
   const [selectedTagIds, setSelectedTagIds] = useRouteField("tags");
   const [selectedStoryId, setSelectedStoryId] = useRouteField("story");
@@ -121,6 +123,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   });
   const [loadingTop, setLoadingTop] = useState(false);
   const [topClustersError, setTopClustersError] = useState<string | null>(null);
+  const [boundListingFeed, setBoundListingFeed] = useState<string>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [syncingFeedId, setSyncingFeedId] = useState<string | null>(null);
   const [crawlerRefreshKey, setCrawlerRefreshKey] = useState(0);
@@ -131,6 +134,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const [loadingArticles, setLoadingArticles] = useState(false);
   const [articleLoadError, setArticleLoadError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [completeArticleFeed, setCompleteArticleFeed] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const { results: searchResults, setResults: setSearchResults, searching,
     previewsPending, error: searchError, previewError, retry: retrySearch, awaitingSubmit, requestPreviews, previewVersion } =
@@ -253,6 +257,8 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
         setArticles(a);
       }
       setHasMore(a.length >= PAGE_SIZE);
+      setCompleteArticleFeed(a.length < PAGE_SIZE && viewMode === "all" && !selectedTagIds.length && !selectedNoteFolder
+        ? selectedFeedId : null);
     } catch (err: unknown) {
       if (seq === articlesReqSeqRef.current) setArticleLoadError(errorMessage(err) || "Could not load articles. Please retry.");
       console.error("Failed to load articles", err);
@@ -562,6 +568,10 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
     if (element) element.scrollTop = 0;
   }, []);
   const currentFeed = feeds.find((f) => f.id === selectedFeedId);
+  const listingFeed = listings === "1" && !settingsActive && !selectedArticleId && !searchQuery && viewMode === "all" ? selectedFeedId : null;
+  const paneHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    if (listingFeed) heading?.focus();
+  }, [listingFeed]);
   const currentTags = tags.filter((t) => selectedTagIds.includes(t.id));
   const currentStory = stories.find((s) => s.id === selectedStoryId);
 
@@ -670,6 +680,11 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
     />
   );
 
+  const listingEntryFeed = !settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
+    (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
+    ? currentFeed.id : undefined;
+  // Keep the bound feed visible when its mobile navigation expands.
+  const inlineMobileNavigation = isMobile && !panel && !!(listingFeed || (listingEntryFeed && listingEntryFeed === boundListingFeed));
   const sidebarProps = {
     feeds, tags, articles, stories, viewMode, selectedFeedId, selectedStoryId, selectedCategory,
     selectedNoteFolder,
@@ -712,15 +727,15 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
 
   return gateContent(
     <ReaderTimeZoneContext.Provider value={readerTimeZone}>
-    <div className="flex h-[100dvh] overflow-hidden bg-background">
+    <div className={`flex bg-background ${listingFeed ? "min-h-[100dvh]" : "h-[100dvh] overflow-hidden"}`}>
       {/* Desktop sidebar */}
-      {!isMobile && <div className="hidden md:flex w-64 border-r border-border flex-shrink-0 overflow-hidden">
+      {!isMobile && <div className="sticky top-0 h-[100dvh] hidden md:flex w-64 border-r border-border flex-shrink-0 overflow-hidden">
         <FeedSidebar {...sidebarProps} />
       </div>}
 
       {/* Mobile sidebar */}
       <AnimatePresence>
-        {isMobile && (sidebarOpen || (panel && !settingsActive)) && (
+        {isMobile && !inlineMobileNavigation && (sidebarOpen || (panel && !settingsActive)) && (
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-40 bg-foreground/30 backdrop-blur-sm md:hidden" onClick={() => setSidebarOpen(false)} />
             <motion.div initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", damping: 25, stiffness: 300 }} className="fixed inset-y-0 left-0 z-50 w-72 md:hidden">
@@ -737,16 +752,15 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
         </Suspense>
       )}
       {/* Main */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
-        <header className="gb-main-header flex items-center gap-3 px-4 pb-3 pt-[calc(0.75rem_+_env(safe-area-inset-top,0px))] border-b border-border bg-background/95 backdrop-blur-sm flex-shrink-0">
-          <button onClick={() => setSidebarOpen(true)} aria-label="Open navigation" className="md:hidden p-1.5 rounded-lg hover:bg-secondary transition-colors">
+      <main className="flex-1 flex flex-col min-w-0 overflow-x-clip">
+        <header className="gb-main-header flex items-center gap-3 max-md:has-[a]:flex-wrap px-4 pb-3 pt-[calc(0.75rem_+_env(safe-area-inset-top,0px))] border-b border-border bg-background/95 backdrop-blur-sm flex-shrink-0">
+          <button onClick={() => setSidebarOpen(open => !open)} aria-expanded={sidebarOpen}
+            aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} className="md:hidden p-1.5 rounded-lg hover:bg-secondary transition-colors">
             <Menu className="w-5 h-5" />
           </button>
-          <h2 className="font-serif text-lg font-semibold flex-1 truncate">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : pageTitle}</h2>
-          <div className="gb-main-header-actions flex items-center gap-2">
-            <ListingEntry feedId={!settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
-              (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
-              ? currentFeed.id : undefined} />
+          <h2 ref={paneHeading} tabIndex={-1} className="font-serif text-lg font-semibold flex-1 truncate">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : listingFeed ? currentFeed?.title ?? "Listings" : pageTitle}</h2>
+          <div className="gb-main-header-actions flex items-center gap-2 max-md:has-[a]:w-full">
+            <ListingEntry feedId={listingEntryFeed} onBoundFeed={setBoundListingFeed} />
             <button
               aria-label="Copy link to this page"
               title="Copy link to this page"
@@ -775,7 +789,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
               // Tag-filter toggle — only where the chips can actually apply
               const activeFeed = selectedFeedId ? feeds.find((f) => f.id === selectedFeedId) : null;
               const filtersApply =
-                !settingsActive && tags.length > 0 && !searchQuery && !selectedArticle &&
+                !listingFeed && !settingsActive && tags.length > 0 && !searchQuery && !selectedArticle &&
                 !(viewMode === "story" && selectedStoryId) && viewMode !== "whatsnew" &&
                 !newsletterFor(activeFeed?.feedSubtype) &&
                 // Top-stories mode renders clusters, not the filterable list
@@ -823,6 +837,10 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
             })()}
           </div>
         </header>
+
+        {inlineMobileNavigation && sidebarOpen && <aside aria-label="Feed navigation" className="h-64 shrink-0 border-b border-border">
+          <FeedSidebar {...sidebarProps} onClose={() => setSidebarOpen(false)} />
+        </aside>}
 
         {settingsActive && <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading settings…</p>}><SettingsWorkspace panel={panel} feeds={feeds} tags={tags} stories={stories} onFeedsChanged={loadData} onArticlesChanged={() => loadArticles(false)} navOrder={navOrder} navHidden={navHidden} onNavigationChange={saveNavigation} /></Suspense>}
 
@@ -889,8 +907,8 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
         {/* Main list/content - always mounted, hidden when article is open */}
         <div
           ref={scrollRef}
-          {...touchHandlers}
-          className={`flex-1 overflow-y-auto relative ${selectedArticleId || settingsActive ? "hidden" : ""}`}
+          {...(listingFeed ? {} : touchHandlers)}
+          className={`flex-1 relative ${listingFeed ? "" : "overflow-y-auto"} ${selectedArticleId || settingsActive ? "hidden" : ""}`}
         >
           {/* Pull-to-refresh indicator */}
           {(pulling || refreshing) && (
@@ -901,7 +919,15 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
               <RefreshCw className={`w-5 h-5 text-muted-foreground ${refreshing ? "animate-spin" : ""}`} style={{ opacity: Math.min(pullDistance / 80, 1) }} />
             </div>
           )}
-          {searchQuery.trim() ? (
+          {listingFeed ? (
+            <div className="p-4 md:p-6">
+              <Suspense fallback={<p role="status">Loading listings…</p>}>
+                <ListingView key={listingFeed} path={listingsPath + "/feed/" + encodeURIComponent(listingFeed)}
+                  emailCount={completeArticleFeed === listingFeed && !loadingArticles && !articleLoadError ? articles.length : undefined}
+                  onEmails={() => setListings(null)} />
+              </Suspense>
+            </div>
+          ) : searchQuery.trim() ? (
             <SearchResultsView
               articles={searchResults ?? []} feeds={feeds} tags={tags}
               navOrder={navOrder} navHidden={navHidden}
@@ -937,7 +963,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
             articleFeed
           )}
         </div>
-      </div>
+      </main>
     </div>
     </ReaderTimeZoneContext.Provider>
   );

@@ -1,4 +1,5 @@
 // Run with LISTING_BROWSER=1, a disposable MCP_TEST_DATABASE_URL and local Playwright.
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -52,14 +53,24 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
       </svg>`);
     });
     await new Promise<void>(resolve => imageServer.listen(0, "127.0.0.1", resolve));
+    const worker = readFileSync(join(root, "public/sw.js"));
     const readerServer = createServer((req, res) => {
+      if (req.url === "/sw.js") {
+        res.writeHead(200, { "Content-Type": "text/javascript" });
+        return res.end(worker);
+      }
+      const asset = output.output.find(part => "/" + part.fileName === req.url);
+      if (asset) {
+        res.writeHead(200, { "Content-Type": asset.type === "chunk" ? "application/javascript" : "text/css" });
+        return res.end(asset.code ?? asset.source);
+      }
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(req.url === "/image-test" ? "<title>Image check</title>" :
         `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="icon" href="data:,"><link rel="stylesheet" href="/${css}"><main id="root"></main><script type="module" src="/${script}"></script>`);
+        <link rel="icon" href="data:,"><link rel="stylesheet" href="/${css}"><div id="root"></div><script type="module" src="/${script}"></script>`);
     });
     await new Promise<void>(resolve => readerServer.listen(0, "127.0.0.1", resolve));
-    const readerOrigin = "http://127.0.0.1:" + (readerServer.address() as AddressInfo).port;
+    const readerOrigin = "http://localhost:" + (readerServer.address() as AddressInfo).port;
     const imageOrigin = "http://127.0.0.1:" + (imageServer.address() as AddressInfo).port;
     try {
       const probe = await browser.newPage();
@@ -78,7 +89,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
       expect(widths).toEqual([0, 480]);
       await probe.close();
       for (const width of [1280, 390]) {
-        const context = await browser.newContext({ viewport: { width, height: 840 }, serviceWorkers: "block" });
+        const context = await browser.newContext({ viewport: { width, height: 840 }, serviceWorkers: "allow", reducedMotion: "reduce" });
         const page = await context.newPage(), requests: string[] = [];
         page.setDefaultTimeout(6000);
         const link = readerOrigin + "/?" + new URLSearchParams({
@@ -89,10 +100,16 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         const consoleErrors: string[] = [];
         page.on("console", msg => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
         const shot = async (name: string) => {
+          await page.evaluate(() => window.scrollTo(0, 0));
           await page.mouse.move(0, 0);
+          const navToggle = page.getByRole("button", { name: "Open navigation" });
+          if (width === 390) await navToggle.click();
+          expect(await page.getByRole("button", { name: "All Articles", exact: true }).isVisible()).toBe(true);
+          expect(await page.locator('[role="dialog"],[aria-modal="true"]').count()).toBe(0);
           if (process.env.LISTING_SCREENSHOT_DIR) await page.screenshot({
-            path: join(process.env.LISTING_SCREENSHOT_DIR, `pub-${name}-${width}.png`), fullPage: true, animations: "disabled",
+            path: join(process.env.LISTING_SCREENSHOT_DIR, `inline-${name}-${width}.png`), fullPage: true, animations: "disabled",
           });
+          if (width === 390) await page.getByRole("button", { name: "Close navigation" }).click();
         };
         await page.route("**/*", async route => {
           const url = new URL(route.request().url());
@@ -109,6 +126,9 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
           }
           if (url.pathname.startsWith("/api/")) {
             const data = {
+              "/api/articles": [{ id: "fixture-email", feed_id: feed, feed_title: "Example property listings",
+                feed_type: "newsletter", title: "Weekly property email", excerpt: "New listings from the weekly edition.",
+                published_at: "2026-01-05T09:00:00Z", tag_ids: [], is_read: true }],
               "/api/feeds": [{ id: feed, title: "Example property listings", feed_type: "newsletter" }],
               "/api/auth/approval-status": { approved: true },
               "/api/auth/security/session": { verification_required: false },
@@ -116,13 +136,11 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
             };
             return route.fulfill({ json: data[url.pathname] ?? [] });
           }
-          if (url.pathname === "/") return route.continue();
-          const asset = output.output.find(x => "/" + x.fileName === url.pathname);
-          if (!asset) return route.abort();
-          return route.fulfill({ contentType: asset.type === "chunk" ? "application/javascript" : "text/css", body: asset.code ?? asset.source });
+          return route.continue();
         });
         await page.goto(link);
         await page.getByRole("button", { name: "Sign In", exact: true }).waitFor();
+        await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL === location.origin + "/sw.js");
         expect(requests).toHaveLength(0);
         await page.getByPlaceholder("Email", { exact: true }).fill("reader@example.com");
         await page.getByPlaceholder("Password", { exact: true }).fill("fixture-password");
@@ -133,18 +151,19 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         expect(await dashboard.getAttribute("aria-selected")).toBe("true");
         expect(page.url()).toBe(link);
         expect(requests).toEqual(["/api/adapter-records/listings/feed/" + feed, "/api/adapter-records/listings/feed/" + feed + "/statistics"]);
-        const dialog = page.getByRole("dialog");
+        const pane = page.getByRole("main");
+        expect(await pane.getByRole("heading", { name: "Example property listings" }).evaluate(el => el === document.activeElement)).toBe(true);
+        expect(await page.locator('[role="dialog"]').count()).toBe(0);
         for (const label of ["Market overview", "Price by postcode", "Monthly CHF/m²", "Monthly direction", "Price distribution (CHF)", "Yearly prices"]) {
-          const region = dialog.getByRole("region", { name: label });
+          const region = pane.getByRole("region", { name: label });
           await region.scrollIntoViewIfNeeded();
           expect(await region.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         }
-        expect(await dialog.getByRole("region", { name: "Monthly CHF/m²" }).locator(".recharts-line-dot").count()).toBeGreaterThan(1);
-        expect(await dialog.getByRole("region", { name: "Price distribution (CHF)" }).locator(".recharts-bar-rectangle").count()).toBeGreaterThan(1);
-        expect(await dialog.getByRole("region", { name: "Price by postcode" }).locator(".recharts-bar-rectangle").count()).toBe(3);
-        await dialog.evaluate(el => el.scrollTo(0, 0));
+        expect(await pane.getByRole("region", { name: "Monthly CHF/m²" }).locator(".recharts-line-dot").count()).toBeGreaterThan(1);
+        expect(await pane.getByRole("region", { name: "Price distribution (CHF)" }).locator(".recharts-bar-rectangle").count()).toBeGreaterThan(1);
+        expect(await pane.getByRole("region", { name: "Price by postcode" }).locator(".recharts-bar-rectangle").count()).toBe(3);
         await shot("dashboard");
-        await dialog.getByRole("button", { name: "0101" }).click();
+        await pane.getByRole("button", { name: "0101" }).click();
         await page.getByText("20 listings", { exact: true }).waitFor();
         expect(await listings.getAttribute("aria-selected")).toBe("true");
         expect(JSON.parse(new URL(page.url()).searchParams.get("listingState")).filters).toEqual({ postcode: "0101" });
@@ -152,7 +171,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         await yearly.waitFor();
         expect(await dashboard.getAttribute("aria-selected")).toBe("true");
         await listings.click();
-        const cards = dialog.getByRole("list", { name: "Listings" }).getByRole("listitem");
+        const cards = pane.getByRole("list", { name: "Listings" }).getByRole("listitem");
         await page.getByText("60 listings", { exact: true }).waitFor();
         await cards.first().getByText("CHF 2’300’000", { exact: true }).waitFor();
         await cards.first().getByText("156 m²", { exact: true }).waitFor();
@@ -163,8 +182,8 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
           await image.evaluate(async (el: HTMLImageElement) => { await el.decode(); });
         }
         expect(await cards.locator("img").evaluateAll(imgs => imgs.filter((img: HTMLImageElement) => img.naturalWidth > 0).length)).toBe(50);
-        await dialog.evaluate(el => el.scrollTo(0, 0));
-        if (width === 390) await cards.first().evaluate(el => el.scrollIntoView({ block: "start" }));
+        expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(readerOrigin + "/sw.js");
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
         await shot("listings-grid");
         await page.getByRole("button", { name: "Next" }).click();
         await page.getByText("2 / 2", { exact: true }).waitFor();
@@ -184,10 +203,14 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         await page.getByRole("region", { name: "Market overview" }).getByText("1", { exact: true }).waitFor();
         expect(await dashboard.getAttribute("aria-selected")).toBe("true");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-        await page.getByRole("button", { name: "Close", exact: true }).click();
-        const entry = page.getByRole("link", { name: "Listings", exact: true });
+        expect(await pane.getByRole("tab", { name: "Emails (1)" }).isVisible()).toBe(true);
+        await dashboard.focus();
+        await dashboard.press("End");
+        await pane.getByText("Weekly property email", { exact: true }).waitFor();
+        const entry = pane.getByRole("link", { name: "Dashboard / Listings", exact: true });
         await entry.waitFor();
         expect(new URL(page.url()).search).toBe("?feed=" + feed);
+        await shot("emails");
         await entry.click();
         await yearly.waitFor();
         await page.goBack();

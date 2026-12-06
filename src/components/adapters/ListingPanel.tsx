@@ -20,9 +20,10 @@ const windows: Record<TimeWindow, string> = {
 
 export type ListingTab = "dashboard" | "listings";
 
-export function ListingPanel({ model, state, setState, tab, setTab, statistics, status, busy }: {
+export function ListingPanel({ model, state, setState, tab, setTab, statistics, status, busy, onEmails, emailCount }: {
   model: ListingPage; state: ListingState; setState: Dispatch<SetStateAction<ListingState>>;
   tab: ListingTab; setTab: (tab: ListingTab) => void; statistics?: StatisticBlock[]; status?: ReactNode; busy?: boolean;
+  onEmails?: () => void; emailCount?: number;
 }) {
   const Icon = icons[model.icon];
   function change(name: string, value: FilterValue) {
@@ -99,9 +100,14 @@ export function ListingPanel({ model, state, setState, tab, setTab, statistics, 
   </div>;
   return <section aria-label={model.label} className="min-w-0 space-y-4">
     <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon aria-hidden size={18} />{model.label}</h2>
-    {model.hasStatistics ? <Tabs value={tab} onValueChange={value => setTab(value === "dashboard" ? "dashboard" : "listings")}>
+    {model.hasStatistics || onEmails ? <Tabs value={model.hasStatistics ? tab : "listings"} onValueChange={value => {
+      if (value === "emails") onEmails?.();
+      else if (value === "dashboard" || value === "listings") setTab(value);
+    }}>
       <TabsList aria-label={model.label}>
-        <TabsTrigger value="dashboard">Dashboard</TabsTrigger><TabsTrigger value="listings">Listings</TabsTrigger>
+        {model.hasStatistics && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
+        <TabsTrigger value="listings">Listings{onEmails && ` (${model.total})`}</TabsTrigger>
+        {onEmails && <TabsTrigger value="emails">Emails{emailCount !== undefined && ` (${emailCount})`}</TabsTrigger>}
       </TabsList>
       <TabsContent value="dashboard" className="space-y-6">
         {status ?? statistics?.map((block, i) => <ListingStatistics key={i} block={block} onSelect={(name, value) => {

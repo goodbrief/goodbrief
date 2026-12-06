@@ -36,7 +36,7 @@ function readListingState(encoded: string): ListingState | null {
   } catch { return null; }
 }
 
-export default function ListingView({ path }: { path: string }) {
+export default function ListingView({ path, onEmails, emailCount }: { path: string; onEmails?: () => void; emailCount?: number }) {
   const { zone } = useReaderTimeZone();
   const [encoded, setEncoded] = useRouteField("listingState", true);
   const state = useMemo(() => readListingState(encoded), [encoded]);
@@ -50,12 +50,13 @@ export default function ListingView({ path }: { path: string }) {
   const stats = useListingRequest<StatisticBlock[]>(path + "/statistics",
     JSON.stringify({ filters: state?.filters, dedup: state?.dedup, q: state?.q, zone }), !!page.data?.hasStatistics && tab === "dashboard" && !!state);
   const reset = encoded && <Button variant="outline" onClick={() => setEncoded("")}>Reset listing view</Button>;
-  if (!state) return <div><p role="alert">Invalid listing view.</p>{reset}</div>;
-  if (page.error && !page.data) return <div><p role="alert">{page.error}</p>{reset}</div>;
+  const emails = onEmails && <Button variant="ghost" onClick={onEmails}>Emails</Button>;
+  if (!state) return <div><p role="alert">Invalid listing view.</p>{reset}{emails}</div>;
+  if (page.error && !page.data) return <div><p role="alert">{page.error}</p>{reset}{emails}</div>;
   if (!page.data) return <p role="status">Loading listings…</p>;
   return <div className="min-w-0 space-y-4">
     {page.error && <div><p role="alert">{page.error} Adjust the filters to try again.</p>{reset}</div>}
-    <ListingPanel model={page.data} state={state} setState={setState} busy={page.busy}
+    <ListingPanel onEmails={onEmails} emailCount={emailCount} model={page.data} state={state} setState={setState} busy={page.busy}
       tab={tab} setTab={setTab} statistics={stats.data}
       status={stats.error ? <p role="alert">{stats.error}</p> : stats.busy ? <p role="status">Loading statistics…</p> : undefined} />
   </div>;

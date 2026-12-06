@@ -248,16 +248,20 @@ Histograms can apply `percentileClip` before counting buckets. See the
 
 ### Paged listing reader
 
-Use `/?feed=<feedId>&listings=1` to link directly to a feed's engine Listings view.
-The feed's **Listings** link opens this address. A signed-out reader signs in at the
-same URL. The dialog opens after the usual account checks. Copy the address bar to
-share the current tab, search, filters, sort and page. Definitions with statistics
-open on **Dashboard**. **Listings** opens the grid, and selecting a dashboard
-group opens it with that filter applied. The tab is stored in `listingTab`
-(`dashboard` or `listings`). Existing links carrying only `listingState` open
-the grid. Definitions without statistics always show the grid. Search, filters, sort and page update the optional
-`listingState` query parameter (URL-encoded JSON). Closing the dialog returns to the
-feed and clears that state. A legacy redirect only needs the feed ID. For example,
+The feed header’s **Dashboard / Listings** link opens `/?feed=<feedId>&listings=1`.
+Signed-out readers sign in at the same URL. After the usual account checks, the
+reader opens in the main pane under the feed title.
+
+Definitions with statistics open on **Dashboard**. **Listings** opens the grid
+and shows the filtered total in its tab. Selecting a dashboard group opens the
+grid with that filter applied. **Emails** returns to the feed’s article list and
+clears the listing tab and filters. It shows a count when all feed articles have
+already loaded.
+
+Copy the address bar to share the current view. The `listingTab` parameter
+selects `dashboard` or `listings`. Search, filters, sort and page use
+`listingState` (URL-encoded JSON). Existing links with listing state alone open
+the grid, as do definitions without statistics. For example,
 `/?feed=<feedId>&listings=1&listingState=%7B%22page%22%3A2%7D` opens page two.
 
 The entry discovers available feeds at `GET /api/adapter-records/listings`. Direct links

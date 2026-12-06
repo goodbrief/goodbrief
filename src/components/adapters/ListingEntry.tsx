@@ -1,21 +1,19 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useRouteField } from "@/hooks/useAppRoute";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { http } from "@/lib/http";
 
-const ListingView = lazy(() => import("./ListingView"));
-const listingsPath = "/api/adapter-records/listings";
+export const listingsPath = "/api/adapter-records/listings";
 interface Binding { feedId: string; bindingId: string }
 
 // Mounted inside the approved, account-keyed reader. Share the pending request
 // across feed switches and Strict Mode effect replays, including a failed probe.
-export function ListingEntry({ feedId }: { feedId?: string }) {
+export function ListingEntry({ feedId, onBoundFeed }: { feedId?: string; onBoundFeed?: (id: string | undefined) => void }) {
   const request = useRef<Promise<Binding[]> | null>(null);
   const [bindings, setBindings] = useState<Binding[]>([]);
   const [routeFeed] = useRouteField("feed");
-  const [listings, setListings] = useRouteField("listings", true);
+  const [listings] = useRouteField("listings");
   const open = !!routeFeed && listings === "1";
   const eligible = !!feedId && !open;
   useEffect(() => {
@@ -27,17 +25,10 @@ export function ListingEntry({ feedId }: { feedId?: string }) {
     return () => { active = false; };
   }, [eligible]);
 
-  const hasListing = !!feedId && bindings.some(row => row?.feedId === feedId && row.bindingId);
-  if (!open && !hasListing) return null;
-  return <Dialog open={open} onOpenChange={next => { if (!next) setListings(null); }}>
-    {hasListing && <DialogTrigger asChild><Button asChild variant="ghost" size="sm">
-      <Link to={"/?" + new URLSearchParams({ feed: feedId, listings: "1" })}>Listings</Link>
-    </Button></DialogTrigger>}
-    <DialogContent aria-describedby={undefined} className="max-h-[90dvh] max-w-4xl overflow-y-auto">
-      <DialogTitle className="sr-only">Listings</DialogTitle>
-      {open && <Suspense fallback={<p role="status">Loading listings…</p>}>
-        <ListingView key={routeFeed} path={listingsPath + "/feed/" + encodeURIComponent(routeFeed)} />
-      </Suspense>}
-    </DialogContent>
-  </Dialog>;
+  const boundFeed = bindings.some(row => row?.feedId === feedId && row.bindingId) ? feedId : undefined;
+  useEffect(() => { onBoundFeed?.(boundFeed); }, [boundFeed, onBoundFeed]);
+  if (!boundFeed || open) return null;
+  return <Button asChild variant="ghost" size="sm">
+    <Link to={"/?" + new URLSearchParams({ feed: boundFeed, listings: "1" })}>Dashboard / Listings</Link>
+  </Button>;
 }
