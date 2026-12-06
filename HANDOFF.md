@@ -13,5 +13,8 @@ docs/adapters.md for the card fields and existing database upgrade order.
 
 The frontend and API typechecks, reader tests and frontend build passed.
 The paged reader was exercised against disposable PostgreSQL with desktop
-and mobile Chromium. The change adds no migration. Fast-forward landing
-requires green checks on the reviewed head and ff66b04 at the tip of main.
+and mobile Chromium. The screenshot output directory is a test-only setting.
+The install contract verifies its exclusion. The change adds no migration.
+
+The reader commit is 5082bb7. Its follow-up documents the test setting.
+The two-commit branch needs maintainer handling for single-commit landing.
