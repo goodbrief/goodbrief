@@ -196,12 +196,12 @@ export function TickerEditor({ embedded = false, tickers, showMinMax: initShowMi
     <Modal enabled={!embedded} label="Edit watchlist" onClose={onClose} closeDisabled={saving}><div role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="Edit watchlist" className={embedded ? "min-h-0 flex flex-1 flex-col" : "fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-foreground/40 backdrop-blur-sm"}>
       <div data-testid="watchlist-panel" className={embedded ? "min-h-0 flex flex-1 flex-col" : "bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-sm flex flex-col max-h-[85dvh] overflow-hidden shadow-lg"}>
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+        {!embedded && <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
           <h3 className="font-serif font-semibold text-base">Edit Watchlist</h3>
           <button onClick={onClose} disabled={saving} aria-label="Close watchlist" className="p-1 rounded-lg hover:bg-secondary transition-colors">
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
-        </div>
+        </div>}
 
         {/* A normal flex item owns scrolling. Native fieldset sizing must not
             determine the scroll boundary or let rows paint behind the footer. */}

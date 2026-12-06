@@ -90,7 +90,7 @@ export default function SourceHealthSources({data,busy,decisions,choose,recommen
       <div className="flex sm:flex-col flex-wrap items-start sm:items-stretch gap-2 sm:w-56 shrink-0">
        {!f.story&&f.review_mode!=='collection'&&selection(f,[...(!f.paused?['stop']:[]),'keep',...(f.can_probe?['check']:[]),...(!f.paused&&f.can_retry&&f.state==='suspended'?['retry']:[])])}
        {f.can_probe&&<Button variant="outline" size="sm" disabled={!!busy} onClick={()=>void run(f.id,()=>http.post(`/api/source-health/check/${f.id}`,{}))}>Check availability now (no AI)</Button>}
-       {!f.story&&!f.unassigned&&f.review_mode!=='collection'&&<Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>setEdit({id:f.id,url:f.url,days:f.expected_days||45})}>Edit source / timing</Button>}
+       {!f.story&&!f.unassigned&&f.review_mode!=='collection'&&<Button variant="outline" size="sm" disabled={!!busy} onClick={()=>setEdit({id:f.id,url:f.url,days:f.expected_days||45})}>Edit source / timing</Button>}
        {f.paused&&!f.story&&<Button size="sm" variant="outline" disabled={!!busy} onClick={()=>void run(f.id,()=>http.patch(`/api/feeds/${f.id}`,{extraction_config_patch:{paused:false}}))}>Resume following</Button>}
        {!f.unassigned&&<a className="text-sm text-primary underline p-2" href={f.story?`?story=${f.id}`:`?feed=${f.id}`}>{f.story?'Open story & settings':'Open source'}</a>}
        {['credentials','quota'].includes(f.reason)&&f.state!=='healthy'&&<a className="text-sm text-primary underline p-2" href={f.reason==="quota" ? "?panel=models&sub=budgets" : "?panel=connections&sub=provider-keys"}>{f.reason==="quota" ? "Review budget" : "Review provider keys"}</a>}

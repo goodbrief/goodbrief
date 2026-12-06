@@ -2,7 +2,7 @@ import type { AppRoute } from "./navigation";
 
 export const settingsPages = {
   recaps: { editions: "Editions", sections: "Sections" },
-  sources: { manage: "Manage sources", policies: "Recap policies", extraction: "Extraction", schedules: "Source schedules", processing: "Source processing", monitoring: "Story monitoring", "monitoring-charts": "Story charts", health: "Source health", import: "Import feeds", "newsletter-inbox": "Newsletter inbox", integrations: "Integrations" },
+  sources: { manage: "Manage sources", processing: "Source processing", monitoring: "Manage Stories", health: "Source health", import: "Import feeds", "newsletter-inbox": "Newsletter inbox", integrations: "Integrations" },
   connections: { assistants: "AI assistants", "provider-keys": "Provider keys", x: "X authorization" },
   delivery: { "recap-email": "Recap emails", "source-review": "Source review" },
   reading: { appearance: "Appearance", navigation: "Navigation", tags: "Tags", "top-stories": "Top Stories" },

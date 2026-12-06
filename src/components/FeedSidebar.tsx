@@ -1,6 +1,5 @@
 import { useLocation,useNavigate } from "react-router-dom";
-import { settingsDestination } from "@/lib/settingsNavigation";
-import { isSettingsPanel } from "@/lib/settingsNavigation";
+import { isSettingsPanel, settingsDestination } from "@/lib/settingsNavigation";
 import { useState,useEffect,useCallback,useRef,Suspense } from "react";
 import { useRoutePanel,useRouteField } from "@/hooks/useAppRoute";
 import { Newspaper,Eye,Star,Rss,ChevronDown,LogOut,Mail,BookOpen,Plus,Settings,Bookmark,Upload,Sparkles,Bot,Youtube,Headphones,Globe,NotebookPen,FileUp,Folder,FolderOpen,Search,X,LineChart } from "lucide-react";
@@ -84,7 +83,6 @@ export default function FeedSidebar({
   const [showAddPolymarket, setShowAddPolymarket] = useState(false);
   const [, setShowPolymarketManager] = useRoutePanel("predictions");
   const [predictionsExpanded, setPredictionsExpanded] = useState(true);
-  const [, setShowTagManager] = useRoutePanel("tags");
   const [showBookmarkImporter, setShowBookmarkImporter] = useState(false);
   const [, setShowBookmarksManager] = useRoutePanel("bookmarks");
   const [, setShowSettings] = useRoutePanel("settings");
@@ -473,7 +471,6 @@ export default function FeedSidebar({
                   <button onClick={() => toggleSection("agent_news", agentNewsExpanded, setAgentNewsExpanded)} className="flex-1 flex items-center gap-2 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <Bot className="w-3 h-3" /> Agent News <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${agentNewsExpanded ? "" : "-rotate-90"}`} />
                   </button>
-                  <button onClick={() => { setShowAgentNewsManager(true); onClose?.(); }} title="Create Agent News channel" className="p-1 rounded hover:bg-secondary"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   <button onClick={() => { setShowAgentNewsManager(true); onClose?.(); }} title="Manage Agent News" className="p-1 mr-2 rounded hover:bg-secondary"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                 </div>
                 {agentNewsExpanded && <div className="space-y-0.5 mt-1">
@@ -589,7 +586,7 @@ export default function FeedSidebar({
                     </button>
                     <button onClick={async () => { const id = await ensureNotesFeed(); if (id) { setNoteEditorFolder(selectedNoteFolder); setShowNoteEditor(true); } }} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="New Note"><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
                     <button onClick={async () => { const id = await ensureNotesFeed(); if (id) { setNoteImporterFolder(selectedNoteFolder); setShowNotesImporter(true); } }} className="p-1 mr-1 rounded hover:bg-secondary transition-colors" title="Import Notes"><FileUp className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={async () => { await ensureNotesFeed(); setShowNotesManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Notes"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    <button onClick={() => { setShowNotesManager(true); onClose?.(); }} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title="Manage Notes"><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {notesExpanded && (
                     <div className="space-y-0.5 mt-1">

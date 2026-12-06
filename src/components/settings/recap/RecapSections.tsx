@@ -111,15 +111,15 @@ export default function RecapSections({ feeds, onBack, onClose, mode = "all", fo
         void run(async () => { await recapApi.createEdition(input); setSelection(input.key); onEditionChange?.(); }, "Edition created.")} />}
       {selected && modules && editor?.type !== "new-edition" && <>
         {!editor && <div className="flex flex-wrap gap-2">
-          {mode !== "sections" && <Button variant="outline" onClick={() => edit({ type: "edition" })}>Edition settings</Button>}
+          {mode !== "sections" && <Button variant="outline" onClick={() => edit({ type: "edition" })}>Edit edition</Button>}
           <Button variant="outline" onClick={() => showPreview()}>Preview</Button>
-          <Button variant="ghost" aria-expanded={history} onClick={() => setHistory(!history)}>Version history</Button>
+          <Button variant="outline" aria-expanded={history} onClick={() => setHistory(!history)}>Version history</Button>
         </div>}
         {editor?.type === "edition" && <EditionEditor initial={editionInput(selected)} onCancel={() => edit(null)} onEdit={() => setPreview(null)}
           onPreview={v => previewDraft(v)} onSave={v => void run(async () => {
             await recapApi.updateEdition(selected, changedFields(editionInput(selected), v)); setSelection(v.key);
           }, "Edition saved.")} />}
-        {!editor && mode !== "editions" && <section className="min-w-0 space-y-3"><h3 className="font-semibold">Sections</h3>
+        {!editor && mode !== "editions" && <section className="min-w-0 space-y-3">{mode === "all" && <h3 className="font-semibold">Sections</h3>}
           {!modules.length && <p className="text-sm text-muted-foreground">This edition has no sections.</p>}
           <ol aria-label="Ordered sections" className="divide-y border-y">{modules.map((m, i) =>
             <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">

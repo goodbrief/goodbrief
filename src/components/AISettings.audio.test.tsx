@@ -102,10 +102,10 @@ describe("Audio tab integration", () => {
     await screen.findByLabelText("Private podcast subscription URL");
     expect(saveUserPreferences).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Voice ID"), { target: { value: "eve" } });
-    fireEvent.click(screen.getByRole("link",{name:"Schedules"}));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedules" }), { button: 0 });
     await screen.findByText("How scheduling works");
     expect(screen.getByLabelText("Voice ID")).not.toBeVisible();
-    fireEvent.click(screen.getByRole("link",{name:"Audio"}));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Audio" }), { button: 0 });
     expect(await screen.findByLabelText("Voice ID")).toHaveValue("eve");
 
     fireEvent.click(screen.getByRole("button", { name: /Save/ }));

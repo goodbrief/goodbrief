@@ -12,7 +12,7 @@ beforeEach(()=>{vi.clearAllMocks();post.mockResolvedValue({});patch.mockResolved
 describe("Agent News manager", () => {
   it("creates a channel without a fake RSS URL or automatic sync",async()=>{
     const changed=vi.fn();
-    render(<AgentNewsManager open onOpenChange={vi.fn()} feeds={[]} onFeedsChanged={changed} />);
+    render(<AgentNewsManager feeds={[]} onFeedsChanged={changed} />);
     fireEvent.change(screen.getByLabelText("New channel name"),{target:{value:"Grok daily"}});
     fireEvent.click(screen.getByRole("button",{name:"Create channel"}));
     await waitFor(()=>expect(changed).toHaveBeenCalledOnce());
@@ -20,7 +20,7 @@ describe("Agent News manager", () => {
     expect(post).toHaveBeenCalledOnce();
   });
   it("keeps channel controls and permission instructions discoverable",()=>{
-    render(<AgentNewsManager open onOpenChange={vi.fn()} feeds={[{id:"f",title:"Grok daily",url:"agent-news://f",category:"Agent News",icon:"🤖",feedType:"agent_news"}]} onFeedsChanged={vi.fn()} />);
+    render(<AgentNewsManager feeds={[{id:"f",title:"Grok daily",url:"agent-news://f",category:"Agent News",icon:"🤖",feedType:"agent_news"}]} onFeedsChanged={vi.fn()} />);
     expect(screen.getByRole("link",{name:"MCP settings"})).toHaveAttribute("href","?panel=connections&sub=assistants");
     expect(screen.getByLabelText("Channel name: Grok daily")).toBeTruthy();
     expect(screen.getByLabelText("Delete Grok daily and history")).toBeTruthy();

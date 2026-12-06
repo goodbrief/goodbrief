@@ -12,7 +12,6 @@ export function AudioSettings({ value, onChange, onOpenKeys }: {
 }) {
   return <div className="space-y-6">
     <div className="space-y-2">
-      <h3 className="text-base font-semibold">Audio recaps</h3>
       <p className="text-xs text-muted-foreground">Create spoken episodes from a recap, then listen here or in your podcast app.</p>
       <button type="button" className="text-sm text-primary underline focus-visible:ring-2 focus-visible:ring-primary rounded" onClick={onOpenKeys}>Manage API keys</button>
     </div>

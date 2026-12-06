@@ -1,5 +1,4 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import SettingsLink from "./SettingsLink";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bot, ChevronRight, LayoutList, Mail, Palette, Plug, Rss, ShieldAlert, User, type LucideIcon } from "lucide-react";
 import { useRouteField } from "@/hooks/useAppRoute";
@@ -8,6 +7,7 @@ import { http } from "@/lib/http";
 import type { Feed, Tag as ArticleTag } from "@/types/rss";
 import type { Story } from "@/types/stories";
 import { settingsPages, settingsDestination, type Category, type SettingsPanel } from "@/lib/settingsNavigation";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SettingsPagePresentation } from "./SettingsSurface";
 
 const Profile = lazy(() => import("../ProfileSettings"));
@@ -15,7 +15,7 @@ const Appearance = lazy(() => import("../AppearanceSettings"));
 const Preferences = lazy(() => import("./preferences/PreferencesPage"));
 const Editions = lazy(() => import("./preferences/PreferencesPage").then(m => ({ default: m.EditionPages })));
 const Managers = lazy(() => import("./SourceManagers"));
-const Monitoring = lazy(() => import("../StoryManager"));
+const StoryManager = lazy(() => import("../StoryManager"));
 const XImport = lazy(() => import("../XImportFollowing"));
 const Weather = lazy(() => import("../WeatherWidget"));
 const Watchlist = lazy(() => import("../MarketWidget"));
@@ -40,12 +40,8 @@ const settingsSections: { id: Category; label: string; description: string; icon
   { id: "admin", label: "Administration", description: "Access, incidents and service health", icon: ShieldAlert },
 ];
 
-function SourceProcessingLinks() {
-  return <nav aria-label="Processing settings" className="flex flex-wrap gap-3 border-b px-4 py-2 text-sm">
-    {[["podcast-stt", "Podcast transcription"], ["podcasts", "Podcasts"], ["youtube", "YouTube"], ["publications", "Publications"], ["x", "X"], ["crawler", "Crawlers"], ["predictions", "Predictions"]].map(([hash, label]) =>
-      <SettingsLink key={hash} panel="sources" sub="processing" hash={"#" + hash}>{label}</SettingsLink>)}
-  </nav>;
-}
+const tabPanelClassName = "mt-0 min-h-0 flex-1 flex-col data-[state=active]:flex";
+const revealTab = (tab: HTMLButtonElement | null) => tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 
 type Props = {
   panel: SettingsPanel; feeds: Feed[]; tags: ArticleTag[]; stories: Story[];
@@ -112,29 +108,30 @@ export default function SettingsWorkspace({ panel, feeds, tags, stories, onFeeds
   const pages = settingsPages[activePanel];
   const section = Object.prototype.hasOwnProperty.call(pages, sub) ? sub : Object.keys(pages)[0];
   const hash = location.hash;
+  const recapPages = section === "editions"
+    ? { "": "Edition settings", "#schedules": "Schedules", "#audio": "Audio" }
+    : { "": "Ordered sections", "#weather": "Weather locations", "#watchlist": "Market watchlist" };
+  const recapPage = Object.prototype.hasOwnProperty.call(recapPages, hash) ? hash : "";
   const showSections = () => navigate(settingsDestination(location.search, "recaps", "sections"));
   const form = (page: React.ComponentProps<typeof Preferences>["page"]) =>
     <Preferences key={page} page={page} feeds={feeds} stories={stories} onClose={close} onBack={back} />;
   let content;
   switch (activePanel) {
     case "recaps":
-      if (section === "editions") content = <Editions page={hash === "#audio" ? "audio" : hash === "#schedules" ? "schedules" : "editions"} feeds={feeds} stories={stories} onClose={close} onBack={back} />;
-      else if (hash === "#weather") content = <Weather editor expanded={false} onToggle={showSections} />;
-      else if (hash === "#watchlist") content = <Watchlist editor expanded={false} onToggle={showSections} onCloseEditor={showSections} feeds={feeds} onFeedsChanged={changed} />;
+      if (section === "editions") content = <Editions page={recapPage === "#audio" ? "audio" : recapPage === "#schedules" ? "schedules" : "editions"} feeds={feeds} stories={stories} onClose={close} onBack={back} />;
+      else if (recapPage === "#weather") content = <Weather editor expanded={false} onToggle={showSections} />;
+      else if (recapPage === "#watchlist") content = <Watchlist editor expanded={false} onToggle={showSections} onCloseEditor={showSections} feeds={feeds} onFeedsChanged={changed} />;
       else content = <div className="min-h-0 flex-1 overflow-y-auto"><RecapSections mode="sections" feeds={feeds} onBack={back} onClose={close} />{form("legacy-widgets")}</div>;
       break;
     case "sources":
       switch (section) {
-        case "processing": content = hash === "#podcast-stt" || !hash
-          ? <><SourceProcessingLinks />{form("processing")}</>
-          : <><SourceProcessingLinks /><Managers feeds={feeds} onChange={onFeedsChanged} onArticlesChanged={onArticlesChanged} onClose={back} /></>;
-          break;
-        case "monitoring": case "monitoring-charts": content = <Monitoring open onOpenChange={open => { if (!open) back(); }} stories={stories} selectedStory={new URLSearchParams(location.search).get("story")} charts={section === "monitoring-charts"} onStoriesChanged={onFeedsChanged} />; break;
+        case "processing": content = form("processing"); break;
+        case "monitoring": content = <StoryManager stories={stories} onStoriesChanged={onFeedsChanged} />; break;
         case "health": content = <Health section="health" onClose={close} onBack={back} onChanged={onFeedsChanged} />; break;
         case "import": content = <ImportFeeds onClose={close} onBack={back} onFeedsChanged={changed} />; break;
         case "newsletter-inbox": content = <Newsletters open onClose={close} onBack={back} />; break;
         case "integrations": content = <Integrations open onClose={close} onBack={back} feeds={feeds} />; break;
-        default: content = <Managers feeds={feeds} onChange={onFeedsChanged} onArticlesChanged={onArticlesChanged} onClose={back} />;
+        default: content = <Managers feeds={feeds} onChange={onFeedsChanged} onArticlesChanged={onArticlesChanged} />;
       }
       break;
     case "connections":
@@ -153,24 +150,32 @@ export default function SettingsWorkspace({ panel, feeds, tags, stories, onFeeds
     case "account": content = <Profile section={section} open onClose={close} onBack={back} onAccountDeleted={signOut} />; break;
     case "admin": content = admin === null ? <p className="p-6 text-sm" role="status">Checking access…</p> : admin ? <Admin section={section} open onClose={close} onBack={back} /> : <p className="p-6 text-sm" role="alert">Administrator access is required.</p>; break;
   }
+  const canShowPages = activePanel !== "admin" || admin;
+  const pageBody = <SettingsPagePresentation><div ref={body} className="flex min-h-0 min-w-0 flex-1 flex-col"><Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading settings…</p>}>{content}</Suspense></div></SettingsPagePresentation>;
   return <div className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom,0px)] lg:flex-row" aria-label="Settings workspace">
     {desktop && <nav aria-label="Settings sections" className="w-52 shrink-0 overflow-y-auto border-r border-border px-3 py-4">
       <button onClick={close} className="mb-4 flex w-full items-center gap-2 px-2 py-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Back to reading</button>
       {sections.map(s => <button key={s.id} onClick={() => setPanel(s.id)} aria-current={activePanel === s.id ? "page" : undefined} className={`mb-1 block w-full rounded-md px-3 py-2 text-left text-sm transition-colors ${activePanel === s.id ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"}`}>{s.label}</button>)}
     </nav>}
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 sm:px-6">
+    <Tabs value={section} onValueChange={id => navigate(settingsDestination(location.search, activePanel, id))} activationMode="manual" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {(!desktop || canShowPages) && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
         {!desktop && <button onClick={back} aria-label="Back to settings" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary"><ArrowLeft className="h-4 w-4" /></button>}
-        <h2 className="text-base font-semibold">{activeSection.label}</h2>
-      </header>
-      {(activePanel !== "admin" || admin) && <nav aria-label={activeSection.label + " pages"} className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-b px-4 py-2 text-sm">
-        {Object.entries(pages).map(([id, label]) => <SettingsLink key={id} panel={activePanel} sub={id} current={section === id} className={section === id ? "py-1 font-semibold text-foreground" : "py-1 text-muted-foreground hover:underline"}>{label}</SettingsLink>)}
-      </nav>}
-      {activePanel === "recaps" && <nav aria-label="Recap settings" className="flex shrink-0 flex-wrap gap-4 border-b px-4 py-2 text-sm">
-        {(section === "editions" ? [["", "Edition settings"], ["#schedules", "Schedules"], ["#audio", "Audio"]] : [["", "Ordered sections"], ["#weather", "Weather locations"], ["#watchlist", "Market watchlist"]]).map(([anchor, label]) =>
-          <SettingsLink key={anchor} panel="recaps" sub={section} hash={anchor} current={hash === anchor}>{label}</SettingsLink>)}
-      </nav>}
-      <SettingsPagePresentation><div ref={body} key={activePanel + "/" + section} className="flex min-h-0 min-w-0 flex-1 flex-col"><Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading settings…</p>}>{content}</Suspense></div></SettingsPagePresentation>
-    </div>
+        {canShowPages && <TabsList key={activePanel} aria-label={activeSection.label + " pages"}>
+          {Object.entries(pages).map(([id, label]) => <TabsTrigger key={id} value={id} ref={id === section ? revealTab : undefined}>{label}</TabsTrigger>)}
+        </TabsList>}
+      </div>}
+      {canShowPages ? Object.keys(pages).map(id => <TabsContent key={activePanel + "/" + id} value={id} className={tabPanelClassName}>
+        {activePanel === "recaps" ? <Tabs value={recapPage} onValueChange={anchor => navigate(settingsDestination(location.search, "recaps", section, anchor))} activationMode="manual" className="flex min-h-0 flex-1 flex-col">
+          <div className="shrink-0 border-b border-border px-4 py-2">
+            <TabsList aria-label="Recap settings">
+              {Object.entries(recapPages).map(([anchor, label]) => <TabsTrigger key={anchor} value={anchor} ref={anchor === recapPage ? revealTab : undefined}>{label}</TabsTrigger>)}
+            </TabsList>
+          </div>
+          {/* Keep the selected panel mounted as its value changes so edition drafts survive tab switches. */}
+          <TabsContent value={recapPage} className={tabPanelClassName}>{pageBody}</TabsContent>
+          {Object.keys(recapPages).filter(anchor => anchor !== recapPage).map(anchor => <TabsContent key={anchor} value={anchor} />)}
+        </Tabs> : pageBody}
+      </TabsContent>) : pageBody}
+    </Tabs>
   </div>;
 }

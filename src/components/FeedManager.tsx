@@ -1,8 +1,7 @@
-import { useSettingsSurface } from "./settings/SettingsSurface";
+import SettingsSectionBody from "./settings/SettingsSectionBody";
 import { errorMessage } from "@/lib/errorMessage";
 import SourceFollowingControl from "@/components/SourceFollowingControl";
 import { useState, useEffect } from "react";
-import { Modal } from "@/components/ui/modal";
 import { X, Pencil, Trash2, Check, Loader2, FolderPen, Eye, EyeOff, RefreshCw, ShieldAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -16,14 +15,11 @@ import FeedSyncBadge from "@/components/FeedSyncBadge";
 import type { Feed } from "@/types/rss";
 
 interface Props {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   feeds: Feed[];
   onFeedsChanged: () => void;
 }
 
-export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged }: Props) {
-  const surface = useSettingsSurface();
+export default function FeedManager({ feeds, onFeedsChanged }: Props) {
   const { toast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editField, setEditField] = useState<"title" | "category">("title");
@@ -36,15 +32,11 @@ export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged 
   const [hasBrightDataKey, setHasBrightDataKey] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     setHasBrightDataKey(null);
     http.get<{ api_keys?: Record<string, unknown> }>("/api/auth/api-keys")
       .then((data) => setHasBrightDataKey(typeof data.api_keys?.brightdata === "string" && !!String(data.api_keys.brightdata).trim()))
       .catch(() => setHasBrightDataKey(false));
-  }, [open]);
-
-
-  if (!open) return null;
+  }, []);
 
   // Only show RSS/web feeds — every other source type has its own manager.
   // Bookmarks (url 'bookmarks://*') are also a separate manager even though
@@ -125,7 +117,6 @@ export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged 
     }
   };
 
-
   const toggleExclude = async (feed: Feed) => {
     setTogglingId(feed.id);
     try {
@@ -176,140 +167,129 @@ export default function FeedManager({ open, onOpenChange, feeds, onFeedsChanged 
   };
 
   return (
-    <Modal enabled={!surface.embedded} label="Feeds" onClose={() => onOpenChange(false)}><div className={surface.outer}>
-      <div className={surface.inner("bg-background rounded-t-2xl sm:rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col safe-bottom")}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h2 className="font-serif text-lg font-semibold">Manage Feeds</h2>
-          <button onClick={() => onOpenChange(false)} className="p-1 rounded-lg hover:bg-secondary transition-colors">
-            <X className="w-5 h-5 text-muted-foreground" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3">
-          {rssFeeds.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">No feeds yet</p>
-          ) : (
-            <div className="space-y-1">
-              {rssFeeds.map((feed) => (
-                <div key={feed.id} className="flex flex-col gap-1 px-3 py-2.5 rounded-lg hover:bg-secondary/50 transition-colors group">
+    <SettingsSectionBody>
+      {rssFeeds.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-8">No feeds yet</p>
+      ) : (
+        <div className="space-y-1">
+          {rssFeeds.map((feed) => (
+            <div key={feed.id} className="flex flex-col gap-1 px-3 py-2.5 rounded-lg hover:bg-secondary/50 transition-colors">
+              <div className="flex items-center gap-2">
+                {editingId === feed.id ? (
+                  <>
+                    <span className="text-xs text-muted-foreground flex-shrink-0 w-14">{editField === "title" ? "Name:" : "Cat.:"}</span>
+                    <Input
+                      value={editValue}
+                      onChange={(e) => setEditValue(e.target.value)}
+                      className="flex-1 h-8 text-sm"
+                      autoFocus
+                      onKeyDown={(e) => { if (e.key === "Enter") saveEdit(feed.id); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditingId(null); } }}
+                    />
+                    <Button size="sm" variant="ghost" onClick={() => saveEdit(feed.id)} disabled={saving}>
+                      {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                      <X className="w-3.5 h-3.5" />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-sm flex-shrink-0">{feed.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{feed.title}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">
+                        {feed.category && <span className="text-primary/70">{feed.category}</span>}
+                        {feed.category && " · "}
+                        {feed.url.startsWith("web-discovery://") ? "Auto-discovered articles" : feed.url}
+                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <FeedSyncBadge feed={feed} />
+                        {(() => {
+                          const errors = feed.syncStatus?.consecutive_errors || 0;
+                          if (errors < 3) return null;
+                          return (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); retryFeed(feed); }}
+                              disabled={retryingId === feed.id}
+                              className="text-[10px] text-primary hover:underline flex items-center gap-0.5"
+                            >
+                              {retryingId === feed.id ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <RefreshCw className="w-2.5 h-2.5" />}
+                              Retry
+                            </button>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button size="sm" variant="ghost" onClick={() => startEdit(feed, "title")} className="h-7 w-7 p-0" title="Rename">
+                        <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => startEdit(feed, "category")} className="h-7 w-7 p-0" title="Edit category">
+                        <FolderPen className="w-3.5 h-3.5 text-muted-foreground" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => handleDelete(feed)} disabled={deletingId === feed.id} className="h-7 w-7 p-0">
+                        {deletingId === feed.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 text-destructive" />}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+              {/* Feed settings row */}
+              {editingId !== feed.id && (
+                <div className="flex flex-col gap-1 ml-6 mt-0.5">
                   <div className="flex items-center gap-2">
-                    {editingId === feed.id ? (
-                      <>
-                        <span className="text-xs text-muted-foreground flex-shrink-0 w-14">{editField === "title" ? "Name:" : "Cat.:"}</span>
-                        <Input
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          className="flex-1 h-8 text-sm"
-                          autoFocus
-                          onKeyDown={(e) => { if (e.key === "Enter") saveEdit(feed.id); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditingId(null); } }}
-                        />
-                        <Button size="sm" variant="ghost" onClick={() => saveEdit(feed.id)} disabled={saving}>
-                          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                          <X className="w-3.5 h-3.5" />
-                        </Button>
-                      </>
+                    {feed.excludeFromAll ? (
+                      <EyeOff className="w-3 h-3 text-muted-foreground/60" />
                     ) : (
-                      <>
-                        <span className="text-sm flex-shrink-0">{feed.icon}</span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{feed.title}</p>
-                          <p className="text-[10px] text-muted-foreground truncate">
-                            {feed.category && <span className="text-primary/70">{feed.category}</span>}
-                            {feed.category && " · "}
-                            {feed.url.startsWith("web-discovery://") ? "Auto-discovered articles" : feed.url}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <FeedSyncBadge feed={feed} />
-                            {(() => {
-                              const errors = feed.syncStatus?.consecutive_errors || 0;
-                              if (errors < 3) return null;
-                              return (
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); retryFeed(feed); }}
-                                  disabled={retryingId === feed.id}
-                                  className="text-[10px] text-primary hover:underline flex items-center gap-0.5"
-                                >
-                                  {retryingId === feed.id ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <RefreshCw className="w-2.5 h-2.5" />}
-                                  Retry
-                                </button>
-                              );
-                            })()}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Button size="sm" variant="ghost" onClick={() => startEdit(feed, "title")} className="h-7 w-7 p-0" title="Rename">
-                            <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => startEdit(feed, "category")} className="h-7 w-7 p-0" title="Edit category">
-                            <FolderPen className="w-3.5 h-3.5 text-muted-foreground" />
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => handleDelete(feed)} disabled={deletingId === feed.id} className="h-7 w-7 p-0">
-                            {deletingId === feed.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 text-destructive" />}
-                          </Button>
-                        </div>
-                      </>
+                      <Eye className="w-3 h-3 text-muted-foreground/60" />
                     )}
+                    <span className="text-[11px] text-muted-foreground">Show in All Articles</span>
+                    <Switch
+                      checked={!feed.excludeFromAll}
+                      onCheckedChange={() => toggleExclude(feed)}
+                      disabled={togglingId === feed.id}
+                      className="h-4 w-7 ml-auto"
+                    />
                   </div>
-                  {/* Feed settings row */}
-                  {editingId !== feed.id && (
-                    <div className="flex flex-col gap-1 ml-6 mt-0.5">
+                  {(() => {
+                    const cfg = feed.extractionConfig || {};
+                    const provider = cfg.fetch_via === "brightdata" || cfg.fetch_via === "firecrawl"
+                      ? cfg.fetch_via
+                      : cfg.fetch_via_firecrawl ? "firecrawl" : null;
+                    const enabled = provider !== null;
+                    return (
                       <div className="flex items-center gap-2">
-                        {feed.excludeFromAll ? (
-                          <EyeOff className="w-3 h-3 text-muted-foreground/60" />
-                        ) : (
-                          <Eye className="w-3 h-3 text-muted-foreground/60" />
-                        )}
-                        <span className="text-[11px] text-muted-foreground">Show in All Articles</span>
+                        <ShieldAlert className={`w-3 h-3 ${enabled ? "text-amber-500" : "text-muted-foreground/60"}`} />
+                        <span className="text-[11px] text-muted-foreground">
+                          Proxy fetch (Bright Data)
+                          {enabled && (
+                            <span className="ml-1 text-muted-foreground/70">
+                              · every {cfg.min_hours_between_syncs || 24}h
+                              {provider === "firecrawl" && <span className="text-amber-600/80"> · legacy: Firecrawl</span>}
+                            </span>
+                          )}
+                          {!enabled && hasBrightDataKey === false && (
+                            <span className="ml-1 text-amber-600">· personal key required</span>
+                          )}
+                        </span>
                         <Switch
-                          checked={!feed.excludeFromAll}
-                          onCheckedChange={() => toggleExclude(feed)}
-                          disabled={togglingId === feed.id}
+                          checked={enabled}
+                          onCheckedChange={() => toggleProxy(feed)}
+                          disabled={proxyTogglingId === feed.id || (!enabled && hasBrightDataKey !== true)}
                           className="h-4 w-7 ml-auto"
                         />
                       </div>
-                      {(() => {
-                        const cfg = feed.extractionConfig || {};
-                        const provider = cfg.fetch_via === "brightdata" || cfg.fetch_via === "firecrawl"
-                          ? cfg.fetch_via
-                          : cfg.fetch_via_firecrawl ? "firecrawl" : null;
-                        const enabled = provider !== null;
-                        return (
-                          <div className="flex items-center gap-2">
-                            <ShieldAlert className={`w-3 h-3 ${enabled ? "text-amber-500" : "text-muted-foreground/60"}`} />
-                            <span className="text-[11px] text-muted-foreground">
-                              Proxy fetch (Bright Data)
-                              {enabled && (
-                                <span className="ml-1 text-muted-foreground/70">
-                                  · every {cfg.min_hours_between_syncs || 24}h
-                                  {provider === "firecrawl" && <span className="text-amber-600/80"> · legacy: Firecrawl</span>}
-                                </span>
-                              )}
-                              {!enabled && hasBrightDataKey === false && (
-                                <span className="ml-1 text-amber-600">· personal key required</span>
-                              )}
-                            </span>
-                            <Switch
-                              checked={enabled}
-                              onCheckedChange={() => toggleProxy(feed)}
-                              disabled={proxyTogglingId === feed.id || (!enabled && hasBrightDataKey !== true)}
-                              className="h-4 w-7 ml-auto"
-                            />
-                          </div>
-                        );
-                      })()}
-                      <SourceFollowingControl feed={feed} onFeedsChanged={onFeedsChanged} />
-                      <FeedRecapPolicy feed={feed} onFeedsChanged={onFeedsChanged} />
-                      <FeedAdvancedSettings feed={feed} onFeedsChanged={onFeedsChanged} />
-                    </div>
-                  )}
+                    );
+                  })()}
+                  <SourceFollowingControl feed={feed} onFeedsChanged={onFeedsChanged} />
+                  <FeedRecapPolicy feed={feed} onFeedsChanged={onFeedsChanged} />
+                  <FeedAdvancedSettings feed={feed} onFeedsChanged={onFeedsChanged} />
                 </div>
-              ))}
+              )}
             </div>
-          )}
+          ))}
         </div>
-      </div>
-    </div></Modal>
+      )}
+    </SettingsSectionBody>
   );
 }

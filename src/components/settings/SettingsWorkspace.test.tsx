@@ -6,6 +6,11 @@ import { isSettingsPanel } from "@/lib/settingsNavigation";
 const mocks=vi.hoisted(()=>({get:vi.fn()}));
 vi.mock("@/lib/http",()=>({http:{get:mocks.get}}));
 vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({signOut:vi.fn()})}));
+vi.mock("@/lib/firebase-auth",()=>({getCurrentUser:()=>null}));
+vi.mock("@/lib/preferencesApi", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/preferencesApi")>(),
+  fetchAISettingsPreferences: async () => ({}),
+}));
 vi.mock("../AppearanceSettings",()=>({default:({onBack,onClose}: Pick<React.ComponentProps<typeof SettingsSectionHeader>, "onBack" | "onClose">)=><section><SettingsSectionHeader title="Appearance" onBack={onBack} onClose={onClose}/><p>Appearance controls</p></section>}));
 vi.mock("../ProfileSettings",()=>({default:({onBack,onClose}: Pick<React.ComponentProps<typeof SettingsSectionHeader>, "onBack" | "onClose">)=><section><SettingsSectionHeader title="Account & security" onBack={onBack} onClose={onClose}/><p>Profile controls</p></section>}));
 import SettingsSectionHeader from "./SettingsSectionHeader";
@@ -41,11 +46,11 @@ describe("In-page settings navigation",()=>{
     fireEvent.click(within(nav).getByRole("button",{name:"Back to reading"}));
     expect(await screen.findByText("Reading view")).toBeInTheDocument();
   });
-  it("opens mobile deep links directly, with one heading and a return to all sections",async()=>{
+  it("opens mobile deep links directly with a return to all sections",async()=>{
     desktop=false;
     open("/?panel=appearance");
     await screen.findByText("Appearance controls");
-    expect(screen.getAllByRole("heading",{name:"Reading"})).toHaveLength(1);
+    expect(screen.queryByRole("heading",{name:"Reading"})).toBeNull();
     expect(screen.queryByRole("button",{name:"Close settings"})).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("navigation",{name:"Settings sections"})).toBeNull();
@@ -54,13 +59,50 @@ describe("In-page settings navigation",()=>{
     expect(screen.queryByText("Appearance controls")).toBeNull();
     fireEvent.click(within(nav).getByRole("button",{name:/Account & security/}));
     await screen.findByText("Profile controls");
-    expect(screen.getAllByRole("heading",{name:"Account & security"})).toHaveLength(1);
+    expect(screen.queryByRole("heading",{name:"Account & security"})).toBeNull();
     await waitFor(()=>expect(screen.queryByRole("button",{name:/Administration/})).toBeNull());
   });
   it("does not render the admin dashboard for a non-admin deep link",async()=>{
     open("/?panel=admin");
     expect(await screen.findByRole("alert")).toHaveTextContent("Administrator access is required");
     expect(screen.queryByRole("button",{name:"Administration"})).toBeNull();
+    expect(screen.queryByRole("tablist",{name:"Administration pages"})).toBeNull();
+  });
+  it("opens Manage Stories with the shared Sources navigation and page chrome", async () => {
+    open("/?panel=stories");
+    expect(await screen.findByText("No stories yet")).toBeInTheDocument();
+    const tabs = screen.getByRole("tablist", { name: "Sources & feeds pages" });
+    const selected = within(tabs).getByRole("tab", { name: "Manage Stories", selected: true });
+    expect(selected).toHaveAttribute("data-state", "active");
+    expect(screen.getByRole("tabpanel", { name: "Manage Stories" })).toHaveAttribute("id", selected.getAttribute("aria-controls"));
+    expect(within(tabs).getAllByRole("tab").map(tab => tab.textContent)).toEqual([
+      "Manage sources", "Source processing", "Manage Stories", "Source health", "Import feeds", "Newsletter inbox", "Integrations",
+    ]);
+    expect(screen.queryByRole("heading", { name: "Sources & feeds" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Manage Stories" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("selects both Recaps tab rows from the URL and restores them with browser history", async () => {
+    open("/?panel=recaps&sub=editions#schedules");
+    const pages = screen.getByRole("tablist", { name: "Recaps pages" });
+    const views = () => within(screen.getByRole("tablist", { name: "Recap settings" }));
+    expect(within(pages).getByRole("tab", { name: "Editions", selected: true })).toBeInTheDocument();
+    expect(views().getByRole("tab", { name: "Schedules", selected: true })).toBeInTheDocument();
+    const audio = views().getByRole("tab", { name: "Audio" });
+    fireEvent.keyDown(audio, { key: "Enter" });
+    expect(screen.getByRole("tabpanel", { name: "Audio" })).toHaveAttribute("id", audio.getAttribute("aria-controls"));
+    fireEvent.mouseDown(within(pages).getByRole("tab", { name: "Sections" }), { button: 0 });
+    expect(views().getByRole("tab", { name: "Ordered sections", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(views().getByRole("tab", { name: "Audio", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(views().getByRole("tab", { name: "Schedules", selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recaps" })).toBeNull();
+  });
+  it.each(["", "#podcast-stt", "#youtube"])("uses the global podcast form for the processing page %s", async hash => {
+    open("/?panel=sources&sub=processing" + hash);
+    expect(await screen.findByText("Podcast Speech-to-Text", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Processing settings" })).toBeNull();
   });
   it("uses the desktop settings root as a profile alias, without a duplicate overview catalog",async()=>{
     open();await screen.findByText("Profile controls");
@@ -68,7 +110,7 @@ describe("In-page settings navigation",()=>{
     expect(screen.queryByText("Manage your account, reading experience and sources.")).toBeNull();
     const nav=screen.getByRole("navigation",{name:"Settings sections"});
     expect(within(nav).getByRole("button",{name:"Account & security"})).toHaveAttribute("aria-current","page");
-    expect(screen.getAllByRole("heading",{name:"Account & security"})).toHaveLength(1);
+    expect(screen.queryByRole("heading",{name:"Account & security"})).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
   });
   it("shows all mobile sections first without mounting a hidden profile or duplicate menu",async()=>{

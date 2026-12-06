@@ -7,7 +7,7 @@ import SettingsSectionBody from "./settings/SettingsSectionBody";
 import SettingsSectionHeader from "./settings/SettingsSectionHeader";
 import { useSettingsSurface } from "./settings/SettingsSurface";
 import { useState, useEffect, useMemo } from "react";
-import { Save, Check, Eye, EyeOff, User, Lock, Trash2, AlertTriangle, Loader2 } from "lucide-react";
+import { Save, Check, Eye, EyeOff, Lock, Trash2, AlertTriangle, Loader2 } from "lucide-react";
 import { getCurrentUser, updatePassword } from "@/lib/auth";
 import { useReauthentication } from "@/components/ReauthenticationDialog";
 import AccountSecuritySettings from "@/components/AccountSecuritySettings";
@@ -169,10 +169,6 @@ export default function ProfileSettings({ open, onClose, onBack, onAccountDelete
             <>
               {(!section || section === "profile") && <>
               <div className="space-y-3">
-                <div className="flex items-center gap-2 mb-1">
-                  <User className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-sm font-semibold text-foreground">Profile</span>
-                </div>
                 <div>
                   <label className="text-xs font-medium text-muted-foreground block mb-1.5">Display Name</label>
                   <input

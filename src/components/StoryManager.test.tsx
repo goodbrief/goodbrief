@@ -1,5 +1,6 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
 import StoryManager from './StoryManager';
 import type {Story} from '@/types/stories';
 const mocks=vi.hoisted(()=>({save:vi.fn(),toast:vi.fn()}));
@@ -7,7 +8,7 @@ vi.mock('@/lib/storiesApi',()=>({updateStory:mocks.save,deleteStory:vi.fn()}));
 vi.mock('@/hooks/use-toast',()=>({useToast:()=>({toast:mocks.toast})}));
 const story={id:'a',name:'Long watch',description:'A long description '.repeat(20),icon:'📖',configVersion:3,
   archived:false,autoEnrichSchedule:JSON.stringify({frequency:'monthly',day:25,hour:8,timezone:'Europe/Zurich'})} as Story;
-const mount=(s=story)=>render(<StoryManager open onOpenChange={()=>{}} stories={[s]} onStoriesChanged={vi.fn()}/>);
+const mount=(s=story)=>render(<MemoryRouter><StoryManager stories={[s]} onStoriesChanged={vi.fn()}/></MemoryRouter>);
 describe('Manage Stories schedule controls',()=>{
   beforeEach(()=>{vi.clearAllMocks();mocks.save.mockResolvedValue(undefined);});
   it('keeps the real schedule separate from the truncated description, never hardcoding Daily',()=>{

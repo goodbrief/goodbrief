@@ -18,7 +18,7 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
     e.preventDefault();
     onSave({ ...value, label: value.label.trim() });
   }}>
-    <h3 className="font-semibold">{initial.key ? "Edition settings" : "New edition"}</h3>
+    <h3 className="font-semibold">{initial.key ? "Edit edition" : "New edition"}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
       <TextField label="Edition label" value={value.label} maxLength={160} required pattern=".*\S.*" onChange={e => change({ label: e.target.value })} />
       <TextField label="Edition key" value={value.key} pattern="[a-z][a-z0-9_\-]{0,79}" maxLength={80} required onChange={e => change({ key: e.target.value })} />

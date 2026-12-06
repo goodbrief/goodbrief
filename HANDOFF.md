@@ -1,16 +1,25 @@
-Branch feat/listing-chip-scroll updates PR #135 from f93a8a5.
+# Handoff
 
-Dashboard and Listings share one horizontally scrolling locality row. Time,
-Unique and Filters keep their compact wrapping layout. The authoring preview
-computes eligible localities and their labels once.
+Branch chore/settings-remove-source-link-tabs is PR #133, stacked on
+PR #135 at 0c7a5c5 on feat/listing-chip-scroll. The Settings changes
+are one commit above that checkpoint.
 
-The shared Index heading uses the app's focus-visible ring classes. The
-Listings route still moves focus to the heading and suppresses the indicator
-for that automatic focus call.
+Sources removes link-only tabs and the duplicate story charts view.
+Manage sources and Manage Stories share the Settings workspace.
+Retired source URLs resolve to Manage sources, and Source processing
+keeps the global podcast transcription form. Shared segmented tabs
+preserve panel URLs, browser history and mobile navigation.
 
-Frontend tests, lint, typecheck and build passed. API typecheck and the built
-browser fixture passed. The fixture checks the saved Listings route at desktop
-and mobile widths and verifies the focused title has no visible outline or ring.
+Edit edition opens the selected edition's form. Preview and Version
+history use matching outline buttons. Source health uses matching
+styles for peer actions. Embedded editors and workspace pages drop
+repeated headings.
 
-Land #126, #128, #129, #131, #132, then #135. Rebase #133 onto the new #135
-head and keep its settings UI on src/components/ui/tabs.tsx.
+TabsList overflow lives once in the shared tabs component from the
+#135 base. The listings title-focus fix is in that base. All Stories
+keeps the base's feed width assertion, which excludes the tablist.
+Recap tests cover the markets placement default, edition editing,
+section headings and preview and history styling.
+
+Local lint, typecheck and build passed on the previous stacked head.
+Hosted CI verifies this rebased head.

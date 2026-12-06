@@ -103,14 +103,18 @@ describe("Recap sections", () => {
     click("Discard draft and reload"); await screen.findByRole("button", { name: "Edit Summary" });
   });
   it("paginates history and requires confirmation before rolling back", async () => {
-    await start(); click("Version history"); await screen.findByRole("button", { name: "Earlier revisions" });
+    await start();
+    expect(screen.getByRole("button", { name: "Version history", expanded: false }).className).toBe(screen.getByRole("button", { name: "Preview" }).className);
+    click("Version history"); await screen.findByRole("button", { name: "Earlier revisions" });
+    expect(screen.getByRole("button", { name: "Version history", expanded: true })).toBeVisible();
     click("Earlier revisions"); await waitFor(() => expect(http.get).toHaveBeenCalledWith(base + "/revisions", { query: { edition_id: "sample", cursor: "earlier" } }));
     click("Roll back"); expect(await screen.findByRole("alertdialog")).toBeVisible(); click("Cancel"); expect(http.post).not.toHaveBeenCalled();
     click("Roll back"); click("Confirm rollback");
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(base + "/revisions/rev/rollback", {}));
   });
   it("edits edition delivery, schedule and window", async () => {
-    await start(); click("Edition settings"); change("Edition label", "Evening edition");
+    await start(); click("Edit edition"); expect(screen.getByRole("heading", { name: "Edit edition" })).toBeVisible();
+    change("Edition label", "Evening edition");
     change("Scheduled hour (0–23)", "18"); fireEvent.click(screen.getByLabelText("Monday")); fireEvent.click(screen.getByLabelText("Send edition by email"));
     change("Period mode", "since_last_run"); click("Save edition");
     await waitFor(() => expect(http.patch).toHaveBeenCalledWith(editionPath, {
@@ -119,6 +123,7 @@ describe("Recap sections", () => {
   });
   it("creates a first edition without changing legacy settings", async () => {
     editions = []; open(); await screen.findByText(/No editions yet/); click("New edition");
+    expect(screen.getByRole("heading", { name: "New edition" })).toBeVisible();
     change("Edition label", "Daily edition"); change("Edition key", "daily"); click("Save edition");
     await waitFor(() => expect(http.post).toHaveBeenCalledWith(base + "/editions", expect.objectContaining({ key: "daily", enabled: false })));
   });
@@ -151,10 +156,11 @@ describe("Recap sections", () => {
   it("keeps edition settings in Editions and module settings in Sections", async () => {
     const props = { feeds: [], onBack: vi.fn(), onClose: vi.fn() };
     const view = render(<RecapSections {...props} mode="editions"/>);
-    expect(await screen.findByRole("button",{name:"Edition settings"})).toBeVisible();
+    expect(await screen.findByRole("button",{name:"Edit edition"})).toBeVisible();
     expect(screen.queryByRole("list",{name:"Ordered sections"})).toBeNull();
     view.rerender(<RecapSections {...props} mode="sections"/>);
     expect(await screen.findByRole("button",{name:"Edit Summary"})).toBeVisible();
+    expect(screen.queryByRole("heading",{name:"Sections"})).toBeNull();
     expect(screen.queryByRole("button",{name:"New edition"})).toBeNull();
   });
 });

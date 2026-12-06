@@ -42,6 +42,11 @@ describe("Settings bookmark compatibility", () => {
     expect([p.get("panel"),p.get("sub"),target.hash]).toEqual([panel,sub,newHash || hash]);
     if (newHash) expect(p.get("control")).toBe(hash.slice(1));
   });
+  it.each(["policies", "extraction", "schedules", "monitoring-charts"])("uses the Sources default for the retired %s tab", sub => {
+    const target = canonicalSettings(`?panel=sources&sub=${sub}&feed=sample-source`, "");
+    const params = new URLSearchParams(target.search);
+    expect([params.get("panel"), params.get("sub"), params.get("feed"), target.hash]).toEqual(["sources", "manage", "sample-source", ""]);
+  });
   it.each(["weather","watchlist"])("links the sidebar %s editor with its own anchor", id => {
     const target=settingsDestination("?panel=ai&aiTab=keys&article=sample","recaps","sections","#"+id);
     expect(canonicalSettings(target.search,target.hash)).toEqual(target);

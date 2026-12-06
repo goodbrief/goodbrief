@@ -335,7 +335,7 @@ export default function WeatherWidget({ expanded, onToggle, editor = false, onOp
           </div>
         </div>
   );
-  if (editor) return <section id="weather" className="min-h-0 flex-1 overflow-y-auto p-4"><h3 className="font-semibold">Weather locations</h3>{loading ? <p>Loading locations…</p> : loadFailed ? <p role="alert">Could not load weather locations.</p> : fields}</section>;
+  if (editor) return <section id="weather" className="min-h-0 flex-1 overflow-y-auto p-4">{loading ? <p>Loading locations…</p> : loadFailed ? <p role="alert">Could not load weather locations.</p> : fields}</section>;
   const settingsDialog = (
     <Dialog open={showSettings} onOpenChange={setShowSettings}>
       <DialogContent className="max-w-sm">

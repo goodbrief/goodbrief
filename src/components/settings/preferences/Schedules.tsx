@@ -54,7 +54,7 @@ export default function Schedules({ prefs, feeds, stories, editions }: EditorDat
       </div>
 
 
-      <p><SettingsLink panel="sources" sub="schedules">Source schedules</SettingsLink> · <SettingsLink panel="sources" sub="monitoring">Story monitoring</SettingsLink></p>
+      <p><SettingsLink panel="sources" sub="monitoring">Story monitoring</SettingsLink></p>
       {editions.length ? <section><h3>Edition schedules</h3>{editions.map(e => <p key={e.id}>{e.label} · {e.enabled && e.schedule ? formatSchedule(e.schedule, zone) : "Disabled"}</p>)}</section> : <>
         {/* Built-in digests */}
         <div className="space-y-2">
@@ -170,7 +170,6 @@ export default function Schedules({ prefs, feeds, stories, editions }: EditorDat
       )}
       <div className="border-t border-border pt-3 text-xs text-muted-foreground space-y-1">
         <p>Followed stories have their own Monitoring controls: sources, schedule, report criteria, model overrides, and whether published updates appear in All Articles or news recaps.</p>
-        <SettingsLink panel="sources" sub="monitoring">Manage followed stories</SettingsLink>
       </div>
     </div>
   </SettingsSectionBody>;
