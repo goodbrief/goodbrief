@@ -1,9 +1,21 @@
 # Handoff
 
-Branch fix/recap-widget-placement is based on main at 87b787b and open as a PR for review. Main is unchanged.
+The listing reader change on feat/listing-reader-dashboard-images is one
+commit on the recap widget placement change (PR 126, b1b8f1c), which is one
+commit on main at 87b787b. Land 126 first by fast-forward, then this.
 
-Legacy import and new Settings widgets use after_body. Weather precedes Markets after prose and inline images, before email Sources. One-off recaps without a saved definition use legacy presentation and retain edition source filters. Plain-text email omits the Markets heading when there are no quotes.
+Definitions with statistics open on Dashboard. A postcode or group opens its
+matching Listings grid. The URL restores the selected tab and filters. Older
+page links still open the grid. Listing cards display allowed HTTPS images
+from hosts without CORS headers, and failed images are hidden. Typed prices
+use Swiss grouping, and square-metre quantity badges display m². Definitions
+bind the typed money field to price and the area label to a badge. See
+docs/adapters.md for card fields and the database upgrade order.
 
-The operator repair previews untouched version-one imported headers by default. Apply uses the normal owner-locked module update and records a reversible revision. Usage is in docs/recap-modules-migration.md. Previously published snapshots keep their saved placement.
+Recap: legacy import and new Settings widgets use after_body. The operator
+repair in docs/recap-modules-migration.md previews by default; apply is a
+separate approved step after deploy.
 
-Local toolchain, lint, typechecks, builds, API and reader tests passed. PostgreSQL covered import, delivery and repair. Playwright covered the Settings default and reader order at desktop and mobile widths. Remaining: owner review, fast-forward merge, private pin, API deploy, then the repair dry run and an approved apply on production.
+The change adds no migration. The screenshot output directory is a test-only
+setting, and the install contract verifies its exclusion. Remaining: owner
+review, fast-forward merges, private pin, API and Pages deploy, repair dry run.

@@ -8,7 +8,7 @@ import { http } from "@/lib/http";
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => null }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("loads only a page, defers statistics and keeps their request independent of pagination", async () => {
+it("opens the dashboard immediately and loads filtered statistics when returning from the grid", async () => {
   const path = "/records/listings/sample";
   const page = {
     label: "Stock", icon: "list", sortFields: ["quantity"], hasStatistics: true, filters: [], appliedFilters: {}, search: true,
@@ -20,16 +20,19 @@ it("loads only a page, defers statistics and keeps their request independent of 
     return { ...page, page: state.page ?? 1, cards: [{ title: state.page === 2 ? "Last item" : "First item", badges: [] }] };
   });
   render(<MemoryRouter><AppRouteProvider><ListingView path={path} /></AppRouteProvider></MemoryRouter>);
-  expect(await screen.findByText("First item")).toBeVisible();
-  expect(get).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Show statistics" }));
   expect(await screen.findByText("Supply")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Dashboard" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("list", { name: "Listings" })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Listings" }), { button: 0 });
+  expect(await screen.findByText("First item")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText("Last item")).toBeVisible();
   expect(get.mock.calls.filter(([url]) => url.endsWith("/statistics"))).toHaveLength(1);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "desk" } });
-  await waitFor(() => expect(get.mock.calls.filter(([url]) => url.endsWith("/statistics"))).toHaveLength(2));
   expect(await screen.findByText("First item")).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Dashboard" }), { button: 0 });
+  await waitFor(() => expect(get.mock.calls.filter(([url]) => url.endsWith("/statistics"))).toHaveLength(2));
+  expect(await screen.findByText("1")).toBeVisible();
 });
 
 it.each(["{", '{"filters":{"quantity":null}}'])("recovers from invalid URL state", async encoded => {
@@ -43,4 +46,6 @@ it.each(["{", '{"filters":{"quantity":null}}'])("recovers from invalid URL state
   expect(get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Reset listing view" }));
   expect(await screen.findByText("0 listings")).toBeVisible();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
 });

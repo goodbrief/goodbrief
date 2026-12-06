@@ -685,6 +685,11 @@
       "x-secret": false,
       "description": "Enables the local listing browser test."
     },
+    "LISTING_SCREENSHOT_DIR": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Optional local output directory for listing browser test screenshots."
+    },
     "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH": {
       "x-components": [],
       "x-secret": false,

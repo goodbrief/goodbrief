@@ -197,10 +197,20 @@ it("keeps the canonical link clickable while hiding transport URLs in card text"
 it("only displays the money object's own bounded fields", () => {
   const price = Object.assign(Object.create({ qualifier: "unexpected" }), { amount: 12, currency: "CHF" });
   const sample = { ...rows[1], price };
-  expect(computeListingView(view, [sample], {}, deps).cards[0].price).toBe("12 CHF");
+  expect(computeListingView(view, [sample], {}, deps).cards[0].price).toBe("CHF 12");
 });
 
 it("suppresses a transport URL in a money qualifier", () => {
   const price = { amount: 12, currency: "CHF", qualifier: "https://example.com/list/1" };
   expect(compute({}, [{ ...rows[0], price }]).cards[0].price).toBe("");
+});
+
+it("groups typed card prices and normalizes only square metre quantity badges", () => {
+  const listing = { ...view, card: { ...view.card, badges: ["area", "code"] } };
+  const card = (price: Row[string], area: string) => computeListingView(listing,
+    [{ ...rows[0], price, area, code: "Model 42m2" }], {}, deps).cards[0];
+  expect(card({ amount: 2300000, currency: "CHF", qualifier: "asking" }, "156 m2"))
+    .toMatchObject({ price: "CHF 2’300’000 asking", badges: ["156 m²", "Model 42m2"] });
+  expect(card(12345.6789, "42.5m^2")).toMatchObject({ price: "12’345.6789", badges: ["42.5 m²", "Model 42m2"] });
+  expect(card({ amount: null, currency: "CHF", qualifier: "On request" }, "Model m2").price).toBe("On request");
 });

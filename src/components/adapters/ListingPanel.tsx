@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { ListingPage } from "../../../api/src/adapterEngine/listing/types";
 import type { StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
 import { Grid2X2, List, Tag } from "lucide-react";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ListingStatistics } from "./ListingStatistics";
 
 const icons = { grid: Grid2X2, list: List, tag: Tag };
@@ -17,16 +18,17 @@ const windows: Record<TimeWindow, string> = {
   last12Months: "Last 12 months", last24Months: "Last 24 months",
 };
 
-export function ListingPanel({ model, state, setState, statistics, busy }: {
+export type ListingTab = "dashboard" | "listings";
+
+export function ListingPanel({ model, state, setState, tab, setTab, statistics, status, busy }: {
   model: ListingPage; state: ListingState; setState: Dispatch<SetStateAction<ListingState>>;
-  statistics?: StatisticBlock[]; busy?: boolean;
+  tab: ListingTab; setTab: (tab: ListingTab) => void; statistics?: StatisticBlock[]; status?: ReactNode; busy?: boolean;
 }) {
   const Icon = icons[model.icon];
   function change(name: string, value: FilterValue) {
     setState(prev => ({ ...prev, page: 1, filters: { ...prev.filters, [name]: value } }));
   }
-  return <section aria-label={model.label} className="min-w-0 space-y-5">
-    <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon aria-hidden size={18} />{model.label}</h2>
+  const listings = <div className="space-y-5">
     <div className="flex flex-wrap items-end gap-3">
       {model.search && <label>Search listings<Input type="search" maxLength={256} value={state.q ?? ""}
         onChange={e => { const q = e.target.value; setState(prev => ({ ...prev, q, page: 1 })); }} /></label>}
@@ -78,7 +80,8 @@ export function ListingPanel({ model, state, setState, statistics, busy }: {
     <p role="status">{model.total} {model.total === 1 ? "listing" : "listings"}</p>
     <ul aria-busy={!!busy} aria-label="Listings" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{model.cards.map((card, i) =>
       <li key={i} className="min-w-0"><Card><CardContent className="space-y-2 break-words p-4">
-        {card.image && <img src={card.image} alt="" loading="lazy" crossOrigin="anonymous" referrerPolicy="no-referrer"
+        {card.image && <img key={card.image} src={card.image} alt="" loading="lazy" referrerPolicy="no-referrer"
+          onError={event => { event.currentTarget.hidden = true; }}
           className="h-32 w-full rounded object-cover" />}
         <h3 className="font-medium">{card.link ?
           <a href={card.link} target="_blank" rel="noopener noreferrer" className="underline">{card.title || "View listing"}</a>
@@ -93,6 +96,20 @@ export function ListingPanel({ model, state, setState, statistics, busy }: {
       <span>{model.page} / {model.pages}</span>
       <Button variant="outline" disabled={busy || model.page === model.pages} onClick={() => setState(prev => ({ ...prev, page: model.page + 1 }))}>Next</Button>
     </nav>}
-    {statistics?.map((block, i) => <ListingStatistics key={i} block={block} onSelect={change} />)}
+  </div>;
+  return <section aria-label={model.label} className="min-w-0 space-y-4">
+    <h2 className="flex items-center gap-2 text-lg font-semibold"><Icon aria-hidden size={18} />{model.label}</h2>
+    {model.hasStatistics ? <Tabs value={tab} onValueChange={value => setTab(value === "dashboard" ? "dashboard" : "listings")}>
+      <TabsList aria-label={model.label}>
+        <TabsTrigger value="dashboard">Dashboard</TabsTrigger><TabsTrigger value="listings">Listings</TabsTrigger>
+      </TabsList>
+      <TabsContent value="dashboard" className="space-y-6">
+        {status ?? statistics?.map((block, i) => <ListingStatistics key={i} block={block} onSelect={(name, value) => {
+          change(name, value);
+          setTab("listings");
+        }} />)}
+      </TabsContent>
+      <TabsContent value="listings">{listings}</TabsContent>
+    </Tabs> : listings}
   </section>;
 }

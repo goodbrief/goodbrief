@@ -55,7 +55,7 @@ export function fixtures(check) {
       const fuel = golden.fuel ?? golden.specLine.split(", ").at(-1);
       check([row.title, row.priceLabel, row.price, row.priceAmount, row.registration, row.fuel, row.specLine, row.hero, row.detailLink, row.observedAt],
         [golden.title, golden.priceLabel, { amount, currency: "EUR" }, amount, year + "-" + month, fuel, golden.specLine, bind(golden.hero), bind(golden.detailLink), receivedAt], name + " card " + i);
-      goldenCards.push({ title: golden.title, subtitle: golden.specLine, price: amount + " EUR",
+      goldenCards.push({ title: golden.title, subtitle: golden.specLine, price: amount.toLocaleString("de-CH").replaceAll("'", "’") + " EUR",
         badges: [fuel, year + "-" + month, golden.priceLabel, golden.emissionClassShort].filter(Boolean), image: bind(golden.hero), link: bind(golden.detailLink) });
       const { title, priceLabel, price, registration, specLine, hero, detailLink, observedAt, priceAmount, emissionClassShort } = row;
       records.push({ title, priceLabel, price, registration, fuel: row.fuel, specLine, hero, detailLink, observedAt, priceAmount,
