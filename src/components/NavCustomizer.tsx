@@ -1,4 +1,4 @@
-import { newsletters } from "@/adapters/registry";
+import { sourceSections } from "@/adapters/registry";
 import { Modal } from "@/components/ui/modal";
 import SettingsSectionBody from "./settings/SettingsSectionBody";
 import SettingsSectionHeader from "./settings/SettingsSectionHeader";
@@ -21,7 +21,7 @@ export const ALL_NAV_SECTIONS: NavSection[] = [
   { key: "bookmarks",   label: "Bookmarks",   emoji: "🔖" },
   { key: "feeds",       label: "Feeds",       emoji: "📡" },
   { key: "newsletters", label: "Newsletters", emoji: "✉️" },
-  ...newsletters.map(n => n.nav),
+  ...sourceSections.map(n => n.nav),
   { key: "youtube",     label: "YouTube",     emoji: "▶️" },
   { key: "podcasts",    label: "Podcasts",    emoji: "🎙️" },
   { key: "agent_news", label: "Agent News", emoji: "🤖" },

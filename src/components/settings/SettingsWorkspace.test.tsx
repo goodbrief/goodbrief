@@ -91,7 +91,7 @@ describe("In-page settings navigation",()=>{
     const audio = views().getByRole("tab", { name: "Audio" });
     fireEvent.keyDown(audio, { key: "Enter" });
     expect(screen.getByRole("tabpanel", { name: "Audio" })).toHaveAttribute("id", audio.getAttribute("aria-controls"));
-    fireEvent.mouseDown(within(pages).getByRole("tab", { name: "Sections" }), { button: 0 });
+    fireEvent.click(within(pages).getByRole("tab", { name: "Sections" }));
     expect(views().getByRole("tab", { name: "Ordered sections", selected: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(views().getByRole("tab", { name: "Audio", selected: true })).toBeInTheDocument();

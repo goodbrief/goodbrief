@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
 import type { Article } from "@/types/rss";
 import Index from "./Index";
 
 const mocks = vi.hoisted(() => ({
   auth: { user: { id: "owner", emailVerified: true }, loading: false, signOut: vi.fn(), refreshUser: vi.fn() },
-  list: vi.fn(), get: vi.fn(), update: vi.fn(), top: vi.fn(), search: vi.fn(), topEnabled: false,
+  feeds: vi.fn(), list: vi.fn(), get: vi.fn(), update: vi.fn(), top: vi.fn(), search: vi.fn(), topEnabled: false,
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => mocks.auth }));
 vi.mock("@/hooks/useAppAppearance", () => ({ useAppAppearance: () => {} }));
@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => "test-token" }));
 vi.mock("@/lib/http", () => ({ http: { get: (...args: unknown[]) => mocks.get(...args) } }));
 vi.mock("@/lib/api", () => ({
-  fetchArticles: (...args: unknown[]) => mocks.list(...args), fetchFeeds: async () => [{ id: "feed", title: "Example feed", feedType: "newsletter" }], fetchTags: async () => [],
+  fetchArticles: (...args: unknown[]) => mocks.list(...args), fetchFeeds: () => mocks.feeds(), fetchTags: async () => [],
   updateArticle: (...args: unknown[]) => mocks.update(...args), fetchTopStories: (...args: unknown[]) => mocks.top(...args),
   syncAllFeeds: vi.fn(), syncSingleFeed: vi.fn(), searchArticles: (...args: unknown[]) => mocks.search(...args), triggerTopStoriesCluster: vi.fn(),
 }));
@@ -32,6 +32,7 @@ vi.mock("@/components/stories/StoryTimeline", () => ({ default: () => null }));
 vi.mock("@/components/WhatsNew", () => ({ default: (p: React.ComponentProps<typeof import("@/components/WhatsNew").default>) => <button onClick={() => p.onOpenArticle("old")}>Open recap reference</button> }));
 vi.mock("@/components/SearchResultsView", () => ({ default: () => null }));
 vi.mock("@/components/FeedSidebar", () => ({ default: (p: React.ComponentProps<typeof import("@/components/FeedSidebar").default>) => <>
+  {p.feeds.map(feed => <button key={feed.id} onClick={() => p.onSelectFeed(feed.id)}>{feed.title}</button>)}
   <button onClick={() => p.onSelectFeed("other-feed")}>Other feed</button>
   <button onClick={() => p.onSetViewMode("all")}>All articles</button>
   <input aria-label="Search library" value={p.searchQuery} onChange={e => p.onSearchQueryChange(e.target.value)} />
@@ -64,7 +65,8 @@ function raw(id = "old") {
 }
 function History() {
   const navigate = useNavigate();
-  return <><button onClick={() => navigate(-1)}>Browser back</button><button onClick={() => navigate(1)}>Browser forward</button></>;
+  const { search } = useLocation();
+  return <><output aria-label="Route">{search}</output><button onClick={() => navigate(-1)}>Browser back</button><button onClick={() => navigate(1)}>Browser forward</button></>;
 }
 function open(url = "/?article=old") {
   return render(<MemoryRouter initialEntries={["/", url]} initialIndex={1}><AppRouteProvider><History /><Index /></AppRouteProvider></MemoryRouter>);
@@ -75,6 +77,7 @@ beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear();
   mocks.auth.user = { id: "owner", emailVerified: true }; mocks.topEnabled = false;
   localStorage.setItem("gb_approved_owner", "1");
+  mocks.feeds.mockResolvedValue([{ id: "feed", title: "Example feed", feedType: "newsletter" }]);
   mocks.list.mockResolvedValue(page); mocks.update.mockResolvedValue(undefined);
   mocks.top.mockResolvedValue([{ articles: [article("ranked", true)] }]);
   mocks.search.mockResolvedValue([]);
@@ -89,6 +92,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Reader data is separate from ordered feed pages", () => {
+  it.each(["homegate", "classifieds"])("opens inline listings directly when selecting a %s newsletter", async feedSubtype => {
+    mocks.feeds.mockResolvedValue([{ id: "offers", title: "Workshop offers", feedType: "newsletter", feedSubtype }]);
+    mocks.get.mockImplementation(async url => url === "/api/adapter-records/listings/feed/offers"
+      ? { label: "Offers", filters: [], appliedFilters: {}, sortFields: [], total: 1, rawTotal: 1, pages: 1, page: 1,
+          cards: [{ title: "Example listing", badges: [] }] }
+      : {});
+    open("/?view=story");
+    fireEvent.click(await screen.findByRole("button", { name: "Workshop offers" }));
+    expect(await screen.findByRole("heading", { name: "Example listing" })).toBeVisible();
+    const route = new URLSearchParams(screen.getByLabelText("Route").textContent!);
+    expect(route.get("feed")).toBe("offers");
+    expect(route.get("listings")).toBe("1");
+  });
   it("opens a saved Listings route inline and returns to the feed's articles through Emails", async () => {
     const path = "/api/adapter-records/listings";
     mocks.list.mockResolvedValue([article("Sample email")]);

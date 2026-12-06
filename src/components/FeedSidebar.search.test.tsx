@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, useLocation } from "react-router-dom";
-import { AppRouteProvider } from "@/hooks/useAppRoute";
+import { BrowserRouter, MemoryRouter, useLocation } from "react-router-dom";
+import { AppRouteProvider, useRouteField } from "@/hooks/useAppRoute";
+import { isSettingsPanel } from "@/lib/settingsNavigation";
+import SettingsWorkspace from "./settings/SettingsWorkspace";
 import FeedSidebar from "./FeedSidebar";
 import { DEFAULT_ORDER } from "./NavCustomizer";
 
@@ -13,9 +15,8 @@ vi.mock("@/lib/preferencesApi", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/preferencesApi")>(),
   fetchUserPreferences: async () => ({}), saveUserPreferences: vi.fn(),
 }));
-vi.mock("@/adapters/registry", async importOriginal => ({
-  ...await importOriginal<typeof import("@/adapters/registry")>(),
-  newsletters: [{ subtype: "sample", nav: { key: "sample-listings", label: "Sample listings", emoji: "📋" }, Icon: () => null }],
+vi.mock("@/adapters/registered", () => ({
+  adapters: [{ newsletter: { subtype: "sample", nav: { key: "sample-listings", label: "Sample listings", emoji: "📋" }, Icon: () => null } }],
 }));
 afterEach(cleanup);
 
@@ -53,6 +54,7 @@ it.each([
   ["Manage Stories", "sources", "monitoring", null, ""],
   ["Manage Feeds", "sources", "manage", "feeds", ""],
   ["Manage Newsletters", "sources", "manage", "newsletters", ""],
+  ["Manage newsletters and classifieds", "sources", "manage", "newsletters", ""],
   ["Manage newsletters and sample listings", "sources", "manage", "newsletters", ""],
   ["Manage Bookmark Sources", "sources", "manage", "bookmarks", ""],
   ["Manage YouTube Channels", "sources", "manage", "youtube", ""],
@@ -76,4 +78,53 @@ it.each([
   await waitFor(() => expect(screen.getByLabelText("Destination").textContent).toBe(JSON.stringify([panel, sub, kind, "sample-source", hash])));
   expect(close).toHaveBeenCalledOnce();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("groups both classifieds markers under one section and keeps ordinary newsletters separate", async () => {
+  const feeds = [
+    { id: "older", title: "Rental bulletin", feedSubtype: "homegate" },
+    { id: "newer", title: "Workshop offers", feedSubtype: "classifieds" },
+    { id: "regular", title: "Weekly digest" },
+  ].map(feed => ({ ...feed, feedType: "newsletter" as const, category: "", icon: "", url: "" }));
+  const crawler = { ...feeds[1], id: "crawler", title: "Job board", feedType: "crawler" as const };
+  render(<MemoryRouter><AppRouteProvider>{sidebar({ feeds: [...feeds, crawler], navigationOrder: DEFAULT_ORDER })}</AppRouteProvider></MemoryRouter>);
+  const toggle = screen.getByRole("button", { name: "Classifieds" });
+  fireEvent.click(toggle);
+  expect(screen.queryByText("Rental bulletin")).toBeNull();
+  expect(screen.queryByText("Workshop offers")).toBeNull();
+  expect(screen.queryByText("Job board")).toBeNull();
+  expect(screen.getByText("Weekly digest")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Newsletters" }));
+  fireEvent.click(toggle);
+  expect(screen.getByText("Rental bulletin")).toBeVisible();
+  expect(screen.getByText("Workshop offers")).toBeVisible();
+  expect(screen.getByText("Job board")).toBeVisible();
+  expect(screen.queryByText("Weekly digest")).toBeNull();
+  await act(async () => {});
+});
+
+function RoutedWorkspace() {
+  const [panel] = useRouteField("panel");
+  return isSettingsPanel(panel) && <SettingsWorkspace panel={panel} feeds={[]} tags={[]} stories={[]}
+    navOrder={[]} navHidden={[]} onFeedsChanged={vi.fn()} onArticlesChanged={vi.fn()} onNavigationChange={vi.fn()} />;
+}
+
+it("keeps the Stories gear destination through workspace mount and tab focus until a tab is clicked", async () => {
+  window.history.replaceState(null, "", "/?view=story");
+  render(<BrowserRouter><AppRouteProvider>
+    {sidebar({ viewMode: "story", navigationOrder: ["stories"] })}
+    <RoutedWorkspace />
+  </AppRouteProvider></BrowserRouter>);
+  fireEvent.click(screen.getByRole("button", { name: "Manage Stories" }));
+  const storyPage = await screen.findByRole("tabpanel", { name: "Manage Stories" });
+  await within(storyPage).findByText("No stories yet");
+  const destination = "?view=story&panel=sources&sub=monitoring";
+  expect(window.location.search).toBe(destination);
+  const manage = screen.getByRole("tab", { name: "Manage sources" });
+  fireEvent.mouseDown(manage, { button: 0 });
+  await act(async () => {});
+  expect(window.location.search).toBe(destination);
+  expect(screen.getByRole("tab", { name: "Manage Stories", selected: true })).toBeVisible();
+  fireEvent.click(manage);
+  await waitFor(() => expect(window.location.search).toBe("?view=story&panel=sources&sub=manage"));
 });

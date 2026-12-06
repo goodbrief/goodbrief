@@ -1,7 +1,7 @@
 import type { EnrichmentResponse } from "@/types/stories";
 import type { ArticleRow } from "@/types/apiRows";
 import { errorMessage } from "@/lib/errorMessage";
-import { newsletterFor } from "@/adapters/registry";
+import { isClassifiedsFeed, newsletterFor } from "@/adapters/registry";
 import { isSettingsPanel } from "@/lib/settingsNavigation";
 import { useNavigationPreferences } from "@/hooks/useNavigationPreferences";
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
@@ -682,7 +682,8 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   );
 
   const listingEntryFeed = !settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
-    (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
+    (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" &&
+      (isClassifiedsFeed(currentFeed) || !newsletterFor(currentFeed.feedSubtype))))
     ? currentFeed.id : undefined;
   const inlineMobileNavigation = isMobile && !panel && !!listingFeed;
   const sidebarProps = {
@@ -698,6 +699,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
       setSearchQuery("");
       const noStateChange = selectedFeedId === id && !selectedCategory && !selectedNoteFolder && (!id || viewMode === "all");
       setSelectedFeedId(id); setSelectedCategory(null); setSelectedNoteFolder(null); if (id) setViewMode("all"); setSelectedArticleId(null); setSelectedStoryId(null); setArticles([]); setLoadingArticles(true);
+      if (feeds.some(feed => feed.id === id && isClassifiedsFeed(feed))) setListings("1");
       if (noStateChange) loadArticles(false);
     },
     onSelectStory: handleSelectStory,

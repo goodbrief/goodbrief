@@ -1,25 +1,25 @@
 # Handoff
 
-Branch chore/settings-remove-source-link-tabs is PR #133, stacked on
-PR #135 at 0c7a5c5 on feat/listing-chip-scroll. The Settings changes
-are one commit above that checkpoint.
+Branch fix/restore-classifieds-sidebar starts at public main 4ffe7555.
+The sidebar registry now supplies a Classifieds section independently of
+any newsletter view. The homegate and classifieds subtypes share a section
+for newsletter and crawler feeds. Saved navigation order and visibility
+still apply. Other newsletter adapters retain their own sidebar controls.
 
-Sources removes link-only tabs and the duplicate story charts view.
-Manage sources and Manage Stories share the Settings workspace.
-Retired source URLs resolve to Manage sources, and Source processing
-keeps the global podcast transcription form. Shared segmented tabs
-preserve panel URLs, browser history and mobile navigation.
+Selecting a Classifieds feed sets the feed and listings fields together.
+Feed-only links can still discover an existing listings binding for either
+subtype. The section gear opens the newsletter manager. The change uses
+the existing inline reader and requires no API or schema changes.
 
-Edit edition opens the selected edition's form. Preview and Version
-history use matching outline buttons. Source health uses matching
-styles for peer actions. Embedded editors and workspace pages drop
-repeated headings.
+The Stories gear resolves to Sources / Manage Stories. Settings page tabs
+read their selection from the URL. Only activating a different tab button
+navigates. Focus, horizontal scrolling and an uncompleted mouse press
+preserve the selected page. Source processing retains its podcast form.
 
-TabsList overflow lives once in the shared tabs component from the
-#135 base. The listings title-focus fix is in that base. All Stories
-keeps the base's feed width assertion, which excludes the tablist.
-Recap tests cover the markets placement default, edition editing,
-section headings and preview and history styling.
-
-Local lint, typecheck and build passed on the previous stacked head.
-Hosted CI verifies this rebased head.
+Local checks used the pinned Node and npm versions. The frontend suite
+passed 536 tests with five skipped. The API suite passed 2,022 tests with
+670 database-dependent tests skipped locally. Both workspaces passed
+typecheck and build. Frontend lint and the API startup smoke passed.
+Offline Playwright exercised both subtypes, Stories, keyboard activation
+and browser Back at widths of 1280 and 390 pixels.
+Hosted checks cover the disposable-database suites. Review before merge.

@@ -7,7 +7,7 @@ import { Newspaper,Eye,Star,Rss,ChevronDown,LogOut,Mail,BookOpen,Plus,Settings,B
 import MarketWidget from "./MarketWidget";
 import WeatherWidget from "./WeatherWidget";
 import AddNewsletter from "./AddNewsletter";
-import { newsletters,newsletterFor } from "@/adapters/registry";
+import { newsletterFor, sourceSectionFor, sourceSections } from "@/adapters/registry";
 import AddFeedDialog from "./AddFeedDialog";
 import BookmarkImporter from "./BookmarkImporter";
 import CreateStoryDialog from "./CreateStoryDialog";
@@ -176,7 +176,7 @@ export default function FeedSidebar({
         if (s.notes !== undefined) setNotesExpanded(s.notes);
         if (s.markets !== undefined) setMarketsExpanded(s.markets);
         if (s.predictions !== undefined) setPredictionsExpanded(s.predictions);
-        setSectionExpanded(Object.fromEntries(newsletters.map(({ nav }) => [nav.key, s[nav.key] !== false])));
+        setSectionExpanded(Object.fromEntries(sourceSections.map(({ nav }) => [nav.key, s[nav.key] !== false])));
         if (s.collapsedCategories) setCollapsedCategories(new Set(s.collapsedCategories));
 
       }
@@ -218,7 +218,7 @@ export default function FeedSidebar({
       notes:       get("notes", notesExpanded),
       markets:     get("markets", marketsExpanded),
       predictions: get("predictions", predictionsExpanded),
-      ...Object.fromEntries(newsletters.map(({ nav }) => [nav.key, get(nav.key, sectionExpanded[nav.key] ?? true)])),
+      ...Object.fromEntries(sourceSections.map(({ nav }) => [nav.key, get(nav.key, sectionExpanded[nav.key] ?? true)])),
       collapsedCategories: Array.from(collapsedCategories),
       navOrder,
       navHidden,
@@ -233,12 +233,12 @@ export default function FeedSidebar({
 
   // Split feeds by type
   const rssFeeds = feeds.filter((f) => (!f.feedType || f.feedType === "rss") && !f.url?.startsWith("bookmarks://"));
-  const newsletterFeeds = feeds.filter(f => f.feedType === "newsletter" && !newsletterFor(f.feedSubtype));
+  const newsletterFeeds = feeds.filter(f => f.feedType === "newsletter" && !sourceSectionFor(f));
   const youtubeFeeds = feeds.filter((f) => f.feedType === "youtube");
   const podcastFeeds = feeds.filter((f) => f.feedType === "podcast");
   const publicationFeeds = feeds.filter((f) => f.feedType === "publication");
   const xFeeds = feeds.filter((f) => f.feedType === "x");
-  const crawlerFeeds = feeds.filter((f) => f.feedType === "crawler");
+  const crawlerFeeds = feeds.filter((f) => f.feedType === "crawler" && !sourceSectionFor(f));
   const polymarketFeeds = feeds.filter((f) => f.feedType === "polymarket");
   // notesFeeds already declared above
 
@@ -618,10 +618,10 @@ export default function FeedSidebar({
                 </div>
               );
             default: {
-              const adapter = newsletters.find(n => n.nav.key === key);
+              const adapter = sourceSections.find(n => n.nav.key === key);
               if (!adapter) return null;
               const expanded = sectionExpanded[key] ?? true;
-              const sectionFeeds = feeds.filter(f => f.feedType === "newsletter" && f.feedSubtype === adapter.subtype);
+              const sectionFeeds = feeds.filter(f => sourceSectionFor(f) === adapter);
               return (
                 <div key={key} className="pt-4">
                   <div className="flex items-center">
@@ -630,7 +630,7 @@ export default function FeedSidebar({
                       <ChevronDown className={`w-3 h-3 ml-auto transition-transform ${expanded ? "" : "-rotate-90"}`} />
                     </button>
                     <button onClick={() => { setShowNewsletterManager(true); onClose?.(); }} className="p-1 rounded hover:bg-secondary transition-colors" title={`Manage newsletters and ${adapter.nav.label.toLowerCase()}`}><Settings className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                    <button onClick={() => setAddingSubtype(adapter.subtype)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title={`Add ${adapter.nav.label} Feed`}><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                    {adapter.subtype !== "classifieds" && <button onClick={() => setAddingSubtype(adapter.subtype)} className="p-1 mr-2 rounded hover:bg-secondary transition-colors" title={`Add ${adapter.nav.label} Feed`}><Plus className="w-3.5 h-3.5 text-muted-foreground" /></button>}
                   </div>
                   {expanded && (
                     <div className="space-y-0.5 mt-1">
