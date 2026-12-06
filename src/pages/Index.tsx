@@ -684,7 +684,6 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const listingEntryFeed = !settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
     (currentFeed?.feedType === "crawler" || currentFeed?.feedType === "newsletter")
     ? currentFeed.id : undefined;
-  const inlineMobileNavigation = isMobile && !panel && !!listingFeed;
   const sidebarProps = {
     feeds, tags, articles, stories, viewMode, selectedFeedId, selectedStoryId, selectedCategory,
     selectedNoteFolder,
@@ -736,7 +735,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
 
       {/* Mobile sidebar */}
       <AnimatePresence>
-        {isMobile && !inlineMobileNavigation && (sidebarOpen || (panel && !settingsActive)) && (
+        {isMobile && (sidebarOpen || (panel && !settingsActive)) && (
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-40 bg-foreground/30 backdrop-blur-sm md:hidden" onClick={() => setSidebarOpen(false)} />
             <motion.div initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", damping: 25, stiffness: 300 }} className="fixed inset-y-0 left-0 z-50 w-72 md:hidden">
@@ -838,10 +837,6 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
             })()}
           </div>
         </header>
-
-        {inlineMobileNavigation && sidebarOpen && <aside aria-label="Feed navigation" className="h-64 shrink-0 border-b border-border">
-          <FeedSidebar {...sidebarProps} onClose={() => setSidebarOpen(false)} />
-        </aside>}
 
         {settingsActive && <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading settings…</p>}><SettingsWorkspace panel={panel} feeds={feeds} tags={tags} stories={stories} onFeedsChanged={loadData} onArticlesChanged={() => loadArticles(false)} navOrder={navOrder} navHidden={navHidden} onNavigationChange={saveNavigation} /></Suspense>}
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
@@ -8,7 +8,7 @@ import Index from "./Index";
 const user = { id: "example-owner", emailVerified: true };
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user, loading: false }) }));
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: async () => "fixture", getCurrentUser: () => user }));
-vi.mock("@/components/FeedSidebar", () => ({ default: () => null }));
+vi.mock("@/components/FeedSidebar", () => ({ default: () => <nav aria-label="Feeds" /> }));
 vi.mock("@/components/ArticleList", () => ({ default: () => null }));
 vi.mock("@/components/AccountSecurityGate", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
@@ -76,6 +76,20 @@ it.each([
   expect(screen.queryByText("Classifieds")).toBeNull();
   await act(() => router.navigate(-1));
   expect(address()).toBe("/");
+});
+
+it.each(["Dashboard", "Listings"])("opens the full-height mobile menu over the %s pane", async tab => {
+  vi.stubGlobal("innerWidth", 390);
+  openBookmark(target + "&listingTab=" + tab.toLowerCase());
+  const selectedTab = await screen.findByRole("tab", { name: new RegExp("^" + tab), selected: true });
+  expect(screen.queryByRole("navigation", { name: "Feeds" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+
+  const sidebar = screen.getByRole("navigation", { name: "Feeds" });
+  expect(sidebar.parentElement).toHaveClass("fixed", "inset-y-0");
+  expect(screen.getByRole("main")).not.toContainElement(sidebar);
+  expect(selectedTab).toHaveAttribute("aria-selected", "true");
 });
 
 it.each([
