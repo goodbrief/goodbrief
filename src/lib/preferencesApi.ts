@@ -1,4 +1,3 @@
-import { scheduleTimeZone, zoneLabel } from "@/lib/scheduleTimeZone";
 import { legacyRecaps } from "@/adapters/registry";
 import { http, ApiError } from "@/lib/http";
 import { getIdToken } from "@/lib/firebase-auth";
@@ -267,40 +266,6 @@ export const AVAILABLE_MODELS = [
   { value: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra 550B — free via OpenRouter", description: "Large free reasoning model (rate-limited). Requires your OpenRouter key AND allowing free endpoints that may train on inputs (openrouter.ai/settings/privacy — workspace level too). Tested with all GoodBrief call types." },
 ];
 
-// Built-in recap definitions (non-editable schedule/context, but prompt is overridable)
-export interface BuiltInRecap {
-  id: string;           // matches digest_type in DB
-  label: string;
-  description: string;
-  schedule: string;     // human-readable schedule
-  defaultEnabled: boolean;
-  defaultPrompt: string;
-}
-
-export function builtInRecaps(zone = scheduleTimeZone): BuiltInRecap[] {
-  return [
-    {
-      id: "morning",
-      label: "☀️ Morning Briefing",
-      description: "Daily morning summary of overnight news from your feeds.",
-      schedule: `Every day at 7:00 AM (${zoneLabel(zone)})`,
-      defaultEnabled: true,
-      defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
-    },
-    {
-      id: "evening",
-      label: "🌙 Evening Recap",
-      description: "Daily evening summary of today's news from your feeds.",
-      schedule: `Every day at 5:00 PM (${zoneLabel(zone)})`,
-      defaultEnabled: true,
-      defaultPrompt: "", // fetched from backend via fetchAISettingsDefaults()
-    },
-  ];
-}
-
-export const BUILT_IN_RECAPS = builtInRecaps();
-
-// YouTube Episode Brief — event-driven (not scheduled), separate from BUILT_IN_RECAPS
 export interface YouTubeEpisodeRecapConfig {
   enabled: boolean;
   emailEnabled?: boolean;
@@ -325,23 +290,6 @@ export interface PodcastSttConfig {
 export interface RecapSchedule {
   hour: number;          // 0-23 in the install zone
   days: number[];        // 0=Sun,1=Mon,...,6=Sat; empty = every day
-}
-
-export interface RecapConfig {
-  enabled: boolean;
-  customPrompt?: string; // user-overridden prompt (empty = use default)
-  label?: string;        // for custom recaps
-  description?: string;  // for custom recaps
-  isCustom?: boolean;    // true for user-created recaps
-  digestType?: string;   // for custom recaps: the digest_type stored in DB
-  schedule?: RecapSchedule; // user-overridden schedule
-  emailEnabled?: boolean; // send recap as email when generated
-  deduplicate?: boolean; // morning/evening: compare recent briefings; default off
-  periodMode?: "default" | "since_last_run"; // morning/evening: "default" = paired with counterpart, "since_last_run" = since own last scheduled run
-}
-
-export interface RecapsPreferences {
-  [recapId: string]: RecapConfig;
 }
 
 export interface SidebarSectionState {
@@ -470,25 +418,6 @@ export interface TickerItem {
   futuresSymbol?: string;
 }
 
-export interface RecapWeatherExtras {
-  forecastDays?: number;
-  enabled?: boolean;
-  locations?: "all" | string[];  // "all" or specific location IDs
-  metrics?: WeatherMetric[];     // extra metrics beyond temp; default []
-}
-
-export interface RecapStockExtras {
-  enabled?: boolean;
-  tickers?: "all" | string[];   // "all" or specific ticker symbols
-  timeframe?: StockTimeframe;    // default "1d"
-  timeframe2?: StockTimeframe | null; // optional second timeframe
-}
-
-export interface RecapExtras {
-  weather?: RecapWeatherExtras;
-  stocks?: RecapStockExtras;
-}
-
 export interface UserPreferences extends Partial<Appearance> {
   /** Deprecated compatibility field; Gemini is strictly user-key-only for every account. */
   byok_only?: boolean;
@@ -535,12 +464,7 @@ export interface UserPreferences extends Partial<Appearance> {
   dismissed_digests?: Record<string, true>;
   sidebar_sections?: SidebarSectionState;
   newsletter_config?: NewsletterConfig;
-  recaps?: RecapsPreferences;
   recap_source_filters?: RecapSourceFilters;
-  recap_extras?: {
-    morning?: RecapExtras;
-    evening?: RecapExtras;
-  };
   /** Runtime-enforced language for scheduled/custom recaps and episode briefs. */
   time_zone?: string | null;
   recap_output_language?: string;

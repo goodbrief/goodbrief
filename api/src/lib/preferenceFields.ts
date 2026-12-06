@@ -1,11 +1,12 @@
+import { DEFAULT_MODEL_PREFERENCES } from "./aiModels.js";
+import { DEFAULT_FEATURE_PROMPTS } from "./featurePrompts.js";
 import { queryOne as read } from "./boundedReadDb.js";
 import { queryOne } from "./db.js";
 import { marketWatchlistError } from "./marketSettings.js";
 import { marketInstrumentType } from "./marketQuotes.js";
 import { projectSettings, validateControl } from "./mcpControlSchema.js";
-import { revisionSchema, settingsGroups, settingsPatchSchema, widgetPreferenceSchema, type SettingsGroup } from "./settingsFields.js";
+import { editionPreferenceMessage, revisionSchema, settingsGroups, settingsPatchSchema, widgetPreferenceSchema, type SettingsGroup } from "./settingsFields.js";
 import { normalizeRecapOutputLanguage } from "./recapLanguage.js";
-import { validateRecapDeduplicationSettings } from "./recapDeduplication.js";
 import { storedTimeZone } from "./scheduleTimeZone.js";
 import { validateTtsSettings } from "./ttsConfig.js";
 
@@ -24,10 +25,23 @@ function mergeFields(previous: Fields, patch: Fields): Fields {
   return result;
 }
 
+// Per-edition model overrides used to share a record with unrelated feature models.
+// Inspect only submitted keys so a stale stored override cannot block another edit.
+async function rejectEditionPreferenceWrites(owner: string, patch: Fields) {
+  const modelKeys = Object.keys(isObject(patch.model_preferences) ? patch.model_preferences : {});
+  const promptKeys = Object.keys(isObject(patch.custom_prompts) ? patch.custom_prompts : {});
+  const keys = [...new Set([...modelKeys, ...promptKeys])];
+  if (!keys.length) return;
+  if (keys.some(key => key === "morning" || key === "evening" || key === "custom")) throw new PreferenceError(editionPreferenceMessage);
+  const ambiguous = keys.filter(key => !Object.hasOwn(DEFAULT_MODEL_PREFERENCES, key) && !Object.hasOwn(DEFAULT_FEATURE_PROMPTS, key));
+  if (ambiguous.length && await read("SELECT 1 FROM recap_editions WHERE user_id=$1 AND key=ANY($2::text[]) LIMIT 1", [owner, ambiguous]))
+    throw new PreferenceError(editionPreferenceMessage);
+}
+
 export function normalizePreferenceValues(partial: Fields) {
   if (Object.hasOwn(partial, "time_zone")) partial.time_zone = storedTimeZone(partial.time_zone);
-  const error = validateRecapDeduplicationSettings(partial.recaps);
-  if (error) throw new Error(error);
+  if (Object.hasOwn(partial, "recaps") || Object.hasOwn(partial, "recap_extras"))
+    throw new PreferenceError("Edit recap editions and their modules to change recap settings.");
   if (Object.hasOwn(partial, "tts")) validateTtsSettings(partial.tts);
   if (Object.hasOwn(partial, "recap_output_language")) partial.recap_output_language = normalizeRecapOutputLanguage(partial.recap_output_language);
   const youtube = isObject(partial.model_preferences) && partial.model_preferences.youtube_summary;
@@ -85,6 +99,7 @@ export async function patchPreferenceFields(owner: string, group: SettingsGroup,
   try { validateControl(body,settingsPatchSchema(group)); }
   catch (e) { throw new PreferenceError((e as Error).message); }
   const patch = {...(body.settings as Fields)};
+  await rejectEditionPreferenceWrites(owner, patch);
   if (isObject(patch.model_preferences)) {
     const models = {...patch.model_preferences};
     delete models.recap_signal_filter;
@@ -137,6 +152,7 @@ async function preparePreferenceFields(owner: string, patch: Fields, expectedVer
 
 /** Prepare one general profile write, including any widget leaves from a versioned snapshot. */
 export async function prepareGeneralPreferencePatch(owner: string, partial: Fields) {
+  await rejectEditionPreferenceWrites(owner, partial);
   const expectedVersion = partial.expected_version;
   delete partial.expected_version;
   const patch: Fields = {};

@@ -1,19 +1,18 @@
 # Handoff
 
-The fix/classifieds-mobile-menu branch starts at 04c1146a. The commit
-"Use the shared mobile menu on classifieds feeds" addresses issue #141.
+Branch feat/remove-legacy-recap-path is stacked on current main at b5ace87.
+Recap editions own scheduling, prompt composition, email delivery and widget
+placement. Historical digests still display their saved weather and market
+snapshots. Episode briefs retain their own settings.
 
-The Listings workspace introduced a separate inline menu in 1685685. Change
-67b595e1 already contained it, and a030e99d kept it. Opening navigation on
-Dashboard or Listings placed the short menu above the pane and left the
-pane exposed. Index now uses its shared fixed mobile sidebar and backdrop
-for both tabs. The listing views stay in the main pane.
+The reader keeps the Settings tabs, Manage Stories and main-pane classifieds.
+Schedules list the saved editions. Test generation uses the selected edition.
 
-The focused regression cases cover both tabs, including the sidebar position
-and the selected tab while navigation is open. Both failed against the
-previous layout. Frontend typecheck, lint, tests and build passed locally.
-Chromium verified the overlay against All Articles in a dark phone viewport
-and exercised the desktop sidebar with synthetic fixtures. WebKit was
-unavailable locally.
+Local typechecks, builds, API and reader suites, documentation and install
+configuration checks passed. Lint passed with warnings. Desktop and mobile
+browser checks covered edition edits, schedules, historical digests and the
+Listings dashboard. Hosted CI and merge are pending.
 
-Review the pull request after hosted checks pass on its exact head.
+Run the candidate migration job before deploying the edition-only API or
+recap worker. Pause profile creation and legacy settings edits for the final
+review and cutover. Apply the reviewed plan and require a fresh empty dry run.

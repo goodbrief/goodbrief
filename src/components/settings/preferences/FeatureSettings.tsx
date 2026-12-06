@@ -1,7 +1,7 @@
 import { newsletters, legacyRecapFor } from "@/adapters/registry";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { AI_FEATURES, AVAILABLE_MODELS, BUILT_IN_RECAPS, DEFAULT_AI_MODEL } from "@/lib/preferencesApi";
+import { AI_FEATURES, AVAILABLE_MODELS, DEFAULT_AI_MODEL } from "@/lib/preferencesApi";
 import { recapApi, type Edition } from "@/lib/recapModulesApi";
 import { Button } from "@/components/ui/button";
 import { ModelSelect } from "../../ModelSelect";
@@ -64,14 +64,10 @@ export default function FeatureSettings({ prefs, defaults, editions, featureMode
     // preference keys at OpenRouter.
     const SEARCH_FEATURES = ["article_ai_chat", "article_content", "dataset_enrichment"];
     for (const f of AI_FEATURES) {
-      if (f.usesRecapModel) continue;
+      if (f.usesRecapModel || legacyRecapFor(f.id)) continue;
       next[f.id] = !f.nativeOnly && id === "gemini_free_or_search" && SEARCH_FEATURES.includes(f.id)
         ? "~deepseek/deepseek-v4-flash-latest"
         : modelDefaults[f.id] || f.defaultModel;
-    }
-    for (const recap of BUILT_IN_RECAPS) next[recap.id] = modelDefaults[recap.id] || modelDefaults.digest || DEFAULT_AI_MODEL;
-    for (const [recapId, recap] of Object.entries(prefs.recaps ?? {})) {
-      if (recap.isCustom) next[recapId] = modelDefaults[recapId] || modelDefaults.digest || DEFAULT_AI_MODEL;
     }
     for (const { prompt } of newsletters) next[prompt.id] = modelDefaults[prompt.id] || DEFAULT_AI_MODEL;
     setModels((prev) => ({ ...prev, ...next }));
@@ -104,9 +100,8 @@ export default function FeatureSettings({ prefs, defaults, editions, featureMode
         {" "}and <SettingsLink panel="models" sub="fallbacks">review the fallback rules</SettingsLink> for this setup.</p>}
     </details>}
     <p className="text-sm"><SettingsLink panel="recaps" sub="editions">Recap editions</SettingsLink> · <SettingsLink panel="connections" sub="provider-keys">Provider keys</SettingsLink></p>
-    {featureModels && editions.map(e => <EditionModel key={e.id} initial={e} fallback={models[e.key] || modelDefaults[e.key] || modelDefaults.digest || DEFAULT_AI_MODEL} />)}
-    {featureModels && [...(editions.length ? [] : [...BUILT_IN_RECAPS, ...Object.entries(prefs.recaps ?? {}).filter(([, r]) => r.isCustom).map(([id, r]) => ({ id, label: r.label || id }))]),
-    { id: "youtube_summary", label: "YouTube Episode Brief" }, { id: "podcast_summary", label: "Podcast Episode Brief" }].map(({ id, label }) =>
+    {featureModels && editions.map(e => <EditionModel key={e.id} initial={e} fallback={models.digest || modelDefaults.digest || DEFAULT_AI_MODEL} />)}
+    {featureModels && [{ id: "youtube_summary", label: "YouTube Episode Brief" }, { id: "podcast_summary", label: "Podcast Episode Brief" }].map(({ id, label }) =>
       <div key={id}><label className="text-sm font-medium">{label}</label><ModelSelect featureId={id}
         defaultModel={modelDefaults[id] || DEFAULT_AI_MODEL} value={models[id] || modelDefaults[id] || DEFAULT_AI_MODEL}
         onChange={v => setModels(prev => ({ ...prev, [id]: v }))} /></div>)}

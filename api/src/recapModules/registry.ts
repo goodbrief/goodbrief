@@ -24,7 +24,7 @@ const predicateSchema = {anyOf:[
   obj({field:choice([...fields,...recordPaths.map(p=>"record."+p)]),op:choice(ops),value:{anyOf:[str(2048),{type:"number"},bool,{type:"null"},array({anyOf:[str(2048),{type:"number"},bool,{type:"null"}]},100)]}},["field","op"]),
 ]};
 export const bindingSchema = obj({sources:obj({feed_ids:ids,exclude_feed_ids:ids,feed_types:array(choice(feedTypes),feedTypes.length,0,true),placement:choice(["topics","research"])}),
-  claim:choice(["exclusive","shared"]),record_types:array(choice(["article","adapter_record","attachment"]),3,0,true),filter:pred,require_summary:bool},["sources"]);
+  claim:choice(["exclusive","shared"]),record_types:array(choice(["article","adapter_record","attachment"]),3,0,true),filter:pred,include_bound_feed_types:bool,require_summary:bool},["sources"]);
 export const selectorSchema = obj({from:array(choice(imageSources),6,1,true),record_field:choice(recordPaths),host_allow:array({type:"string",maxLength:253,pattern:"^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$"},50,0,true),
   filter:pred,max_per_item:num(1,24),max_total:num(1,48),dedupe:choice(["url","none"]),caption_template:str(1000),mode:choice(["gallery","thumbnails"])},
   ["from","max_per_item","max_total","dedupe","mode"]);

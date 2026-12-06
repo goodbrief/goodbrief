@@ -1,9 +1,10 @@
+import {write} from "./store.js";
 import type { Pool } from "pg";
 import type { MiddlewareHandler } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
 import { articleAttachmentRoutes } from "../routes/articleAttachments.js";
-import { createEdition, createModule } from "./service.js";
+import { insertEdition, createModule } from "./service.js";
 import { digestsRoutes, sendDigestEmail } from "../routes/digests.js";
 import { recapAttachmentPath } from "../lib/recapAttachmentPath.js";
 import { cachedVisuals } from "./imageSelector.js";
@@ -63,7 +64,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("stored newsletter image del
     await insert(6, owner, article, "image/svg+xml");
     await insert(7, owner, article, "image/png", 4 * 1024 * 1024 + 1);
     await insert(8, owner, article, "image/png", png.length, 9);
-    const edition = await createEdition(owner, { key: "morning", label: "Sample edition", email_enabled: true }, "ui");
+    const edition = await write(owner, "ui", store => insertEdition(store, { key: "morning", label: "Sample edition", email_enabled: true }, "ui"));
     await createModule(owner, edition.id, { key: "sample_gallery", title: "Sample gallery",
       kind: "images", renderer: "image_gallery", image_selector: selector,
       inputs: { sources: { feed_types: ["newsletter"] }, record_types: ["article"], claim: "shared" } }, "ui");
@@ -146,7 +147,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("stored newsletter image del
     const ref = { ref: 1, articleId: article, title: "Sample", source: "Sample", url: "" };
     const articles = [{ id: article, feed_type: "newsletter", image_url: "https://example.test/api/storage/cached-image/sample.png" }];
     await sendDigestEmail(owner, "morning", "- Sample [[1]]", [ref], articles, new Date(0), {},
-      "reader@example.com", undefined, undefined, undefined, false, false, []);
+      "reader@example.com", undefined, false, false, []);
     const mail = JSON.parse(send.mock.calls[0][1].body);
     expect(mail.html).not.toContain("<img");
     expect(mail.attachments).toBeUndefined();

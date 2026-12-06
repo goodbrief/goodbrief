@@ -4,6 +4,7 @@ import { http } from "@/lib/http";
 import type { Edition,ModuleInput,ModuleTypeInfo,RecapModule } from "@/lib/recapModulesApi";
 import RecapSections from "./RecapSections";
 
+vi.mock("@/lib/firebase-auth", () => ({}));
 vi.mock("@/lib/http", () => ({ http: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }));
 const base = "/api/recap-modules";
 const editionPath = base + "/editions/sample";
@@ -116,12 +117,20 @@ describe("Recap sections", () => {
     await start(); click("Edit edition"); expect(screen.getByRole("heading", { name: "Edit edition" })).toBeVisible();
     change("Edition label", "Evening edition");
     change("Scheduled hour (0–23)", "18"); fireEvent.click(screen.getByLabelText("Monday")); fireEvent.click(screen.getByLabelText("Send edition by email"));
+    fireEvent.click(screen.getByLabelText("Deduplicate against recent recaps"));
     change("Period mode", "since_last_run"); click("Save edition");
     await waitFor(() => expect(http.patch).toHaveBeenCalledWith(editionPath, {
-      label: "Evening edition", schedule: { hour: 18, days: [1] }, email_enabled: true, period_mode: "since_last_run", expected_version: 3,
+      label: "Evening edition", schedule: { hour: 18, days: [1] }, email_enabled: true, period_mode: "since_last_run", deduplicate: false, expected_version: 3,
     }));
   });
-  it("creates a first edition without changing legacy settings", async () => {
+  it("generates a test for the selected edition", async () => {
+    await start();
+    vi.mocked(http.post).mockResolvedValueOnce({results: [{status: "ok", isTest: true}]});
+    click("Generate test recap");
+    await screen.findByText("Test recap generated.");
+    expect(http.post).toHaveBeenCalledWith("/api/digests/generate", {digestType: sample.key, force: true});
+  });
+  it("creates an edition from an empty list", async () => {
     editions = []; open(); await screen.findByText(/No editions yet/); click("New edition");
     expect(screen.getByRole("heading", { name: "New edition" })).toBeVisible();
     change("Edition label", "Daily edition"); change("Edition key", "daily"); click("Save edition");

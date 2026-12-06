@@ -35,14 +35,16 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap account erasure with 
   it("deletes the owner's modules, editions and history while preserving another owner's rows", async () => {
     const erased = "fixture-erased", kept = "fixture-kept";
     const target = await seed(erased);
+    const erasedEditions = await listEditions(erased);
+    const erasedModules = target.history.revisions.filter(r => r.action === "create_module");
     const other = await seed(kept);
 
     const result = await deleteUserAccount(erased);
-    expect(result.database).toMatchObject({ recap_modules: 1, recap_editions: 1, recap_module_revisions: 2 });
-    expect(await listEditions(erased)).toEqual([]);
+    expect(result.database).toMatchObject({ recap_modules: erasedModules.length, recap_editions: erasedEditions.length, recap_module_revisions: target.history.revisions.length });
+    await expect(listEditions(erased)).rejects.toMatchObject({code: "not_found"});
     await expect(getModule(erased, target.module.id)).rejects.toMatchObject({ code: "not_found" });
     expect((await listRevisions(erased)).revisions).toEqual([]);
-    expect(await listEditions(kept)).toEqual([other.edition]);
+    expect(await listEditions(kept)).toContainEqual(other.edition);
     expect(await getModule(kept, other.module.id)).toEqual(other.module);
     expect(await listRevisions(kept)).toEqual(other.history);
   });

@@ -1,27 +1,21 @@
-import type { UserPreferences } from "../lib/userPreferences.js";
+import { citedImagesModule } from "./defaults.js";
+import { validateModule } from "./validate.js";
 import { fetchStockData,fetchWeatherData,type WeatherData,type StockData } from "../lib/weather-stocks.js";
 import { withRecapAttachments } from "../lib/recapAttachmentImages.js";
 import { cachedVisuals } from "./imageSelector.js";
 import { type RecapVisuals } from "../lib/recapImages.js";
-import { queryOne } from "../lib/db.js";
 import { listModules } from "./service.js";
 import type { RecapEdition,RecapItem } from "./types.js";
 import type { composeRecapPrompt } from "./compose.js";
 
-export async function runtimeEditions(uid:string){
-  if(process.env.RECAP_MODULES==="off")return [];
-  const row=await queryOne<{editions:RecapEdition[]}>("SELECT jsonb_agg(to_jsonb(e)-'user_id' ORDER BY key) AS editions FROM recap_editions e WHERE user_id=$1",[uid]);
-  return row?.editions??[];
-}
-export function editionPreferences(saved:UserPreferences,editions:RecapEdition[]):UserPreferences{
-  if(!editions.length)return saved;
-  return {...saved,recaps:Object.fromEntries(editions.map(e=>[e.key,{label:e.label,enabled:e.enabled,emailEnabled:e.email_enabled,
-    deduplicate:e.deduplicate,periodMode:e.period_mode,schedule:e.schedule,isCustom:true}]))};
-}
-export async function generationEdition(uid:string,key:string,editions:RecapEdition[]){
-  const edition=editions.find(e=>e.key===key);
-  if(edition)return {edition,modules:await listModules(uid,edition.id)};
-  return null;
+/** One-off recaps use the same composer and image renderer without creating a recurring slot. */
+export async function generationEdition(uid: string, key: string, editions: RecapEdition[]) {
+  const edition = editions.find(e => e.key === key);
+  if (edition) return {edition, modules: await listModules(uid, edition.id)};
+  if (key !== "custom") return null;
+  return {edition: {key, label: "Custom recap", enabled: true, email_enabled: false, model: null},
+    modules: [validateModule({key: "main", title: "Main", kind: "prose", renderer: "prose_sections",
+      inputs: {sources: {}, require_summary: false}, always_include: false}), validateModule(citedImagesModule())]};
 }
 export async function moduleVisuals(uid: string, sections: ReturnType<typeof composeRecapPrompt>["imageSections"], pool: RecapItem[]) {
   const images = new Map<string, RecapVisuals>();

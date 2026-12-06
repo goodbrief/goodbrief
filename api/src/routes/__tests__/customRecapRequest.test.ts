@@ -13,6 +13,7 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
 } }));
 import { digestsRoutes } from "../digests.js";
 import {getUserPrefs} from '../../lib/gemini.js';
+vi.mock("../../recapModules/service.js", () => ({listEditions: async () => []}));
 const app = new Hono().route("/api/digests", digestsRoutes);
 const headers = { Authorization: "Bearer user", "Content-Type": "application/json" };
 beforeEach(() => { vi.clearAllMocks(); mocks.rows.mockResolvedValue([]);

@@ -66,17 +66,16 @@ describe('closed user control contract',()=>{
       expect(()=>validateControl(payload,USER_SETTINGS_SCHEMA)).toThrow();
     }
     expect(()=>validateControl({recaps:{morning:{schedule:{hour:25,days:[1]}}}},USER_SETTINGS_SCHEMA)).toThrow();
-    expect(()=>validateControl({tts:{provider:'gemini',voice:'Kore'},recaps:{morning:{schedule:{hour:5,days:[1]}}}},USER_SETTINGS_SCHEMA)).not.toThrow();
-    expect(()=>validateControl({recap_extras:{morning:{stocks:{tickers:['AAPL'],timeframe2:null},weather:{locations:'all'}}},weather:{locations:[{id:'home',city:'Zurich',lat:47.3,lon:8.5}]}},USER_SETTINGS_SCHEMA)).not.toThrow();
+    expect(()=>validateControl({recap_extras:{morning:{weather:{locations:'all'}}}},USER_SETTINGS_SCHEMA)).toThrow();
     expect(()=>validateControl({weather:{locations:[{id:'x',city:'x',lat:91,lon:0}]}},USER_SETTINGS_SCHEMA)).toThrow();
   });
   it('does not return legacy global caps or private preferences',()=>{
     expect(projectSettings({api_keys:{gemini:'secret'},podcast_feed_token:'private',recap_generation_state:{morning:{token:'private'}},llm_caps:{global_daily_tokens:1,own_gemini_daily_calls:5}})).toEqual({llm_caps:{own_gemini_daily_calls:5}});
   });
-  it('exposes recap deduplication through the existing closed user settings contract',()=>{
+  it('rejects retired recap fields and omits them from the aggregate projection',()=>{
     const settings={recaps:{morning:{deduplicate:true},evening:{deduplicate:false}}};
-    expect(()=>validateControl(settings,USER_SETTINGS_SCHEMA)).not.toThrow();
-    expect(projectSettings(settings)).toEqual(settings);
+    expect(()=>validateControl(settings,USER_SETTINGS_SCHEMA)).toThrow();
+    expect(projectSettings(settings)).toEqual({});
     expect(()=>validateControl({recaps:{morning:{deduplicate:'true'}}},USER_SETTINGS_SCHEMA)).toThrow();
   });
   it('validates before loading a route; never accepts an arbitrary endpoint or owner',async()=>{

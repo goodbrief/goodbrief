@@ -64,7 +64,7 @@ describe("legacy widget import", () => {
 
   it("keeps widgets inactive outside daily recaps even when selections match", () => {
     expect(widgets({
-      recaps: { weekly: {} }, recap_extras: { weekly: extras },
+      recaps: { weekly: {isCustom: true} }, recap_extras: { weekly: extras },
       market_watchlist: { tickers: [watched] }, weather: { locations: [place] },
     }, {}, "weekly")).toMatchObject([
       { key: "weather", placement: "after_body", enabled: false }, { key: "markets", placement: "after_body", enabled: false },

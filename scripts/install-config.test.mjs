@@ -258,7 +258,7 @@ test('render keeps the exact hosted OIDC audience and the existing production ed
 });
 
 test('invalid settings fail together, identify each setting and produce no partial output', () => {
-  const bad = { RECAP_MODULES: 'shadow', GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
+  const bad = { GCP_REGION: 'bad', STORY_TASKS_QUEUE: 'bad?', PDF_WORKER_SERVICE: 'Bad', PDF_WORKER_URL: 'https://other.example.com',
     SCHEDULER_SERVICE_ACCOUNT: 'bad', BACKUP_API_ENABLED: 'enabled', STORAGE_BUCKET_AUDIO: '127.0.0.1',
     STORAGE_BUCKET_PARSER_INPUTS: 'goog-example', GCS_BUCKET: 'bad-g00gle-name', API_BASE_URL: 'https://api.example.com/a/..',
     ADDITIONAL_READER_ORIGINS: 'https://reader.example.com,', PROVIDER_KEYS_KMS_KEY: '/key', LLM_DAILY_TOKEN_CAP: 'NaN',
@@ -442,17 +442,9 @@ for path in Path('parser').rglob('*.py'):
   }
 });
 
-test('recap modules default on and render independently of the retired adapter setting', () => {
-  const legacyEnv = { ADAPTER_ENGINE: 'shadow' };
-  const { settings } = JSON.parse(stdout(['print'], legacyEnv));
-  assert.equal(settings.RECAP_MODULES, 'on');
-  assert.ok(!Object.hasOwn(settings, 'ADAPTER_ENGINE'));
-  for (const component of ['api', 'recap-job']) {
-    const args = ['render', '--component', component];
-    assert.equal(stdout(args, legacyEnv), '');
-    for (const mode of ['on', 'off']) {
-      const rendered = parseEnv(stdout(args, { ...legacyEnv, RECAP_MODULES: mode }));
-      assert.deepEqual(rendered, { RECAP_MODULES: mode });
-    }
-  }
+test('retired recap and adapter flags are ignored', () => {
+  const env = { RECAP_MODULES: 'off', ADAPTER_ENGINE: 'shadow' };
+  const { settings } = JSON.parse(stdout(['print'], env));
+  for (const key of Object.keys(env)) assert.ok(!Object.hasOwn(settings, key));
+  for (const component of ['api', 'recap-job']) assert.equal(stdout(['render', '--component', component], env), '');
 });

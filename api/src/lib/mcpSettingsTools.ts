@@ -34,7 +34,7 @@ const groups: [string,SettingsGroup,boolean?][] = [
 ];
 export const settingsWrites = groups.map(([name, group, ai]) => ({
   name, group, ai, schema: settingsPatchSchema(group),
-  description: `Patch the supplied ${group} fields for your account. Pass the version from the settings read. A conflict requires a fresh read.`,
+  description: (group === "email" ? "Update episode brief delivery. Use update_recap_edition for recurring recap email. " : "") + `Patch the supplied ${group} fields for your account. Pass the version from the settings read. A conflict requires a fresh read.`,
 }));
 const reads = new Map<string,SettingsGroup>([
   ["recap_get_weather","weather"],["recap_get_watchlist","watchlist"],["reading_get_navigation","navigation"],

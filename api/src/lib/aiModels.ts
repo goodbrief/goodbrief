@@ -31,9 +31,3 @@ export function getModelPreference(
 ): string {
   return preferences?.model_preferences?.[feature] || fallback;
 }
-
-export function getRecapModelPreference(preferences: UserPreferences, digestType: string): string {
-  return preferences?.model_preferences?.[digestType]
-    || preferences?.model_preferences?.digest
-    || DEFAULT_AI_MODEL;
-}

@@ -1,3 +1,5 @@
+import { http } from "@/lib/http";
+import { assertDigestRunSucceeded, digestRunIsPending, type DigestRunResponse } from "@/lib/api";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,13 +107,17 @@ export default function RecapSections({ feeds, onBack, onClose, mode = "all", fo
         {!editor && mode !== "sections" && <Button variant="outline" disabled={editions.length >= 30} onClick={() => edit({ type: "new-edition" })}>New edition</Button>}
       </div>}
       {loading && !error && <p role="status" className="text-sm">Loading recap settings…</p>}
-      {editions?.length === 0 && !editor && <p className="text-sm">No editions yet. Your scheduled recaps use the legacy settings.</p>}
-      {editor?.type === "new-edition" && editions?.length === 0 && <p className="text-sm">Saving your first edition switches scheduled recaps to the editions listed here. Enable an edition to run it on its schedule.</p>}
+      {editions?.length === 0 && !editor && <p className="text-sm">No editions yet.</p>}
       {editor?.type === "new-edition" && <EditionEditor onCancel={() => edit(null)} onSave={input =>
         void run(async () => { await recapApi.createEdition(input); setSelection(input.key); onEditionChange?.(); }, "Edition created.")} />}
       {selected && modules && editor?.type !== "new-edition" && <>
         {!editor && <div className="flex flex-wrap gap-2">
           {mode !== "sections" && <Button variant="outline" onClick={() => edit({ type: "edition" })}>Edit edition</Button>}
+          {mode !== "sections" && <Button variant="outline" onClick={() => void run(async () => {
+            const result = await http.post<DigestRunResponse>("/api/digests/generate", {digestType: selected.key, force: true});
+            if (digestRunIsPending(result)) setStatus("Test recap queued.");
+            else { assertDigestRunSucceeded(result); setStatus("Test recap generated."); }
+          })}>Generate test recap</Button>}
           <Button variant="outline" onClick={() => showPreview()}>Preview</Button>
           <Button variant="outline" aria-expanded={history} onClick={() => setHistory(!history)}>Version history</Button>
         </div>}

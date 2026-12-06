@@ -387,15 +387,6 @@
       "x-components": ["api"],
       "x-secret": false
     },
-    "RECAP_MODULES": {
-      "type": "string",
-      "enum": ["off", "on"],
-      "default": "on",
-      "description": "Use recap modules for owners with editions. Set off to generate from legacy preferences.",
-      "x-group": "features",
-      "x-components": ["api", "recap-job"],
-      "x-secret": false
-    },
     "EDGE_GATE": {
       "type": "string",
       "enum": ["enforce", "monitor"],

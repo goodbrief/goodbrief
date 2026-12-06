@@ -7,16 +7,10 @@ it("sends just the changed model and prompt in server-merged groups", () => {
     .toEqual({model_preferences:{first:"c"},custom_prompts:{first:""}});
 });
 
-it("preserves an intervening schedule change and a newly added edition on a legacy delivery save", () => {
-  const daily = {enabled:true, emailEnabled:false, schedule:{hour:8,days:[]}};
-  const before = {recaps:{daily}};
-  const latest = {recaps:{daily:{...daily,schedule:{hour:9,days:[1]}}, extra:{enabled:false}}};
-  const patch = preferencePatch(before,{recaps:{daily:{...daily,emailEnabled:true}}});
-  expect(rebaseRecapPatch(patch,before,latest)).toEqual({recaps:{...latest.recaps,daily:{...latest.recaps.daily,emailEnabled:true}}});
-});
-
-it("deletes only the custom edition removed in the draft", () => {
-  const daily = {enabled:true}, removed = {enabled:false,isCustom:true};
-  expect(rebaseRecapPatch({recaps:{daily}},{recaps:{daily,removed}},{recaps:{daily,removed,extra:daily}}))
-    .toEqual({recaps:{daily,extra:daily}});
+it("preserves an intervening episode prompt edit when saving delivery", () => {
+  const previous = {enabled:true, emailEnabled:false, customPrompt:"First"};
+  const before = {youtube_episode_recap: previous};
+  const latest = {youtube_episode_recap: {...previous, customPrompt:"Revised"}};
+  const patch = preferencePatch(before,{youtube_episode_recap: {...previous,emailEnabled:true}});
+  expect(rebaseRecapPatch(patch,before,latest)).toEqual({youtube_episode_recap:{...latest.youtube_episode_recap,emailEnabled:true}});
 });

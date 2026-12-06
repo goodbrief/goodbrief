@@ -1,6 +1,6 @@
 # Recap editions and module history
 
-Apply the additive schema before running the updated API. Profiles with no editions continue using their existing recap preferences. Keep an operator backup of the database before changing its schema.
+Apply the additive schema and migrate every existing profile before serving the edition-only API or running its recap worker. Keep an operator backup of the database before changing its schema.
 
 ## Up
 Use the API version that includes all three new tables in its account-erasure inventory. An older API refuses account deletion when it finds an unrecognized owner table.
@@ -12,7 +12,23 @@ sed -n '/^-- Recap module migration (additive)\./,/^-- End recap module migratio
   psql -X --set ON_ERROR_STOP=on --single-transaction
 ```
 
-Use an authenticated owner session to preview the import with `POST /api/recap-modules/import-legacy` and `{"dry_run":true}`. Review the edition plans and prompt diffs before applying the same request with `dry_run` set to `false`. Repeated imports preserve editions that already exist, including later edits. An optional `seed` supplies local section wording and edition defaults. Keep real seed files and prompt diffs outside public history.
+### Convert remaining profiles
+
+Run the migration entry point from the candidate API image as a standalone job while the previous API and recap worker still serve traffic. Use the application's database identity and connection settings. The job needs no seed, model key or mail provider. Set REVIEWED_DIGEST to the plan digest from the reviewed dry run. Pause legacy settings edits and account creation across the final verification and cutover.
+
+```sh
+node dist/scripts/migrateLegacyRecaps.js
+node dist/scripts/migrateLegacyRecaps.js --apply --plan-digest "$REVIEWED_DIGEST"
+node dist/scripts/migrateLegacyRecaps.js
+```
+
+The first command reads every profile with zero editions. Review the structural JSON, including schedules, delivery, widget counts and prompt diff lengths. All profiles with existing editions are skipped. The digest covers each candidate's identity and complete edition and module configuration. A changed cohort or configuration requires a fresh dry run. Each successful profile commits independently with migration revisions. If a later profile fails, preview the remaining cohort again before retrying. Deploy only after the final dry run returns an empty `accounts` array.
+
+New profiles receive morning and evening editions with daily 07:00 and 17:00 schedules in their effective time zone. Missing saved email and deduplication flags mean off. Per-edition creation, prompt changes, schedules, pauses and delivery now use the edition and module services. The first edition listing or generation also provisions a missing configuration under the profile lock. Existing editions and previously published digests keep their saved contents.
+
+### Per-profile import and widget repair
+
+Use an authenticated owner session to preview the import with `POST /api/recap-modules/import-legacy` and `{"dry_run":true}`. Review the edition plans and prompt diffs before applying the same request with `dry_run` set to `false`. Repeated imports preserve editions that already exist, including later edits. Only the configured installation owner may supply an optional `seed` for section wording and edition defaults. Keep real seed files and prompt diffs outside public history.
 
 For morning and evening editions, an enabled legacy extra becomes an enabled widget only when its selection matches saved weather locations or watchlist tickers. If the legacy watchlist is absent or empty, the markets module starts disabled. Its configuration uses the first nonempty list from saved `market_tickers`, seed tickers, and adapter defaults, so the owner can enable it later. Other editions keep imported widgets disabled because legacy generation only included these extras in daily recaps.
 
@@ -35,7 +51,7 @@ An `explicit` widget uses its saved locations or tickers, including an empty lis
 
 ## Compatibility and down
 
-Set `RECAP_MODULES=off` on both the API and the background recap worker to resume generation from legacy preferences. This switch preserves the edition, module and revision records.
+The previous runtime switch is retired. To roll back application code, restore an edition-aware API and recap worker together and retain the edition tables. Profile preference snapshots do not track subsequent edition edits.
 
 For a schema downgrade, first revert the application or stop all processes using the new tables, including settings endpoints. Export any required module settings and revisions. The following optional transaction deletes those records and removes digest snapshots.
 

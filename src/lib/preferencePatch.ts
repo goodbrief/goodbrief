@@ -15,15 +15,15 @@ export function preferencePatch(before: UserPreferences, after: UserPreferences)
   return patch;
 }
 
-// The legacy route replaces these objects. Edition and delivery editors share them.
-export const sharedRecapGroups = ["recaps", "youtube_episode_recap", "podcast_episode_recap"] as const;
+// Episode settings and delivery editors share these replacement objects.
+export const sharedRecapGroups = ["youtube_episode_recap", "podcast_episode_recap"] as const;
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Apply only the draft's edits onto a fresh copy of the replacement group.
- * Arrays are ordered values. Removing a custom edition is an explicit deletion. */
+ * Arrays are ordered values. */
 function applyEdits(before: unknown, after: unknown, latest: unknown): unknown {
   if (!record(before) || !record(after) || !record(latest)) return after;
   const result = { ...latest };

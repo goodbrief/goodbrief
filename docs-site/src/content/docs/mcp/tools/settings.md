@@ -190,6 +190,9 @@ Replace the input binding with owned sources, filters and a claim policy.
         "filter": {
           "$ref": "#/$defs/predicate"
         },
+        "include_bound_feed_types": {
+          "type": "boolean"
+        },
         "require_summary": {
           "type": "boolean"
         }
@@ -364,7 +367,7 @@ Replace the input binding with owned sources, filters and a claim policy.
 
 </details>
 
-<!-- Discovery fingerprint: c5ae06ce18ddf1496eccfa7dd752541147671721cd31769f0144cbb4040e875b -->
+<!-- Discovery fingerprint: 8836d822711932350ca57198e12b449de2aa60ecab923f93e9b489250321a74b -->
 
 ## create_recap_edition
 
@@ -623,6 +626,9 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
         },
         "filter": {
           "$ref": "#/$defs/predicate"
+        },
+        "include_bound_feed_types": {
+          "type": "boolean"
         },
         "require_summary": {
           "type": "boolean"
@@ -1238,11 +1244,11 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: 840c327dfe682ac16287a21869870d2dd54465e77aafa34974dcac2e329ee62c -->
+<!-- Discovery fingerprint: 063f95a7662e3cbec461ea88cf6ef40e84d9813282e1f2809f31043ec9d049fa -->
 
 ## delete_recap_edition
 
-Remove an edition and its modules. The returned revision can restore them.
+Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.
 
 **Discovery grants** `settings`
 
@@ -1270,7 +1276,7 @@ Remove an edition and its modules. The returned revision can restore them.
 
 </details>
 
-<!-- Discovery fingerprint: 6bc9304dd298393177f1f4716ee0de2d6931e5949f5961fce1eeb8d1b4f888de -->
+<!-- Discovery fingerprint: dc7961330f3e8c9445287904b99c4f188d026b41aae4f25d17aa4c5e3ec5327f -->
 
 ## delete_recap_module
 
@@ -1306,7 +1312,7 @@ Remove a module. The returned revision can restore it.
 
 ## delivery_update_recap_email
 
-Patch the supplied email fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
+Update episode brief delivery. Use update_recap_edition for recurring recap email. Patch the supplied email fields for your account. Pass the version from the settings read. A conflict requires a fresh read.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -1322,20 +1328,6 @@ Patch the supplied email fields for your account. Pass the version from the sett
     "settings": {
       "type": "object",
       "properties": {
-        "recaps": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "emailEnabled": {
-                "type": "boolean"
-              }
-            },
-            "required": [],
-            "additionalProperties": false
-          },
-          "maxProperties": 100
-        },
         "youtube_episode_recap": {
           "type": "object",
           "properties": {
@@ -1376,7 +1368,7 @@ Patch the supplied email fields for your account. Pass the version from the sett
 
 </details>
 
-<!-- Discovery fingerprint: 2039428f726b013e766ec5b1ce8e06fca14525f02db51192cb58297da244c019 -->
+<!-- Discovery fingerprint: bdb344715d45a9de598d5bac72d316f2e99e0f3fcbd1ffff9da8c6e8d748024b -->
 
 ## list_audio_voices
 
@@ -1917,6 +1909,9 @@ Replace the input binding with owned sources, filters and a claim policy.
         "filter": {
           "$ref": "#/$defs/predicate"
         },
+        "include_bound_feed_types": {
+          "type": "boolean"
+        },
         "require_summary": {
           "type": "boolean"
         }
@@ -2091,7 +2086,7 @@ Replace the input binding with owned sources, filters and a claim policy.
 
 </details>
 
-<!-- Discovery fingerprint: ae782d14414af1a61a4f55dfcddc3255a6760f6b1778af6cd8c5a616fb872608 -->
+<!-- Discovery fingerprint: cf41f89bbf13ff0b5c4546902b0094b908ba160e666c97164f3fee95fee72170 -->
 
 ## recap_create_edition
 
@@ -2350,6 +2345,9 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
         },
         "filter": {
           "$ref": "#/$defs/predicate"
+        },
+        "include_bound_feed_types": {
+          "type": "boolean"
         },
         "require_summary": {
           "type": "boolean"
@@ -2965,11 +2963,11 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: 323d8c17fe3ed8750da5754f6651ce00e4401bb68b8f7061cc548804a74df1b2 -->
+<!-- Discovery fingerprint: 8e0be7f8eb462814a524e636f8594c229205db3e93db6129c5140a654484941f -->
 
 ## recap_delete_edition
 
-Remove an edition and its modules. The returned revision can restore them.
+Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.
 
 **Discovery grants** `settings`
 
@@ -2997,7 +2995,7 @@ Remove an edition and its modules. The returned revision can restore them.
 
 </details>
 
-<!-- Discovery fingerprint: 730fc01888b91d9b925facc874718840bd458434aa5245b69985f3fd80cd931c -->
+<!-- Discovery fingerprint: 9977b5058123a558df066df513b7af3a73d3fb85469c0bd365df9ada0112785a -->
 
 ## recap_delete_module
 
@@ -3768,6 +3766,9 @@ Patch supplied module fields, including widget_config, at the version returned b
         "filter": {
           "$ref": "#/$defs/predicate"
         },
+        "include_bound_feed_types": {
+          "type": "boolean"
+        },
         "require_summary": {
           "type": "boolean"
         }
@@ -4383,7 +4384,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: 493f22e6c2d489b935d99f53ba34c5ccf2cab5bc9578507d87842ea84405e03a -->
+<!-- Discovery fingerprint: feb01382ae036c928419c3ad2b87ad1ed742231d129aca445632fa55668d5a6e -->
 
 ## recap_update_watchlist
 
@@ -4460,70 +4461,6 @@ Patch the supplied watchlist fields for your account. Pass the version from the 
           },
           "required": [],
           "additionalProperties": false
-        },
-        "recap_extras": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "stocks": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "tickers": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "all"
-                        ]
-                      },
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "maxLength": 100
-                        },
-                        "maxItems": 100
-                      }
-                    ]
-                  },
-                  "timeframe": {
-                    "type": "string",
-                    "enum": [
-                      "1d",
-                      "1w",
-                      "ytd",
-                      "5y"
-                    ]
-                  },
-                  "timeframe2": {
-                    "anyOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1d",
-                          "1w",
-                          "ytd",
-                          "5y"
-                        ]
-                      }
-                    ]
-                  }
-                },
-                "required": [],
-                "additionalProperties": false
-              }
-            },
-            "required": [],
-            "additionalProperties": false
-          },
-          "maxProperties": 100
         }
       },
       "required": [],
@@ -4545,7 +4482,7 @@ Patch the supplied watchlist fields for your account. Pass the version from the 
 
 </details>
 
-<!-- Discovery fingerprint: 9bc85383e584c1ec5a32141ee6cb5cd3fd765eeff0e0cabd219dc5aeb2bf1c1c -->
+<!-- Discovery fingerprint: b74ee81db6f9944e58df7d06735ca7add08f12cdca14b44082d2b7e0a69db49b -->
 
 ## recap_update_weather
 
@@ -4627,64 +4564,6 @@ Patch the supplied weather fields for your account. Pass the version from the se
           },
           "required": [],
           "additionalProperties": false
-        },
-        "recap_extras": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "weather": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "locations": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "all"
-                        ]
-                      },
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "maxLength": 100
-                        },
-                        "maxItems": 100
-                      }
-                    ]
-                  },
-                  "metrics": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "sunshine",
-                        "precipitation",
-                        "wind",
-                        "uv",
-                        "waterTemp"
-                      ]
-                    },
-                    "maxItems": 5
-                  },
-                  "forecastDays": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 7
-                  }
-                },
-                "required": [],
-                "additionalProperties": false
-              }
-            },
-            "required": [],
-            "additionalProperties": false
-          },
-          "maxProperties": 100
         }
       },
       "required": [],
@@ -4706,7 +4585,7 @@ Patch the supplied weather fields for your account. Pass the version from the se
 
 </details>
 
-<!-- Discovery fingerprint: 2c05bf7d10d6efd47427babca8888b930760400b26b0af9e5235122e58d40856 -->
+<!-- Discovery fingerprint: 13098d217fae8b0c3d5b10d7606056d1cf030e46c9d2c41bc0673a51a1e713dc -->
 
 ## reorder_recap_modules
 
@@ -5139,7 +5018,7 @@ Set a module's prompt snippet, or pass null to clear it.
 
 ## settings_update
 
-Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied fields merge within their group. Arrays replace the saved list. market_tickers edits the canonical watchlist. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving.
+Update personal models, prompts, budgets, transcription and audio preferences. Use update_recap_edition for scheduled delivery and set_recap_module_prompt for edition instructions. Supported keys: theme, colorMode, model_preferences, custom_prompts, time_zone, recap_output_language, recap_source_filters, youtube_episode_recap, podcast_episode_recap, podcast_stt, tts, ai_fallback, llm_caps, top_stories_enabled, weather, market_tickers.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -5199,76 +5078,6 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
               "type": "null"
             }
           ]
-        },
-        "recaps": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "enabled": {
-                "type": "boolean"
-              },
-              "emailEnabled": {
-                "type": "boolean"
-              },
-              "deduplicate": {
-                "type": "boolean"
-              },
-              "customPrompt": {
-                "type": "string",
-                "maxLength": 20000
-              },
-              "label": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 2000
-              },
-              "isCustom": {
-                "type": "boolean"
-              },
-              "digestType": {
-                "type": "string",
-                "maxLength": 100
-              },
-              "periodMode": {
-                "type": "string",
-                "enum": [
-                  "default",
-                  "since_last_run"
-                ]
-              },
-              "schedule": {
-                "type": "object",
-                "properties": {
-                  "hour": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 23
-                  },
-                  "days": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 6
-                    },
-                    "maxItems": 7
-                  }
-                },
-                "required": [
-                  "hour",
-                  "days"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [],
-            "additionalProperties": false
-          },
-          "maxProperties": 100
         },
         "recap_output_language": {
           "type": "string",
@@ -5469,217 +5278,6 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
         "top_stories_enabled": {
           "type": "boolean"
         },
-        "recap_extras": {
-          "type": "object",
-          "properties": {
-            "morning": {
-              "type": "object",
-              "properties": {
-                "weather": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "locations": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "metrics": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "sunshine",
-                          "precipitation",
-                          "wind",
-                          "uv",
-                          "waterTemp"
-                        ]
-                      },
-                      "maxItems": 5
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                },
-                "stocks": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "tickers": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "timeframe": {
-                      "type": "string",
-                      "enum": [
-                        "1d",
-                        "1w",
-                        "ytd",
-                        "5y"
-                      ]
-                    },
-                    "timeframe2": {
-                      "anyOf": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1d",
-                            "1w",
-                            "ytd",
-                            "5y"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            },
-            "evening": {
-              "type": "object",
-              "properties": {
-                "weather": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "locations": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "metrics": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "sunshine",
-                          "precipitation",
-                          "wind",
-                          "uv",
-                          "waterTemp"
-                        ]
-                      },
-                      "maxItems": 5
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                },
-                "stocks": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "tickers": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "timeframe": {
-                      "type": "string",
-                      "enum": [
-                        "1d",
-                        "1w",
-                        "ytd",
-                        "5y"
-                      ]
-                    },
-                    "timeframe2": {
-                      "anyOf": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1d",
-                            "1w",
-                            "ytd",
-                            "5y"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
         "weather": {
           "type": "object",
           "properties": {
@@ -5780,7 +5378,7 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
 
 </details>
 
-<!-- Discovery fingerprint: 7b2518316be9172d9345c1f30c70435fb1b5bf61b28155b80459bc5bd9fb5a72 -->
+<!-- Discovery fingerprint: a896a8f9eb2b6e17b9d08ce8c3fa6965e0acb5b7ba0bb464198785de6de7b1ff -->
 
 ## source_update_inbox
 
@@ -6238,6 +5836,9 @@ Patch supplied module fields, including widget_config, at the version returned b
         "filter": {
           "$ref": "#/$defs/predicate"
         },
+        "include_bound_feed_types": {
+          "type": "boolean"
+        },
         "require_summary": {
           "type": "boolean"
         }
@@ -6853,11 +6454,11 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: 4140d64b7314dc10061ff969f042422b8d3b3d9f273f4cc3b65b9b8c4769b5da -->
+<!-- Discovery fingerprint: 7b1454f5ccdb7a9906148494179e69ee299dc834b17b25fb879a29a67615ec35 -->
 
 ## update_user_settings
 
-Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied fields merge within their group. Arrays replace the saved list. market_tickers edits the canonical watchlist. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (Europe/Zurich). Changes can affect future paid runs. No generation or email is triggered by saving. Deprecated for one release. Use settings_update.
+Update personal models, prompts, budgets, transcription and audio preferences. Use update_recap_edition for scheduled delivery and set_recap_module_prompt for edition instructions. Supported keys: theme, colorMode, model_preferences, custom_prompts, time_zone, recap_output_language, recap_source_filters, youtube_episode_recap, podcast_episode_recap, podcast_stt, tts, ai_fallback, llm_caps, top_stories_enabled, weather, market_tickers. Deprecated for one release. Use settings_update.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -6917,76 +6518,6 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
               "type": "null"
             }
           ]
-        },
-        "recaps": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "enabled": {
-                "type": "boolean"
-              },
-              "emailEnabled": {
-                "type": "boolean"
-              },
-              "deduplicate": {
-                "type": "boolean"
-              },
-              "customPrompt": {
-                "type": "string",
-                "maxLength": 20000
-              },
-              "label": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 2000
-              },
-              "isCustom": {
-                "type": "boolean"
-              },
-              "digestType": {
-                "type": "string",
-                "maxLength": 100
-              },
-              "periodMode": {
-                "type": "string",
-                "enum": [
-                  "default",
-                  "since_last_run"
-                ]
-              },
-              "schedule": {
-                "type": "object",
-                "properties": {
-                  "hour": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 23
-                  },
-                  "days": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 6
-                    },
-                    "maxItems": 7
-                  }
-                },
-                "required": [
-                  "hour",
-                  "days"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [],
-            "additionalProperties": false
-          },
-          "maxProperties": 100
         },
         "recap_output_language": {
           "type": "string",
@@ -7187,217 +6718,6 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
         "top_stories_enabled": {
           "type": "boolean"
         },
-        "recap_extras": {
-          "type": "object",
-          "properties": {
-            "morning": {
-              "type": "object",
-              "properties": {
-                "weather": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "locations": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "metrics": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "sunshine",
-                          "precipitation",
-                          "wind",
-                          "uv",
-                          "waterTemp"
-                        ]
-                      },
-                      "maxItems": 5
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                },
-                "stocks": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "tickers": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "timeframe": {
-                      "type": "string",
-                      "enum": [
-                        "1d",
-                        "1w",
-                        "ytd",
-                        "5y"
-                      ]
-                    },
-                    "timeframe2": {
-                      "anyOf": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1d",
-                            "1w",
-                            "ytd",
-                            "5y"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            },
-            "evening": {
-              "type": "object",
-              "properties": {
-                "weather": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "locations": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "metrics": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "sunshine",
-                          "precipitation",
-                          "wind",
-                          "uv",
-                          "waterTemp"
-                        ]
-                      },
-                      "maxItems": 5
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                },
-                "stocks": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "tickers": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "all"
-                          ]
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100
-                          },
-                          "maxItems": 100
-                        }
-                      ]
-                    },
-                    "timeframe": {
-                      "type": "string",
-                      "enum": [
-                        "1d",
-                        "1w",
-                        "ytd",
-                        "5y"
-                      ]
-                    },
-                    "timeframe2": {
-                      "anyOf": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1d",
-                            "1w",
-                            "ytd",
-                            "5y"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [],
-                  "additionalProperties": false
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
         "weather": {
           "type": "object",
           "properties": {
@@ -7498,4 +6818,4 @@ Update personal models, prompts, budgets, recap schedules/delivery, transcriptio
 
 </details>
 
-<!-- Discovery fingerprint: b8195276eb7bd18cfed65553703f7b076c206af6f8e45b9c35ee23035ca4f55c -->
+<!-- Discovery fingerprint: 7cdafc14001f0c15be310ccf2bbb8a5e71ce0dd5e662dcebe450ce44a70c5e11 -->

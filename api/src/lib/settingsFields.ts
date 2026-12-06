@@ -1,4 +1,6 @@
-import { array, boolean, choice, integer, object, record, string, USER_SETTINGS_SCHEMA, type Schema } from "./mcpControlSchema.js";
+import { array, boolean, choice, object, record, string, USER_SETTINGS_SCHEMA, type Schema } from "./mcpControlSchema.js";
+
+export const editionPreferenceMessage = "Edit the recap edition for its model and its main module for the prompt.";
 
 const legacy = USER_SETTINGS_SCHEMA.properties!;
 const timeframe = choice("1d", "1w", "ytd", "5y");
@@ -6,8 +8,6 @@ const weather = object({...legacy.weather.properties, activeLocationId: string(1
 const ticker = object({symbol: string(40), label: string(120), type: string(40),
   offHoursMode: choice("auto", "off", "custom"), futuresSymbol: string(40)}, ["symbol","label","type"]);
 const watchlist = object({tickers: array(ticker,50), timeframe, showMinMax: boolean});
-const extras = legacy.recap_extras.properties!.morning.properties!;
-const weatherExtras = object({...extras.weather.properties, forecastDays: integer(1,7)});
 // The general PATCH also accepts the older single-location and untyped ticker shapes.
 const location = weather.properties!.locations.items!.properties!;
 const httpTickers = array(object(ticker.properties!, ["symbol", "label"]), 50);
@@ -15,7 +15,6 @@ export const widgetPreferenceSchema = object({
   weather: object({...weather.properties, city: location.city, lat: location.lat, lon: location.lon}),
   market_watchlist: object({...watchlist.properties, tickers: httpTickers}),
   market_tickers: httpTickers,
-  recap_extras: record(object({weather: weatherExtras, stocks: extras.stocks})),
 });
 const email = object({emailEnabled: boolean});
 const navigation = object(Object.fromEntries(["navOrder","navHidden","collapsedCategories"].map(key => [key,array(string(160),100)])));
@@ -24,11 +23,11 @@ const allModels = object({model_preferences: legacy.model_preferences, custom_pr
   llm_caps: legacy.llm_caps, ai_fallback: legacy.ai_fallback});
 export const settingsGroups = {
   legacy: USER_SETTINGS_SCHEMA,
-  weather: object({weather, recap_extras: record(object({weather:weatherExtras}))}),
-  watchlist: object({market_watchlist: watchlist, recap_extras: record(object({stocks:extras.stocks}))}),
+  weather: object({weather}),
+  watchlist: object({market_watchlist: watchlist}),
   navigation: object({sidebar_sections:navigation, top_stories_enabled:boolean}),
   appearance: object({theme:legacy.theme, colorMode:legacy.colorMode}),
-  email: object({recaps:record(email), youtube_episode_recap:email, podcast_episode_recap:email}),
+  email: object({youtube_episode_recap:email, podcast_episode_recap:email}),
   models: allModels,
   preferences: object({model_preferences: legacy.model_preferences}),
   caps: object({llm_caps: legacy.llm_caps}),

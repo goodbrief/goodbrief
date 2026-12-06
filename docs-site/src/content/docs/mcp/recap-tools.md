@@ -19,7 +19,7 @@ Each call requires the OAuth scope `settings:read`. The preview can expose match
 | `preview_recap_edition` · `recap_preview_edition` | `{"edition_id":"sample_digest","window":{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z"}}` | Composed system prompt, bounded user message, prompt diff, match counts, sample titles, widget configurations, rendered blocks and status notes |
 | `list_recap_revisions` · `recap_list_revisions` | `{"edition_id":"<id-10>"}` | `revisions` and `next_cursor`. Optional edition and module filters take UUIDs. Return the cursor on the next call until it is null. |
 
-To compare an edit, supply both `edition_id` and a complete `draft` to preview. To try an unsaved edition, omit the ID. For example, `{"draft":{"edition":{"key":"sample_digest","label":"Sample digest"},"modules":[]}}` previews a new edition against the legacy prompt. Preview makes no model call and saves no edition, revision or digest. Normal MCP usage accounting still applies.
+To compare an edit, supply both `edition_id` and a complete `draft` to preview. To try an unsaved edition, omit the ID. For example, `{"draft":{"edition":{"key":"sample_digest","label":"Sample digest"},"modules":[]}}` previews a new edition against the default module-composed prompt. Preview makes no model call and saves no edition, revision or digest. Normal MCP usage accounting still applies.
 
 ## Write tools
 
@@ -39,6 +39,8 @@ Each call requires the `settings` edit category. The authenticated OAuth client 
 | `set_recap_module_prompt` · `recap_set_module_prompt` | `{"module_id":"<id-21>","prompt_snippet":"List the open questions."}` | Updated module. Pass null to clear the snippet. |
 | `set_recap_module_image_selector` · `recap_set_module_image_selector` | `{"module_id":"<id-23>","image_selector":{"from":["content_images"],"mode":"gallery","dedupe":"url","max_per_item":4,"max_total":12}}` | Updated images module. Mode must agree with its renderer. |
 | `rollback_recap_revision` · `recap_rollback_revision` | `{"revision_id":"<id-31>"}` | New revision recording restoration of the chosen before state |
+
+Disable the final edition to pause all scheduled recaps.
 
 ## Error responses
 

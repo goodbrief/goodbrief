@@ -4,7 +4,7 @@ import { appendRecapOutputLanguage } from "../lib/recapLanguage.js";
 import { xRecapAttributionRule } from "../lib/xAttribution.js";
 import type { RecapItem } from "./types.js";
 
-export interface PromptContext {language?:string; deduplication?:{system:string;context:string}|null; user?:string; defaultPrompt?:string}
+export interface PromptContext {language?:string; deduplication?:{system:string;context:string}|null; user?:string; focusPrompt?:string}
 export function completeSummary(a:RecapItem) {
   return !!a.ai_summary && (a.feed_type!=="podcast"||a.podcast_transcript_status==="complete");
 }

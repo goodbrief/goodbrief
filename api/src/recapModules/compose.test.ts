@@ -17,7 +17,7 @@ describe("legacy shadow equivalence",()=>{
     const [plan]=planLegacy(prefs,[]);
     const result=composeRecapPrompt(plan.edition,plan.modules,pool);
     const withoutFraming=result.system.replace(/\n\n[^\n]+ \(section "[^"]+", placement after_body\):\n/g,"\n");
-    const expected=customPrompt?[customPrompt,YOUTUBE_RULE,PODCAST_RULE,PREDICTION_RULE].join("\n"):DEFAULT_PROMPTS.morning;
+    const expected=customPrompt || DEFAULT_PROMPTS.morning;
     expect(withoutFraming).toBe(appendRecapOutputLanguage(expected+CITATION_CONTRACT+BULLET_EMOJI_RULE,undefined));
   });
   it("keeps an imported research policy exactly once at its legacy position",()=>{

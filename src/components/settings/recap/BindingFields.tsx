@@ -70,6 +70,10 @@ export default function BindingFields({ value, onChange, feeds }: {
         </select></label>)}
         {!filtered.length && <p className="text-sm text-muted-foreground">No matching feeds.</p>}
       </div>
+      {!!sources.feed_ids?.length && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!!value.include_bound_feed_types} onChange={e => onChange({...value, include_bound_feed_types: e.target.checked})} />
+        Include the selected feeds even when their source type is off
+      </label>}
       <MultiChoice label="Feed types" options={feedTypes} selected={sources.feed_types} onChange={feed_types => setSources({ feed_types: feed_types.length ? feed_types : undefined })} />
       <MultiChoice label="Record types" options={recordTypes} selected={value.record_types} onChange={record_types => onChange({ ...value, record_types: record_types.length ? record_types : undefined })} />
       <div className="grid gap-3 sm:grid-cols-2">

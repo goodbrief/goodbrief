@@ -56,17 +56,12 @@ export function validateControl(value:unknown,schema:Schema,path='arguments'): v
   }
 }
 const episode=object({enabled:boolean,emailEnabled:boolean,customPrompt:string(20000)});
-const recap=object({enabled:boolean,emailEnabled:boolean,deduplicate:boolean,customPrompt:string(20000),label:string(200),description:string(2000),
-  isCustom:boolean,digestType:string(100),periodMode:choice('default','since_last_run'),schedule:object({hour:integer(0,23),days:array(integer(0,6),7)},['hour','days'])});
-const selection:Schema={anyOf:[choice('all'),array(string(100))]};
-const extras=object({weather:object({enabled:boolean,locations:selection,metrics:array(choice('sunshine','precipitation','wind','uv','waterTemp'),5)}),
-  stocks:object({enabled:boolean,tickers:selection,timeframe:choice('1d','1w','ytd','5y'),timeframe2:{anyOf:[{type:'null'},choice('1d','1w','ytd','5y')]}})});
 export const APPEARANCE_SCHEMA=object({theme:choice('standard','bloomberg','apple','swiss'),colorMode:choice('system','light','dark')});
 export const USER_SETTINGS_SCHEMA=object({
   ...APPEARANCE_SCHEMA.properties,
   model_preferences:record(string(160)),custom_prompts:record(string(20000)),
   time_zone:{format:"iana-time-zone", anyOf:[string(128),{type:"null"}]},
-  recaps:record(recap),recap_output_language:string(40),
+  recap_output_language:string(40),
   recap_source_filters:object({...Object.fromEntries(['rss','newsletters','youtube','podcasts','publications','agent_news','stories','unprocessed_youtube','unprocessed_podcasts','crawlers','polymarket','bookmarks','notes'].map(k=>[`include_${k}`,boolean])),include_x:choice('all','none','custom'),x_recap_feed_ids:array(uuid)}),
   youtube_episode_recap:episode,podcast_episode_recap:episode,
   podcast_stt:object({provider:choice('xai','gemini','openrouter'),model:string(160)}),
@@ -74,7 +69,6 @@ export const USER_SETTINGS_SCHEMA=object({
   ai_fallback:object({gemini_paid_on_429:boolean,openrouter_on_429:boolean,openrouter_model:string(160)}),
   llm_caps:object(Object.fromEntries(['own_gemini_daily_tokens','own_gemini_daily_calls','own_openrouter_daily_tokens','own_openrouter_daily_calls','own_xai_daily_calls'].map(k=>[k,integer(0,1000000000)]))),
   top_stories_enabled:boolean,
-  recap_extras:object({morning:extras,evening:extras}),
   weather:object({locations:array(object({id:string(100),city:string(200),lat:number(-90,90),lon:number(-180,180),waterTemp:object({type:choice('marine','alplakes'),lake:string(100)})},['id','city','lat','lon']),20)}),
   market_tickers:array(object({symbol:string(40),label:string(120)},['symbol','label']),50),
 });

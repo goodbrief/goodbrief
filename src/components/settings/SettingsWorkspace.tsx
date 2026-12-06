@@ -121,7 +121,7 @@ export default function SettingsWorkspace({ panel, feeds, tags, stories, onFeeds
       if (section === "editions") content = <Editions page={recapPage === "#audio" ? "audio" : recapPage === "#schedules" ? "schedules" : "editions"} feeds={feeds} stories={stories} onClose={close} onBack={back} />;
       else if (recapPage === "#weather") content = <Weather editor expanded={false} onToggle={showSections} />;
       else if (recapPage === "#watchlist") content = <Watchlist editor expanded={false} onToggle={showSections} onCloseEditor={showSections} feeds={feeds} onFeedsChanged={changed} />;
-      else content = <div className="min-h-0 flex-1 overflow-y-auto"><RecapSections mode="sections" feeds={feeds} onBack={back} onClose={close} />{form("legacy-widgets")}</div>;
+      else content = <div className="min-h-0 flex-1 overflow-y-auto"><RecapSections mode="sections" feeds={feeds} onBack={back} onClose={close} /></div>;
       break;
     case "sources":
       switch (section) {

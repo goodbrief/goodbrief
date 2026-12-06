@@ -1,20 +1,16 @@
 import type { Feed } from "@/types/rss";
 import { DEFAULT_SCHEDULE, formatScheduleConfig, type ScheduleConfig } from "../../SchedulePicker";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
-import { legacyRecapFor } from "@/adapters/registry";
 import SettingsSectionBody from "../../settings/SettingsSectionBody";
-import { Newspaper, Info, Clock, Sparkles, Globe } from "lucide-react";
-import { builtInRecaps } from "@/lib/preferencesApi";
+import { Info, Clock, Sparkles, Globe } from "lucide-react";
 import { formatStorySchedule } from "@/lib/storySchedule";
 import type { EditorData } from "./PreferenceForm";
 import SettingsLink from "../SettingsLink";
 import type { Story } from "@/types/stories";
 import type { Edition } from "@/lib/recapModulesApi";
-import { legacyEditions, formatSchedule } from "./legacyEditions";
-export default function Schedules({ prefs, feeds, stories, editions }: EditorData & { feeds: Feed[]; stories: Story[]; editions: Edition[] }) {
+import { formatSchedule } from "./formatSchedule";
+export default function Schedules({ feeds, stories, editions }: EditorData & { feeds: Feed[]; stories: Story[]; editions: Edition[] }) {
   const { zone, displayZone: timeZone } = useReaderTimeZone();
-  const recaps = legacyEditions(prefs);
-  const podcastEpisodeRecap = prefs.podcast_episode_recap ?? { enabled: true };
   return <SettingsSectionBody>
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">All automated schedules — system-wide and your personalized ones.</p>
@@ -55,64 +51,7 @@ export default function Schedules({ prefs, feeds, stories, editions }: EditorDat
 
 
       <p><SettingsLink panel="sources" sub="monitoring">Story monitoring</SettingsLink></p>
-      {editions.length ? <section><h3>Edition schedules</h3>{editions.map(e => <p key={e.id}>{e.label} · {e.enabled && e.schedule ? formatSchedule(e.schedule, zone) : "Disabled"}</p>)}</section> : <>
-        {/* Built-in digests */}
-        <div className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-            <Newspaper className="w-3 h-3" /> Scheduled News Recaps
-          </h3>
-          <p className="text-[11px] text-muted-foreground/70 -mt-1">Morning, evening, and topical summaries across eligible sources. Checked hourly and run at their configured schedule.</p>
-          {builtInRecaps(zone).map((recap) => {
-            const config = recaps[recap.id] || { enabled: recap.defaultEnabled };
-            const schedule = (config.schedule ?? { hour: recap.id === "morning" ? 7 : recap.id === "evening" ? 17 : 14, days: legacyRecapFor(recap.id)?.days ?? [] });
-            return (
-              <div key={recap.id} className="flex items-center gap-3 py-3 border-b border-border">
-                <div className={`w-2 h-2 rounded-full flex-shrink-0 ${config.enabled ? "bg-primary" : "bg-muted-foreground/30"}`} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium">{recap.label}</p>
-                  <p className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    {config.enabled ? formatSchedule(schedule, zone) : "Disabled"}
-                  </p>
-                </div>
-                <SettingsLink panel="recaps" sub="editions">Edit</SettingsLink>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-3 py-3 border-b border-border">
-          <div className={`w-2 h-2 rounded-full ${podcastEpisodeRecap.enabled ? "bg-primary" : "bg-muted-foreground/30"}`} />
-          <div className="flex-1"><p className="text-sm font-medium">🎙️ Podcast Episode Briefs</p><p className="text-xs text-muted-foreground">Event-driven after transcription · {podcastEpisodeRecap.enabled ? "Enabled" : "Disabled"}</p></div>
-          <SettingsLink panel="recaps" sub="editions">Edit</SettingsLink>
-        </div>
-
-        {/* Custom recap schedules */}
-        {Object.entries(recaps).filter(([, v]) => v.isCustom).length > 0 && (
-          <div className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3" /> Custom Recaps
-            </h3>
-            {Object.entries(recaps).filter(([, v]) => v.isCustom).map(([id, config]) => {
-              const schedule = config.schedule ?? { hour: 8, days: [] };
-              return (
-                <div key={id} className="flex items-center gap-3 py-3 border-b border-border">
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${config.enabled ? "bg-primary" : "bg-muted-foreground/30"}`} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium">{config.label || id}</p>
-                    <p className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {config.enabled ? formatSchedule(schedule, zone) : "Disabled"}
-                    </p>
-                  </div>
-                  <SettingsLink panel="recaps" sub="editions">Edit</SettingsLink>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-      </>}
+      <section><h3>Edition schedules</h3>{editions.map(e => <p key={e.id}>{e.label} · {e.enabled && e.schedule ? formatSchedule(e.schedule, zone) : "Disabled"}</p>)}</section>
       {/* Active crawlers */}
       {feeds.filter(f => f.feedType === "crawler" && !f.extractionConfig?.paused).length > 0 && (
         <div className="space-y-2">

@@ -1669,6 +1669,9 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                   "filter": {
                     "$ref": "#/$defs/predicate"
                   },
+                  "include_bound_feed_types": {
+                    "type": "boolean"
+                  },
                   "require_summary": {
                     "type": "boolean"
                   }
@@ -2295,7 +2298,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: 50cfa475a6eaa1400519e773a3b19ff40723b8ee1bcd49c33eb4fea3eacc3d56 -->
+<!-- Discovery fingerprint: a490894d7dd6fec9341a9753a535cbe6361d1e83c998ade0e4b50918d8deaed9 -->
 
 ## reading_get_history
 
@@ -2843,6 +2846,9 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                   "filter": {
                     "$ref": "#/$defs/predicate"
                   },
+                  "include_bound_feed_types": {
+                    "type": "boolean"
+                  },
                   "require_summary": {
                     "type": "boolean"
                   }
@@ -3469,7 +3475,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: ead38da6b0f4b66a54d32094aeba62e07e8247c7a27d94bfbb2af67320232a9b -->
+<!-- Discovery fingerprint: e70f13bd13cf660168c16ffdb4cb69c082ada4ab80f1c07896418732ed919e47 -->
 
 ## search
 

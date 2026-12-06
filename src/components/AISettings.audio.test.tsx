@@ -126,56 +126,6 @@ describe("Audio tab integration", () => {
   });
 });
 
-describe("Recap novelty settings", () => {
-  it("clearly identifies manual generation as a test, with no schedule update",async()=>{
-    vi.mocked(http.post).mockResolvedValue({results:[{status:"ok",isTest:true}]});
-    open("recaps");
-    fireEvent.click(await screen.findByRole("button",{name:"Generate test for ☀️ Morning Briefing"}));
-    await waitFor(()=>expect(http.post).toHaveBeenCalledWith("/api/digests/generate",{digestType:"morning",force:true}));
-    expect(saveUserPreferences).not.toHaveBeenCalled();
-  });
-  it("defaults off without autosaving and describes the comparison where it is controlled", async () => {
-    open("recaps");
-    fireEvent.click(await screen.findByRole("button", { name: "☀️ Morning Briefing settings" }));
-    const toggle = screen.getByRole("switch", { name: "Skip news already covered" });
-    expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/Compare with your two latest morning\/evening recaps/)).toBeInTheDocument();
-    expect(saveUserPreferences).not.toHaveBeenCalled();
-  });
-  it("loads saved choices, preserves the existing coverage mode, and saves morning/evening independently", async () => {
-    vi.mocked(fetchAISettingsPreferences).mockResolvedValue({ recaps: {
-      morning: { enabled: true, deduplicate: true, periodMode: "since_last_run", customPrompt: "Keep my format" },
-      evening: { enabled: true, deduplicate: false },
-    } });
-    open("recaps");
-    fireEvent.click(await screen.findByRole("button", { name: "☀️ Morning Briefing settings" }));
-    expect(screen.getByRole("switch", { name: "Skip news already covered" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "🌙 Evening Recap settings" }));
-    const evening = screen.getByRole("switch", { name: "Skip news already covered" });
-    expect(evening).not.toBeChecked();
-    fireEvent.click(evening);
-
-    expect(screen.getByRole("switch", { name: "Skip news already covered" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await waitFor(() => expect(saveUserPreferences).toHaveBeenCalledWith(expect.objectContaining({ recaps: expect.objectContaining({
-      morning: expect.objectContaining({ deduplicate: true, periodMode: "since_last_run", customPrompt: "Keep my format" }),
-      evening: expect.objectContaining({ deduplicate: true }),
-    }) })));
-  });
-  it("can turn an existing opt-in off without changing the other recap", async () => {
-    vi.mocked(fetchAISettingsPreferences).mockResolvedValue({ recaps: {
-      morning: { enabled: true, deduplicate: true }, evening: { enabled: true, deduplicate: true },
-    } });
-    open("recaps");
-    fireEvent.click(await screen.findByRole("button", { name: "☀️ Morning Briefing settings" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Skip news already covered" }));
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await waitFor(() => expect(saveUserPreferences).toHaveBeenCalledWith(expect.objectContaining({ recaps: expect.objectContaining({
-      morning: expect.objectContaining({ deduplicate: false }), evening: expect.objectContaining({ deduplicate: true }),
-    }) })));
-  });
-});
-
 describe("Settings write ownership", () => {
   function visit(search: string) {
     return render(<MemoryRouter initialEntries={[search]}><AppRouteProvider><Host/></AppRouteProvider></MemoryRouter>);

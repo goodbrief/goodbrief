@@ -1,3 +1,4 @@
+vi.mock("../lib/llmCredentials.js", async original => ({...await original(), OWNER_USER_ID: "synthetic-edition-owner"}));
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";

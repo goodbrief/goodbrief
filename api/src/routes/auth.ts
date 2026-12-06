@@ -1,3 +1,4 @@
+import { listEditions } from "../recapModules/service.js";
 import { readerOrigin } from "../lib/publicOrigins.js";
 import { noticeMissingSignupMail, signupMailKey, signupRequestMail } from "../lib/signupMail.js";
 import { requiredEnv } from "../lib/deploymentEnv.js";
@@ -269,7 +270,7 @@ authRoutes.post("/key-coverage-test", requireAuth, async (c) => {
     const { callLLM, resolveProvider } = await import("../lib/llm.js");
     const { callGeminiStream, getModelPref, getUserPrefs } = await import("../lib/gemini.js");
     const { LLMKeyRequiredError, resolveGeminiQuotaFallbacks, resolveLLMCredential } = await import("../lib/llmCredentials.js");
-    const { getRecapModelPreference } = await import("../lib/aiModels.js");
+    const { getModelPreference } = await import("../lib/aiModels.js");
     const [prefs, articleChatModel, articleContentModel, enrichmentModel, ytModel, podcastModel] = await Promise.all([
       getUserPrefs(userId),
       getModelPref(userId, "article_ai_chat"),
@@ -307,9 +308,10 @@ authRoutes.post("/key-coverage-test", requireAuth, async (c) => {
       }
     };
     const ping = [{ role: "user" as const, content: "Reply with exactly: OK" }];
-    const textModels = [...new Set(["morning", "evening"].map((kind) =>
-      getRecapModelPreference(prefs, kind),
-    ))];
+    const editions = await listEditions(userId);
+    const textModels = [...new Set(editions.filter(e => e.key === "morning" || e.key === "evening")
+      .map(e => e.model || getModelPreference(prefs, "digest")))];
+    if (!textModels.length) textModels.push(getModelPreference(prefs, "digest"));
     const groundedModels = [
       ["article chat", articleChatModel],
       ["article summary", articleContentModel],
@@ -447,9 +449,9 @@ authRoutes.post("/key-coverage-test", requireAuth, async (c) => {
       capability: CoverageCapability;
       opts?: { provider?: "gemini" | "openrouter" | "xai"; allowOpenRouterFallback?: boolean };
     }[] = [
-      ...textModels.map((model, index) => ({
+      ...textModels.map(model => ({
         group: "text" as const,
-        label: textModels.length === 1 ? "Scheduled recaps" : `${index === 0 ? "Morning" : "Evening"} recap`,
+        label: "Scheduled recaps",
         model,
         capability: "standard" as const,
       })),
@@ -698,7 +700,10 @@ authRoutes.post("/profile", requireAuthUnverified, async (c) => {
       [userId, display_name || "User", signupAt],
     );
 
-    if (created.rowCount === 1) console.log("profile-create", { audit_id: deletionAuditId(userId) });
+    if (created.rowCount === 1) {
+      await listEditions(userId);
+      console.log("profile-create", { audit_id: deletionAuditId(userId) });
+    }
 
     // Admin approval email is sent later, after the user verifies their email
     // (see approval-status endpoint)
@@ -731,7 +736,10 @@ authRoutes.get("/approval-status", requireAuthUnverified, async (c) => {
        ON CONFLICT (user_id) DO NOTHING`,
       [userId, (userEmail ? userEmail.split("@")[0] : "User"), signupAt],
     );
-    if (created.rowCount === 1) console.log("profile-create", { audit_id: deletionAuditId(userId) });
+    if (created.rowCount === 1) {
+      await listEditions(userId);
+      console.log("profile-create", { audit_id: deletionAuditId(userId) });
+    }
     profile = await queryOne(
       `SELECT approved, approval_expires_at, approval_email_sent, display_name, created_at,
               NULLIF(preferences->'api_keys'->>'gemini', '') IS NOT NULL AS has_gemini_key,

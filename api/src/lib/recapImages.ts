@@ -1,12 +1,8 @@
-import type { RecapArticle } from "./recapCandidates.js";
-import { suppliedPhotosFor } from "../adapters/registry.js";
-import { cacheImageViaDirectFetch } from "./imageCache.js";
 import { inertDom } from "./inertDom.js";
 import { escapeHtml } from "./html.js";
 
 export interface RecapPhoto { url: string; caption?: string; alt?: string; portrait?: boolean }
 export interface RecapVisuals { imageUrl?: string; imageUrls?: string[]; gallery?: RecapPhoto[] }
-const cached = (url: unknown): url is string => typeof url === "string" && url.includes("/api/storage/cached-image/");
 
 /** Only public X photographs supplied IN the report, never post/page links,
  * arbitrary hosts, credentials, private attachments, SVG or invented URLs. */
@@ -43,57 +39,6 @@ export function suppliedXPhotos(content: string, title: string): RecapPhoto[] {
     }
     return photos;
   } finally { dom.window.close(); }
-}
-
-/** Preserve the existing hydrated-gallery contract, including historical refs. */
-export function cachedRecapVisuals(article: RecapArticle): RecapVisuals {
-  if (!cached(article.image_url)) return {};
-  const dom = new (inertDom())(String(article.content || ""));
-  try {
-    const photos: RecapPhoto[] = [], seen = new Set<string>();
-    const cap = article.recap_section && !suppliedPhotosFor(article.recap_section) ? 12 : 4;
-    for (const img of dom.window.document.querySelectorAll("img")) {
-      const url = img.getAttribute("src");
-      if (!cached(url) || seen.has(url)) continue;
-      seen.add(url);
-      const caption = img.getAttribute("alt") || undefined;
-      photos.push({ url, caption, alt: caption || article.title, portrait: img.getAttribute("data-portrait") === "1" || undefined });
-      if (photos.length === cap) break;
-    }
-    const imageUrls = [...new Set([article.image_url, ...photos.map(photo => photo.url)])].slice(0, 3);
-    return { imageUrl: article.image_url, imageUrls, ...(photos.length ? { gallery: photos } : {}) };
-  } finally { dom.window.close(); }
-}
-
-/** Same refs feed WhatsNew, saved digests and email. Uses only the supplied photographs.
- * Explicit source opt-in only. Three bounded workers reuse the existing public
- * image cache; a transient cache failure retains the validated supplied photo
- * rather than losing the image or dropping the article. */
-export async function prepareRecapVisuals(articles: RecapArticle[]): Promise<RecapVisuals[]> {
-  const jobs: Array<{ index: number; photos: RecapPhoto[] }> = [];
-  const results = articles.map((article, index) => {
-    const source = suppliedPhotosFor(article.recap_section);
-    if (article.feed_type === "agent_news" && source) {
-      const photos = suppliedXPhotos(String(article.content || ""), String(article.title || source.fallbackTitle));
-      jobs.push({ index, photos });
-      return {} as RecapVisuals;
-    }
-    return cachedRecapVisuals(article);
-  });
-  let next = 0, cacheFailures = 0;
-  await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, async () => {
-    while (next < jobs.length) {
-      const { index, photos } = jobs[next++];
-      const gallery: RecapPhoto[] = [];
-      for (const photo of photos) {
-        try { gallery.push({ ...photo, url: await cacheImageViaDirectFetch(photo.url) }); }
-        catch { cacheFailures++; gallery.push(photo); }
-      }
-      if (gallery.length) results[index] = { imageUrl: gallery[0].url, imageUrls: gallery.map(photo => photo.url).slice(0, 3), gallery };
-    }
-  }));
-  if (cacheFailures) console.warn("Recap supplied-photo cache unavailable; retaining validated originals", { count: cacheFailures });
-  return results;
 }
 
 /** Email-safe shared gallery primitive; no generated/model-authored markup. */

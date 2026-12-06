@@ -24,7 +24,7 @@ export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Par
   const claimed=new Set<number>(), claims:Record<string,number[]>=Object.create(null);
   const main=ordered.find(m=>m.renderer==="prose_sections"&&m.kind==="prose");
   const useMain=main && (main.always_include||pool.some(item=>matchesBinding(main,item)));
-  let system=(useMain?main.prompt_snippet:null)??ctx.defaultPrompt??DEFAULT_PROMPTS[edition.key]??DEFAULT_PROMPTS.custom_recap_fallback;
+  let system=ctx.focusPrompt??(useMain?main.prompt_snippet:null)??DEFAULT_PROMPTS[edition.key]??DEFAULT_PROMPTS.custom_recap_fallback;
   const modulesUsed:{id:string;key:string;version:number}[]=[];
   const repeatedContracts=new Map<string,string>();
   const contracts=finishPrompt("",pool,ctx);
@@ -34,7 +34,8 @@ export function composeRecapPrompt(edition:EditionInput,modules:(ModuleInput&Par
   const imageSections: { key: string; selector: ImageSelector; indexes: number[] }[] = [];
   const widgets:{key:string;renderer:string;placement:string;config:ModuleInput["widget_config"]}[]=[];
   for(const m of ordered){
-    const indexes=pool.flatMap((item,i)=>!claimed.has(i)&&matchesBinding(m,item)?[i]:[]);
+    // Delivery widgets use their own inputs even when an editorial section has claimed the article.
+    const indexes=pool.flatMap((item,i)=>(m.kind==="data_widget" || !claimed.has(i))&&matchesBinding(m,item)?[i]:[]);
     claims[m.key]=indexes;
     if(!indexes.length&&!m.always_include)continue;
     let selector: ImageSelector | undefined;

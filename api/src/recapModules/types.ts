@@ -14,6 +14,7 @@ export interface InputBinding {
   sources: { feed_ids?: string[]; feed_types?: (typeof feedTypes[number])[]; placement?: "topics"|"research"; exclude_feed_ids?: string[] };
   record_types?: ("article"|"adapter_record"|"attachment")[];
   filter?: Predicate;
+  include_bound_feed_types?: boolean;
   require_summary?: boolean;
   claim: "exclusive"|"shared";
 }

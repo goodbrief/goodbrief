@@ -160,13 +160,7 @@ These are the installation settings recognized by the renderer. Rows marked “E
 | `X_CLIENT_ID_SECRET_REF` | — | api |
 | `X_CLIENT_SECRET_REF` | — | api |
 
-### Features
-
-With `RECAP_MODULES=on`, generation uses modules for owners with saved editions. Other owners keep their legacy recaps. Set `RECAP_MODULES=off` on both the API and the recap job to generate from legacy preferences for everyone while preserving saved editions and modules.
-
-| Setting | Default or fallback | Component |
-| --- | --- | --- |
-| `RECAP_MODULES` | `on` | api, recap-job |
+Before deploying the edition-only API and recap worker, run the migration job from the candidate API image. Review its dry run, apply the reviewed plan digest, then confirm that a fresh dry run reports zero profiles awaiting import. [Migration instructions](https://github.com/goodbrief/goodbrief/blob/main/docs/recap-modules-migration.md)
 
 ### Reader build
 

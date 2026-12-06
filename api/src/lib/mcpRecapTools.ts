@@ -42,7 +42,7 @@ register("create_recap_edition", true, "Create an edition with a unique key and 
 register("update_recap_edition", true, "Patch supplied edition fields at the version returned by get_recap_edition.",
   obj({ ...editionSchema.properties, ...edition, expected_version: version }, ["edition_id", "expected_version"]),
   (owner, { edition_id, expected_version, ...patch }, actor) => recap.updateEdition(owner, edition_id as string, patch, expected_version as number, actor));
-register("delete_recap_edition", true, "Remove an edition and its modules. The returned revision can restore them.", obj(edition, ["edition_id"]),
+register("delete_recap_edition", true, "Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.", obj(edition, ["edition_id"]),
   (owner, a, actor) => recap.deleteEdition(owner, a.edition_id as string, actor));
 
 register("list_recap_modules", false, "List modules in edition order, including their versions.", obj(edition, ["edition_id"]),

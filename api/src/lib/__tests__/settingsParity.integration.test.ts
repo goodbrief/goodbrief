@@ -108,23 +108,26 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
     expect(await stored(owner)).toEqual({market_watchlist: {tickers: [], timeframe: "1w", showMinMax: false}});
   });
 
-  it("patches individual edition extras atomically with other HTTP preferences", async () => {
+  it("rejects retired edition fields atomically on general HTTP patches", async () => {
     const owner = "fixture-general-extras";
-    const weather = {enabled: false, forecastDays: 4, locations: "all"};
-    const stocks = {enabled: true, timeframe: "1d", timeframe2: "1w"};
-    const evening = {weather: {enabled: false}};
-    await seed(owner, {recap_extras: {sample: {weather, stocks}, evening}, weather: {cache: []},
-      market_watchlist: {tickers: []}, dismissed_digests: {first: true}});
+    await seed(owner);
     const patch = await generalPatch(owner);
-    const widgets = {weather: {city: "Sample", lat: 0, lon: 0}, market_watchlist: {showMinMax: false}};
-    expect((await patch({...widgets, recap_extras: {sample: {weather: {enabled: true}, stocks: {timeframe2: null}}},
-      theme: "standard", dismissed_digests: {second: true}})).status).toBe(200);
-    const saved = {weather: {...widgets.weather, cache: []}, market_watchlist: {tickers: [], showMinMax: false},
-      recap_extras: {sample: {weather: {...weather, enabled: true}, stocks: {...stocks, timeframe2: null}}, evening},
-      theme: "standard", dismissed_digests: {first: true, second: true}};
-    expect(await stored(owner)).toEqual(saved);
-    expect((await patch({recap_extras: {sample: {weather: {forecastDays: 0}}}, theme: "apple"})).status).toBe(400);
-    expect(await stored(owner)).toEqual(saved);
+    for (const key of ["recaps", "recap_extras"]) {
+      expect((await patch({[key]: {morning: {enabled: true}}, theme: "apple"})).status).toBe(400);
+      expect(await stored(owner)).toEqual({});
+    }
+  });
+
+  it("routes per-edition models and prompts away from aggregate settings", async () => {
+    const owner = "fixture-edition-fields";
+    await seed(owner);
+    await state.db.query("INSERT INTO recap_editions(user_id,key,label,enabled,email_enabled,period_mode,deduplicate) VALUES ($1,'sample','Sample',true,false,'default',false)", [owner]);
+    const patch = await generalPatch(owner);
+    for (const key of ["sample", "morning", "custom"]) {
+      expect((await patch({model_preferences: {[key]: "sample-model"}})).status).toBe(400);
+      await expect(call(owner, "settings_update", {settings: {custom_prompts: {[key]: "Sample prompt"}}})).rejects.toThrow("edition");
+    }
+    expect(await stored(owner)).toEqual({});
   });
 
   it("conflicts the entire HTTP patch if a forecast refresh commits after its snapshot", async () => {
@@ -198,7 +201,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
       });
       const recap = await withInternalUserRequest(owner, generate, async () => digestsRoutes.fetch(generate));
       expect(await recap.json()).toMatchObject({results: [{status: "ok"}]});
-      expect(fetchStockData).toHaveBeenCalledExactlyOnceWith([ticker], "1w", undefined);
+      expect(fetchStockData).toHaveBeenCalledExactlyOnceWith([ticker], "1w", null);
     },
   );
   it.each(["settings_update", "recap_update_weather"])("%s preserves hidden weather and edition fields and fences races", async tool => {
@@ -209,19 +212,19 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
       recap_extras: {morning: {weather: {enabled: false, forecastDays: 5}}, other: {stocks: {enabled: true}}}});
     const aggregate = await call(owner, "settings_get") as {settings: {weather: object; recap_extras: object}};
     expect(aggregate.settings.weather).toEqual({locations: [location]});
-    expect(aggregate.settings.recap_extras).toEqual({morning: {weather: {enabled: false}}});
+    expect(aggregate.settings.recap_extras).toBeUndefined();
     const before = await call(owner, "recap_get_weather") as {version: string};
     const editedLocation = {...location, city: "Updated sample"};
-    const settings = {weather: {locations: [editedLocation]}, recap_extras: {morning: {weather: {enabled: true}}}};
+    const settings = {weather: {locations: [editedLocation]}};
     await call(owner, tool, {expected_version: before.version, settings});
     await expect(call(owner, tool, {expected_version: before.version,
-      settings: {recap_extras: aggregate.settings.recap_extras}})).rejects.toThrow("409");
+      settings})).rejects.toThrow("409");
     const saved=await stored(owner);
     expect(saved.weather).toEqual({activeLocationId: location.id, cache, locations: [editedLocation]});
-    expect(saved.recap_extras).toEqual({morning:{weather:{enabled:true,forecastDays:5}},other:{stocks:{enabled:true}}});
+    expect(saved.recap_extras).toEqual({morning:{weather:{enabled:false,forecastDays:5}},other:{stocks:{enabled:true}}});
     const read=await call(owner,"recap_get_weather") as {version:string;settings:object};
     expect(read.settings).not.toHaveProperty("weather.cache");
-    const body = {expected_version: read.version, settings: {recap_extras: {morning: {weather: {enabled: false}}}}};
+    const body = {expected_version: read.version, settings};
     const request=new Request("https://internal.invalid/preferences/fields/weather",{method:"PATCH",body:JSON.stringify(body)});
     const writes=await Promise.all([withInternalUserRequest(owner,request,async()=>(await authRoutes.fetch(request)).status),
       call(owner,"recap_update_weather",body).then(()=>200,err=>String(err).includes("409")?409:500)]);
@@ -269,12 +272,12 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
     const owner="fixture-delivery";
     await seed(owner,{recaps:{sample:{enabled:true,customPrompt:"sample"}},newsletter_config:{resend_api_key:"fixture-private"}});
     const current=await call(owner,"delivery_get_settings") as {version:string;settings:object};
-    expect(current.settings).toEqual({recaps:{sample:{}}});
-    await call(owner,"delivery_update_recap_email",{expected_version:current.version,settings:{recaps:{sample:{emailEnabled:false}}}});
+    expect(current.settings).toEqual({});
+    await expect(call(owner,"delivery_update_recap_email",{expected_version:current.version,settings:{recaps:{sample:{emailEnabled:false}}}})).rejects.toThrow("Unsupported field");
     const inbox=await call(owner,"source_get_inbox") as {version:string};
     expect(JSON.stringify(inbox)).not.toContain("fixture-private");
     await call(owner,"source_update_inbox",{expected_version:inbox.version,settings:{newsletter_config:{inbound_email_domain:"example.com"}}});
-    expect(await stored(owner)).toEqual({recaps:{sample:{enabled:true,emailEnabled:false,customPrompt:"sample"}},
+    expect(await stored(owner)).toEqual({recaps:{sample:{enabled:true,customPrompt:"sample"}},
       newsletter_config:{inbound_email_domain:"example.com",resend_api_key:"fixture-private"}});
   });
   it("validates canonical watchlist display-only patches before the first saved list",async()=>{

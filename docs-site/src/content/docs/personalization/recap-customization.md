@@ -5,6 +5,10 @@ description: "Choose the sections, sources, images and widgets in a recap, previ
 
 An edition holds the schedule, delivery choice and ordered sections for one recurring recap. A module is the saved configuration for a section. In the Settings layout, **Recaps → Editions** owns the edition and **Recaps → Sections** owns its modules. Each edition has a unique key. A module key is unique within its edition.
 
+New profiles start with daily morning and evening editions at 07:00 and 17:00 in their schedule time zone. Email and deduplication start off. Disable an edition to pause it. Select **Generate test recap** to try the saved settings without completing a scheduled slot. A test can send a labeled email when edition email is enabled.
+
+A migrated section can explicitly include its selected feeds when their source type is off. This binding still respects feed participation and the requested source types of a one-off recap.
+
 ## Choose a section
 
 | Kind | Renderers | When to use it |

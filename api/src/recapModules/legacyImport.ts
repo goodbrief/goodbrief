@@ -1,3 +1,4 @@
+import { citedImagesModule, dailySchedules } from "./defaults.js";
 import { array, choice, integer, object, string } from "../lib/mcpControlSchema.js";
 import { DEFAULT_PROMPTS, PODCAST_RULE, PREDICTION_RULE, YOUTUBE_RULE } from "../lib/prompts.js";
 import { defaultTickers, recapRules, suppliedPhotosFor } from "../adapters/registry.js";
@@ -15,13 +16,12 @@ const episodes=[
   {key:"podcasts",type:"podcast",title:"Podcast Episodes",emoji:"🎙️",rule:PODCAST_RULE},
   {key:"predictions",type:"polymarket",title:"Prediction Markets",emoji:"📊",rule:PREDICTION_RULE},
 ] as const;
-export function legacySectionBypassesType(item:RecapItem){return !!item.recap_section&&!suppliedPhotosFor(item.recap_section);}
 export function legacySystemPrompt(base:string,pool:RecapItem[],ctx:PromptContext) {
   const rules=recapRules.filter(rule=>pool.some(rule.matches)).map(rule=>`\n\n${rule.heading}:\n${rule.prompt}`).join("");
   return finishPrompt(base,pool,ctx,rules);
 }
 export function legacyPrompt(key:string,prefs:UserPreferences,pool:RecapItem[],ctx:PromptContext={},seed?:LegacySeed){
-  const base=prefs.recaps?.[key]?.customPrompt?.trim()||seed?.editions?.[key]?.defaultPrompt||DEFAULT_PROMPTS[key]||DEFAULT_PROMPTS.custom_recap_fallback;
+  const base=prefs.recaps?.[key]?.customPrompt?.trim()||seed?.editions?.[key]?.defaultPrompt||(Object.hasOwn(dailySchedules, key) ? DEFAULT_PROMPTS[key] : DEFAULT_PROMPTS.custom_recap_fallback);
   return legacySystemPrompt(base,pool,{language:prefs.recap_output_language,...ctx});
 }
 function select<T>(items:T[],selection:string[]|"all"|undefined,key:keyof T) {
@@ -50,19 +50,29 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
     const section=f.extraction_config?.recap_section;
     if(typeof section==="string"&&section){if(!groups.has(section))groups.set(section,[]);groups.get(section).push(f);}
   }
-  const keys=new Set(["morning","evening",...Object.keys(prefs.recaps??{}),...Object.keys(seed.editions??{})]);
+  const customKeys = Object.entries(prefs.recaps ?? {}).filter(([key, cfg]) =>
+    key !== "custom" && (cfg?.isCustom || cfg?.customPrompt?.trim() || cfg?.label)).map(([key]) => key);
+  const keys = new Set([...Object.keys(dailySchedules), ...customKeys, ...Object.keys(seed.editions ?? {})]);
+  const seeded = Object.keys(seed).length > 0;
+  if ((!seeded && groups.size) || prefs.recaps?.custom?.customPrompt?.trim() || prefs.model_preferences?.custom) keys.add("custom");
   if(keys.size>30)invalid("Too many legacy editions");
   return [...keys].map(key=>{
     const cfg=prefs.recaps?.[key]??{},preset=seed.editions?.[key]??{};
     const daily=key==="morning"||key==="evening";
-    const edition=validateEdition({key,label:cfg.label||preset.label||key,enabled:cfg.enabled??true,
-      schedule:cfg.schedule??preset.schedule??(daily?{hour:key==="morning"?7:17,days:[]}:null),period_mode:cfg.periodMode||"default",
-      email_enabled:cfg.emailEnabled??false,deduplicate:cfg.deduplicate??false,model:prefs.model_preferences?.[key]??prefs.model_preferences?.digest??null});
-    const base=preset.defaultPrompt||DEFAULT_PROMPTS[key]||DEFAULT_PROMPTS.custom_recap_fallback;
+    const recurring = key !== "custom" && (daily || cfg.isCustom || !!seed.editions?.[key]);
+    const schedule = key === "custom" ? null : cfg.schedule ?? preset.schedule ?? dailySchedules[key];
+    const edition = validateEdition({
+      key, label: cfg.label || preset.label || ({morning:"Morning briefing", evening:"Evening recap", custom:"Custom recap"}[key]) || key,
+      enabled: Boolean(recurring && (cfg.enabled ?? true)),
+      schedule: schedule ? {hour:schedule.hour, days:[...new Set(schedule.days ?? [])]} : null,
+      period_mode: cfg.periodMode || "default", email_enabled: key !== "custom" && (cfg.emailEnabled ?? false),
+      deduplicate: cfg.deduplicate ?? false, model: prefs.model_preferences?.[key] || null,
+    });
+    const base=preset.defaultPrompt || (daily ? DEFAULT_PROMPTS[key] : DEFAULT_PROMPTS.custom_recap_fallback);
     const modules:ModuleInput[]=[];
     // Bind exclusive galleries before the main body. Position controls claiming
     // independently of the visible placement of the corresponding section.
-    const reserved=new Set(["main","research","weather","markets",...episodes.map(e=>e.key)]);
+    const reserved=new Set(["main","research","weather","markets","cited_images",...episodes.map(e=>e.key)]);
     for(const [section,sources] of groups){
       const data=seed.sectionSnippets?.[section];
       const thumbnails=data?.mode?data.mode==="thumbnails":!!suppliedPhotosFor(section)||sources.every(f=>f.feed_type==="agent_news");
@@ -72,28 +82,30 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
       reserved.add(slug);
       const rule=recapRules.find(r=>r.matches({recap_section:section}));
       modules.push({key:slug,title:data?.title||section,emoji:data?.emoji??null,kind:"images",renderer:thumbnails?"image_thumbnails":"image_gallery",
-        inputs:{sources:{feed_ids:sources.map(s=>s.id)},claim:"exclusive"},placement:data?.placement??"after_body",
-        prompt_snippet:data?.snippet??rule?.prompt??"Group the matched items under this heading. Cite each item and use its supplied images.",
+        inputs:{sources:{feed_ids:sources.map(s=>s.id)},claim:"exclusive",
+          ...(!seeded && !suppliedPhotosFor(section) ? {include_bound_feed_types:true, require_summary:false} : {})},placement:data?.placement??"after_body",
+        prompt_snippet:data?.snippet ?? rule?.prompt ?? (seeded ? "Group the matched items under this heading. Cite each item and use its supplied images." : null),
         image_selector:{from:thumbnails?["supplied_photo_urls"]:["content_images","article_image"],max_per_item:thumbnails?1:12,max_total:48,dedupe:"url",mode:thumbnails?"thumbnails":"gallery"}});
     }
-    modules.push({key:"main",title:"Main",kind:"prose",renderer:"prose_sections",always_include:true,inputs:{sources:{},record_types:["article"],claim:"shared",require_summary:false},
-      prompt_snippet:cfg.customPrompt?.trim()||episodes.reduce((prompt,e)=>prompt.replace("\n"+e.rule,""),base)});
+    modules.push({key:"main",title:"Main",kind:"prose",renderer:"prose_sections",always_include:seeded,inputs:{sources:{},record_types:["article"],claim:"shared",require_summary:false},
+      prompt_snippet:cfg.customPrompt?.trim()||(!seeded ? base : episodes.reduce((prompt,e)=>prompt.replace("\n"+e.rule,""),base))});
     for(const e of episodes){
       if(!daily&&!base.includes(e.rule))continue;
       modules.push({key:e.key,title:e.title,emoji:e.emoji,kind:"prose",renderer:"prose_block",placement:"after_body",
-        inputs:{sources:{feed_types:[e.type]},claim:"shared"},prompt_snippet:e.rule});
+        inputs:{sources:{feed_types:[e.type]},claim:"shared"},prompt_snippet:seeded ? e.rule : null});
     }
+    if (!seeded) modules.push(citedImagesModule());
     if(included.some(f=>f.recap_placement==="research")){
       const rule=buildRecapPresentationPolicy([{feed_id:"reference",recap_placement:"research"}]).split("\n").find(line=>line.startsWith("Placement research:"));
       modules.push({key:"research",title:"Research & Tracking",kind:"prose",renderer:"prose_block",placement:"after_body",
-        inputs:{sources:{placement:"research"},claim:"shared"},prompt_snippet:rule});
+        inputs:{sources:{placement:"research"},claim:"shared"},prompt_snippet:seeded ? rule : null});
     }
     const extras=prefs.recap_extras?.[key];
     if (extras?.weather?.enabled) {
       const locations = select(prefs.weather?.locations ?? [], extras.weather.locations, "id");
       modules.push({
         key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "after_body",
-        always_include: true, enabled: daily && locations.length > 0,
+        always_include: seeded, inputs: {sources: {}, claim: "shared", require_summary: false}, enabled: daily && locations.length > 0,
         widget_config: { selection: Array.isArray(extras.weather.locations) ? "explicit" : "shared",
           locations, forecastDays: extras.weather.forecastDays ?? 3, metrics: extras.weather.metrics ?? [] },
       });
@@ -106,7 +118,7 @@ export function planLegacy(prefs:UserPreferences,feeds:LegacyFeed[],seed:LegacyS
         [prefs.market_tickers, seed.tickers, defaultTickers].find(list => list?.length) ?? [];
       modules.push({
         key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "after_body",
-        always_include: true, enabled: daily && selected.length > 0,
+        always_include: seeded, inputs: {sources: {}, claim: "shared", require_summary: false}, enabled: daily && selected.length > 0,
         widget_config: {
           selection: Array.isArray(extras.stocks.tickers) ? "explicit" : "shared",
           tickers, timeframe: (extras.stocks.timeframe || "1d") as StockTimeframe,

@@ -67,6 +67,8 @@ export class RecapStore {
     return (await this.db.query(`INSERT INTO ${table} (${keys}) VALUES (${args.map((_,i)=>"$"+(i+1))}) RETURNING ${columns}`,args)).rows[0];
   }
   async remove(id:string,module:boolean) {
+    if (!module && (await this.editions()).length === 1)
+      invalid("Disable the final edition to pause all scheduled recaps.");
     await this.db.query(`DELETE FROM ${module?"recap_modules":"recap_editions"} WHERE user_id=$1 AND id=$2`,[this.uid,id]);
   }
   async audit(editionId:string,moduleId:string|null,action:string,before:unknown,after:unknown,actor:Actor) {

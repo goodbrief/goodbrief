@@ -155,14 +155,15 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
       expect(await stored("bob")).toEqual(other);
     }
   });
-  it("persists recap novelty settings for the owner only and rejects non-boolean switches", async () => {
+  it("rejects retired recap settings without changing either profile", async () => {
     const bob = await stored("bob");
+    const original = await stored();
     const recaps = { morning: { enabled: true, deduplicate: true, periodMode: "since_last_run" }, evening: { enabled: true, deduplicate: false } };
-    expect((await patch({ recaps, user_id: "bob" })).status).toBe(200);
-    expect((await stored()).recaps).toEqual(recaps);
+    expect((await patch({ recaps, user_id: "bob" })).status).toBe(400);
+    expect(await stored()).toEqual(original);
     expect(await stored("bob")).toEqual(bob);
     expect((await patch({ recaps: { morning: { deduplicate: "true" } } })).status).toBe(400);
-    expect((await stored()).recaps).toEqual(recaps);
+    expect(await stored()).toEqual(original);
   });
   it.each(["", null])("encrypts newsletter replacements and removes only the key on %j without KMS", async clear => {
     expect((await patch({ newsletter_config: { resend_api_key: "new-mail" } })).status).toBe(200);

@@ -1,5 +1,7 @@
+import {buildRecapSourcePredicate, hasCompletedEpisodeSummary} from "../lib/recapSourcePolicy.js";
+export {buildRecapSourcePredicate, hasCompletedEpisodeSummary};
 import { composeRecapPrompt, matchesBinding } from "../recapModules/compose.js";
-import { runtimeEditions, editionPreferences, generationEdition, moduleVisuals, renderWidgets, type RenderedWidget } from "../recapModules/runtime.js";
+import { generationEdition, moduleVisuals, renderWidgets, type RenderedWidget } from "../recapModules/runtime.js";
 import { parseRecapAttachmentPath } from "../lib/recapAttachmentPath.js";
 import { recapEmailImages } from "../lib/recapAttachmentImages.js";
 import { placedRecapWidgets } from "../lib/recapWidgetOrder.js";
@@ -7,12 +9,13 @@ import { extraCandidates } from "../recapModules/pool.js";
 import { readerOrigin } from "../lib/publicOrigins.js";
 import { userTimeZone } from "../lib/scheduleTimeZone.js";
 import { scheduleTimeZone } from "../lib/cloudResources.js";
-import type { UserPreferences, RecapSettings, RecapSourceFilters } from "../lib/userPreferences.js";
+import type { UserPreferences, RecapSettings } from "../lib/userPreferences.js";
 import type { RecapArticle } from "../lib/recapCandidates.js";
-import { legacySystemPrompt, legacySectionBypassesType } from "../recapModules/legacyImport.js";
+import { listEditions } from "../recapModules/service.js";
+import { dailySchedules } from "../recapModules/defaults.js";
 import { adapterRecaps } from "../adapters/registry.js";
 import { Hono } from "hono";
-import { parseCustomRecapOptions, customRecapTypeDefaults, recapSourceType, customRecapWindow, type CustomRecapOptions } from "../lib/customRecapOptions.js";
+import { parseCustomRecapOptions, customRecapWindow, type CustomRecapOptions } from "../lib/customRecapOptions.js";
 import { compareRecapCandidates } from "../lib/feedRecapPolicy.js";
 import { fetchRecapCandidates } from "../lib/recapCandidates.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -24,9 +27,9 @@ import { evaluateAdminAlerts } from '../lib/adminAlerts.js';
 import { getModelPref, getUserPrefs } from "../lib/gemini.js";
 import { getSecret } from "../lib/secrets.js";
 import { DEFAULT_PROMPTS } from "../lib/prompts.js";
-import { prepareRecapVisuals, renderRecapEmailGallery, type RecapPhoto, type RecapVisuals } from "../lib/recapImages.js";
+import { renderRecapEmailGallery, type RecapPhoto, type RecapVisuals } from "../lib/recapImages.js";
 import { DEFAULT_FEATURE_PROMPTS } from "../lib/featurePrompts.js";
-import { DEFAULT_MODEL_PREFERENCES, getRecapModelPreference } from "../lib/aiModels.js";
+import { DEFAULT_MODEL_PREFERENCES, getModelPreference } from "../lib/aiModels.js";
 import { htmlToRecapText, stripHtml } from "../lib/xml.js";
 import { callLLM } from "../lib/llm.js";
 import { DEFAULT_RECAP_OUTPUT_LANGUAGE, publicRecapOutputLanguages, normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
@@ -40,9 +43,7 @@ import { recapModelBudget,RECAP_MODEL_MS } from "../lib/recapExecution.js";
 import { createRecapInputPreparer, incompleteRecapFinish, recapSourceText, renderRecapSources, type RecapInputSource } from "../lib/recapInputBudget.js";
 import { escapeHtml, safeExternalUrl } from "../lib/html.js";
 import {
-  fetchWeatherData, fetchStockData, weatherEmailHtml, stocksEmailHtml, stocksPlainText,
-  type WeatherData, type StockData, type WeatherLocation, type WeatherMetric,
-  type TickerItem, type StockTimeframe,
+  weatherEmailHtml, stocksEmailHtml, stocksPlainText,
 } from "../lib/weather-stocks.js";
 
 export const digestsRoutes = new Hono();
@@ -147,65 +148,8 @@ export function parseSignalSelection(text: string, candidateCount: number): numb
   }
 }
 
-/** Compile global source-type preferences and the independent per-feed policy
- * into the exact predicate used by every scheduled/custom recap. */
-export function hasCompletedEpisodeSummary(article: RecapArticle): boolean {
-  if (article.feed_type === "youtube") return !!article.ai_summary;
-  if (article.feed_type === "podcast") {
-    return !!article.ai_summary && article.podcast_transcript_status === "complete";
-  }
-  return false;
-}
-
 export function episodeRecapContext(summary: unknown): string {
   return recapSourceText({ ai_summary: summary }, true);
-}
-
-export function buildRecapSourcePredicate(sourceFilters: RecapSourceFilters = {}, sourceTypes?: string[], legacy = true): (article: RecapArticle) => boolean {
-  sourceFilters = customRecapTypeDefaults(sourceFilters, sourceTypes);
-  const includeRss = sourceFilters.include_rss ?? true;
-  const includeNewsletters = sourceFilters.include_newsletters ?? true;
-  const includeYoutube = sourceFilters.include_youtube ?? true;
-  const includePodcasts = sourceFilters.include_podcasts ?? true;
-  const includePublications = sourceFilters.include_publications ?? true;
-  const includeUnprocessedYoutube = sourceFilters.include_unprocessed_youtube ?? false;
-  const includeUnprocessedPodcasts = sourceFilters.include_unprocessed_podcasts ?? false;
-  const includeCrawlers = sourceFilters.include_crawlers ?? true;
-  const includePolymarket = sourceFilters.include_polymarket ?? true;
-  const includeBookmarks = sourceFilters.include_bookmarks ?? false;
-  const includeNotes = sourceFilters.include_notes ?? false;
-  const includeX: "all" | "custom" | "none" = sourceFilters.include_x ?? "all";
-  const selectedXFeedIds = new Set<string>(
-    Array.isArray(sourceFilters.x_recap_feed_ids) ? sourceFilters.x_recap_feed_ids : [],
-  );
-
-  return (article: RecapArticle): boolean => {
-    if (sourceTypes && !sourceTypes.includes(recapSourceType(article))) return false;
-    // Recap participation is independent from All Articles visibility.
-    if (article.include_in_recaps === false) return false;
-    if (article.feed_type === "story") return sourceFilters.include_stories ?? true;
-    // Dedicated sections bypass type toggles, but not the per-feed switch.
-    if (legacy && legacySectionBypassesType(article)) return true;
-    if (article.feed_type === "notes") return includeNotes;
-    if (article.feed_url?.startsWith("bookmarks://")) return includeBookmarks;
-    if (article.feed_type === "youtube") {
-      return includeYoutube && (hasCompletedEpisodeSummary(article) || includeUnprocessedYoutube);
-    }
-    if (article.feed_type === "podcast") {
-      return includePodcasts && (hasCompletedEpisodeSummary(article) || includeUnprocessedPodcasts);
-    }
-    if (article.feed_type === "agent_news") return sourceFilters.include_agent_news ?? true;
-    if (article.feed_type === "publication") return includePublications && !!article.ai_summary;
-    if (article.feed_type === "crawler") return includeCrawlers;
-    if (article.feed_type === "polymarket") return includePolymarket;
-    if (article.feed_type === "x") {
-      if (includeX === "none") return false;
-      if (includeX === "custom") return selectedXFeedIds.has(article.feed_id);
-      return true;
-    }
-    if (article.feed_type === "newsletter") return includeNewsletters;
-    return includeRss;
-  };
 }
 
 function normalizedFeedRecapPrompt(value: unknown): string {
@@ -322,10 +266,7 @@ async function filterHighSignalArticles(
   return articles.filter((article) => keptIds.has(article.id));
 }
 
-export const DEFAULT_SCHEDULES: Record<string, { hour: number; days: number[] }> = {
-  morning: { hour: 7, days: [] },
-  evening: { hour: 17, days: [] },
-};
+export const DEFAULT_SCHEDULES: Record<string, { hour: number; days: number[] }> = dailySchedules;
 
 // Keep the historical field names for existing consumers of this helper.
 export function getZurichTime(now: Date, timeZone = scheduleTimeZone) {
@@ -392,7 +333,7 @@ export function getPeriodBounds(
 
   // Helper: did a partner recap fire on a given day-of-week?
   const firedOnDay = (cfg: PeriodSettings, defaults: { hour: number; days: number[] }, dayIdx: number) => {
-    const enabled = cfg?.enabled ?? true;
+    const enabled = !!cfg && (cfg.enabled ?? true);
     if (!enabled) return false;
     const days: number[] = cfg?.schedule?.days ?? defaults.days;
     return !days.length || days.includes(dayIdx);
@@ -517,11 +458,13 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
     for (const uid of userIds) {
       try {
-        const editions = await runtimeEditions(uid);
-        const userPrefs = editionPreferences(await getUserPrefs(uid), editions);
+        const editions = await listEditions(uid);
+        const byKey = new Map(editions.map(e => [e.key, e]));
+        const periods = Object.fromEntries(editions.map(e => [e.key, {enabled: e.enabled && !!e.schedule, schedule: e.schedule, periodMode: e.period_mode}]));
+        const userPrefs = await getUserPrefs(uid);
         const timeZone = userTimeZone(userPrefs, scheduleTimeZone);
         const { zurichHour: hour, zurichDate: localDate, zurichDayIndex: dayIndex } = getZurichTime(now, timeZone);
-        if(isCron&&!isRecapJob())await pruneRecapRecovery(uid,[...Object.keys(DEFAULT_SCHEDULES),...Object.keys(userPrefs.recaps||{}),'custom']);
+        if(isCron&&!isRecapJob())await pruneRecapRecovery(uid,[...byKey.keys(),'custom']);
         if (isCron || body.scheduled) await resolveProcessingFailure(uid, "recap:setup");
         // NO key resolution here: the recap model may be an OpenRouter slug,
         // and eagerly demanding a Gemini key skipped every recap for users who
@@ -533,15 +476,14 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
         // A named installation tick can arrive before the owner's local hour.
         // Run the normal due-slot check for readers who opted into a personal calendar.
         const personalCronTick = explicitDigestType && isCron && userPrefs.time_zone && !body.scheduled
-          && (userPrefs.recaps?.[explicitDigestType]?.schedule || DEFAULT_SCHEDULES[explicitDigestType]);
+          && byKey.get(explicitDigestType)?.schedule;
         if (customPrompt) {
           digestTypesToRun = ["custom"];
         } else if (explicitDigestType && !personalCronTick) {
           if (body.scheduled) {
-            const cfg = userPrefs.recaps?.[explicitDigestType];
-            const sched = cfg?.schedule ?? DEFAULT_SCHEDULES[explicitDigestType];
-            const enabled = cfg?.enabled ?? (cfg?.isCustom || Object.hasOwn(DEFAULT_SCHEDULES, explicitDigestType));
-            if (!enabled || !sched || !(cfg?.isCustom || Object.hasOwn(DEFAULT_SCHEDULES, explicitDigestType))) return c.json({ error: "This recap has no enabled schedule." }, 400);
+            const edition = byKey.get(explicitDigestType);
+            const sched = edition?.schedule;
+            if (!edition?.enabled || !sched) return c.json({ error: "This recap has no enabled schedule." }, 400);
             const latestFire = getLatestScheduledFire(now, sched, timeZone);
             if (!latestFire) return c.json({ error: "No scheduled slot is due." }, 400);
             scheduledFires.set(explicitDigestType, latestFire);
@@ -549,17 +491,11 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
           digestTypesToRun = [explicitDigestType];
         } else {
           digestTypesToRun = [];
-          const builtInIds = editions.length ? [] : Object.keys(DEFAULT_SCHEDULES);
-          const customIds = Object.keys(userPrefs.recaps || {}).filter((k: string) => userPrefs.recaps[k]?.isCustom);
-          const recapIds = explicitDigestType ? [explicitDigestType] : new Set([...builtInIds, ...customIds]);
+          const recapIds = explicitDigestType ? [explicitDigestType] : byKey.keys();
           for (const recapId of recapIds) {
-            if(recapId==='custom')continue; // Reserved ad-hoc entry point, never a scheduled definition.
-            const recapCfg = userPrefs.recaps?.[recapId];
-            const defaultEnabled = !adapterRecaps.some(r => r.id === recapId);
-            const isEnabled = recapCfg?.enabled ?? (recapCfg?.isCustom ? true : defaultEnabled);
-            if (!isEnabled) continue;
-            const sched = recapCfg?.schedule ?? DEFAULT_SCHEDULES[recapId] ?? null;
-            if (!sched) continue;
+            const edition = byKey.get(recapId);
+            const sched = edition?.schedule;
+            if (recapId === "custom" || !edition?.enabled || !sched) continue;
             if (isCron) {
               const latestFire = getLatestScheduledFire(now, sched, timeZone);
               if (!latestFire) continue;
@@ -579,10 +515,12 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
 
         for (const digestType of digestTypesToRun) {
           const definition = await generationEdition(uid, digestType, editions);
-          // A one-off without a saved definition uses the legacy prompt and cited images.
-          if (editions.length && !definition && digestType !== "custom") continue;
-          if (isCron && definition?.edition.enabled === false) continue;
-          const mainSnippet = definition?.modules.find(m => m.enabled && m.kind === "prose" && m.renderer === "prose_sections")?.prompt_snippet;
+          if (!definition) {
+            if (!isCron) return c.json({error: "Recap edition not found."}, 404);
+            continue;
+          }
+          if (isCron && !definition.edition.enabled) continue;
+          const mainSnippet = definition.modules.find(m => m.enabled && m.kind === "prose" && m.renderer === "prose_sections")?.prompt_snippet;
           const isTest = !isCron && !body.scheduled && digestType !== "custom";
           const failureJob = `${isTest ? "recap-test" : "recap"}:${digestType}`;
           let generationLease: RecapLease | null = null;
@@ -595,7 +533,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const recovery=generationLease?.recovery;
             return reportProcessingFailure({
             userId: uid, job: failureJob,
-            title: userPrefs.recaps?.[digestType]?.label || `${digestType} news recap`,
+            title: definition.edition.label,
             stage: "Scheduled news recap", error, diagnostics:{...processingErrorDiagnostics(error),...diagnostics,
               ...(recovery?.slot ? {attempt:recovery.attempt,maxAttempts:RECAP_MAX_ATTEMPTS,
                 elapsedSeconds:Math.round((Date.now()-recovery.startedAt)/1000)}:{})}, automatic: isCron||body.scheduled===true,
@@ -609,11 +547,10 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               periodLookbackHours = customOptions.lookbackHours ?? 168;
               periodStart = new Date(now.getTime() - periodLookbackHours * 3600000);
             } else {
-              const recapCfg = userPrefs.recaps?.[digestType];
-              const sched = recapCfg?.schedule ?? DEFAULT_SCHEDULES[digestType];
+              const sched = byKey.get(digestType)?.schedule;
               if (sched) {
                 const scheduled = scheduledFires.get(digestType);
-                const bounds = getPeriodBounds(scheduled?.date || localDate, sched.hour, digestType, userPrefs.recaps || {}, timeZone);
+                const bounds = getPeriodBounds(scheduled?.date || localDate, sched.hour, digestType, periods, timeZone);
                 periodStart = bounds.periodStart;
                 periodEnd = bounds.periodEnd;
                 periodLookbackHours = bounds.lookbackHours;
@@ -628,14 +565,14 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               }
             }
 
-            const digestModel = definition?.edition.model || getRecapModelPreference(userPrefs, digestType);
+            const digestModel = definition.edition.model || getModelPreference(userPrefs, "digest");
             if(!isTest&&!customPrompt&&digestType!=='custom') {
               const existing=await queryOne(`SELECT id FROM digests WHERE user_id=$1 AND digest_type=$2 AND NOT is_test AND period_end >= $3 LIMIT 1`,[uid,digestType,periodEnd.toISOString()]);
               if(existing){results.push({userId:uid,digestType,status:'skipped',reason:'already exists'});continue;}
             }
             const slot=isTest||digestType==='custom'?null:periodEnd.toISOString();
-            const config=recapFingerprint({version:1,model:digestModel,recap:userPrefs.recaps?.[digestType],
-              ...(definition ? {moduleVersions:definition.modules.map(m=>[m.id,m.version])} : {}),
+            const config=recapFingerprint({version:1,model:digestModel,recap:periods[digestType],
+              moduleVersions:definition.modules.map(m=>["id" in m ? m.id : m.key, "version" in m ? m.version : 1]),
               ...(timeZone !== scheduleTimeZone ? {timeZone} : {}),
               prompts:userPrefs.custom_prompts,sourceFilters:userPrefs.recap_source_filters,fallback:userPrefs.ai_fallback});
             const background=recapModelBudget(digestModel,'recap')>RECAP_MODEL_MS;
@@ -697,16 +634,15 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               fetchRecapCandidates(uid, periodStart, periodEnd, false, normalArticleLimit, digestType === "custom" ? customOptions.sourceTypes : undefined),
               fetchRecapCandidates(uid, periodStart, periodEnd, true, signalArticleLimit, digestType === "custom" ? customOptions.sourceTypes : undefined),
             ]);
-            const material = definition ? await extraCandidates(uid,periodStart,periodEnd,definition.modules) : [];
+            const material = await extraCandidates(uid,periodStart,periodEnd,definition.modules);
             const articles = [...(normalArticles || []), ...(signalArticles || []), ...material]
               .sort(compareRecapCandidates);
 
             const sourceFiltered = (articles || []).filter(
-              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined, editions.length === 0),
+              buildRecapSourcePredicate(userPrefs.recap_source_filters || {}, digestType === "custom" ? customOptions.sourceTypes : undefined, definition.modules),
             );
 
             const recapFocus = customPrompt || mainSnippet
-              || userPrefs.recaps?.[digestType]?.customPrompt?.trim()
               || DEFAULT_PROMPTS[digestType]
               || DEFAULT_PROMPTS.custom_recap_fallback;
             const signalCandidates = sourceFiltered.filter((a) => a.recap_signal_only === true);
@@ -726,9 +662,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               (a) => a.recap_signal_only !== true || signalIds.has(a.id),
             );
 
-            const filtered = definition && (definition.modules.length || digestType !== "custom")
-              ? gated.filter(item=>definition.modules.some(m=>m.enabled && m.kind!=="data_widget" && matchesBinding(m,item)))
-              : gated;
+            const filtered = gated.filter(item => definition.modules.some(m => m.enabled && m.kind !== "data_widget" && matchesBinding(m,item)));
             const regularArticles = filtered.filter((a) => a.feed_type !== "youtube" && a.feed_type !== "podcast");
             const youtubeArticles = filtered.filter((a) => a.feed_type === "youtube");
             const youtubeWithSummaries = youtubeArticles.filter(hasCompletedEpisodeSummary);
@@ -738,13 +672,6 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const podcastWithout = podcastArticles.filter((a) => !hasCompletedEpisodeSummary(a));
             const allArticles = [...regularArticles, ...youtubeWithout, ...podcastWithout];
 
-            if (!definition && allArticles.length === 0 && youtubeWithSummaries.length === 0 && podcastWithSummaries.length === 0) {
-              await publishRecap({ userId: uid, type: digestType, content: JSON.stringify({ text: "No articles found for this period.", refs: [], ...(digestType === "custom" ? { custom_options: { ...customOptions, lookbackHours: periodLookbackHours } } : {}) }),
-                periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(), articleCount: 0, customPrompt, isTest }, generationLease);
-              results.push({ userId: uid, digestType, status: "empty" });
-              continue;
-            }
-
             // Topical recaps (anything but morning/evening) have a user-defined focus and can run
             // over large weekly windows. Pre-filter to the on-topic subset (cheap stage-1 pass on
             // title+excerpt) so we feed full content of only relevant articles. Morning/evening are
@@ -753,7 +680,6 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             if (isTopical && allArticles.length > 100) {
               const topicText =
                 customPrompt || mainSnippet ||
-                userPrefs.recaps?.[digestType]?.customPrompt?.trim() ||
                 DEFAULT_PROMPTS[digestType] ||
                 "";
               const kept = await prefilterArticles(allArticles, topicText, digestModel, uid, isCron ? "automatic" : "interactive",recapWorkSignal,generationLease);
@@ -777,17 +703,16 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             // One deterministic image/ref path for cached publisher galleries
             // and explicitly configured, delivered Agent News photographs.
             const pool = [...candidateArticles, ...youtubeWithSummaries, ...podcastWithSummaries];
-            const deduplication = await loadRecapDeduplication(uid, digestType, userPrefs.recaps?.[digestType], now);
-            const composed = definition && composeRecapPrompt(definition.edition, definition.modules, pool, {
+            const deduplication = await loadRecapDeduplication(uid, digestType, byKey.get(digestType), now);
+            const composed = composeRecapPrompt(definition.edition, definition.modules, pool, {
               widgetPreferences:userPrefs, language:userPrefs.recap_output_language, deduplication, user:"",
-              defaultPrompt:customPrompt ? DEFAULT_PROMPTS.custom_topic : undefined,
+              focusPrompt:customPrompt ? DEFAULT_PROMPTS.custom_topic : undefined,
             });
-            const moduleImages = composed && await moduleVisuals(uid, composed.imageSections, pool);
-            const recapVisuals = moduleImages ? moduleImages.visuals : await prepareRecapVisuals(candidateArticles);
+            const moduleImages = await moduleVisuals(uid, composed.imageSections, pool);
+            const recapVisuals = moduleImages.visuals;
             const articleRefs = candidateArticles.map((a, i: number) => ({
               ref: i + 1, title: a.title, source: a.feed_title || "Unknown", url: a.url, articleId: a.record_type === "attachment" ? String(a.parent_article_id) : a.id,
               ...recapVisuals[i],
-              recapSection: definition ? undefined : a.recap_section || undefined,
             }));
 
             const ytOffset = candidateArticles.length;
@@ -801,8 +726,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 const yt = youtubeWithSummaries[i];
                 articleRefs.push({
                   ref: ytOffset + i + 1, title: yt.title, source: yt.feed_title || "Unknown", url: yt.url, articleId: yt.id,
-                  imageUrl: undefined, imageUrls: undefined, recapSection: undefined, gallery: undefined,
-                  ...(composed ? recapVisuals[ytOffset + i] : {}),
+                  ...recapVisuals[ytOffset + i],
                 });
               }
             }
@@ -818,16 +742,10 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 const episode = podcastWithSummaries[i];
                 articleRefs.push({
                   ref: podcastOffset + i + 1, title: episode.title, source: episode.feed_title || "Unknown", url: episode.url, articleId: episode.id,
-                  imageUrl: undefined, imageUrls: undefined, recapSection: undefined, gallery: undefined,
-                  ...(composed ? recapVisuals[podcastOffset + i] : {}),
+                  ...recapVisuals[podcastOffset + i],
                 });
               }
             }
-
-            // How YouTube episodes are presented lives in the visible prompt text (YOUTUBE_RULE in
-            // the defaults, or the user's own custom prompt) — not injected here. Whether YouTube
-            // data is included at all is governed by the source-type toggle above.
-            const userRecapPrompt = userPrefs.recaps?.[digestType]?.customPrompt?.trim() || null;
 
             const totalArticleCount = candidateArticles.length + youtubeWithSummaries.length + podcastWithSummaries.length;
             const feedFocusBlock = buildFeedRecapFocusBlock([
@@ -838,31 +756,20 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             const recapSources = renderRecapSources(recapInputs);
             const sourceFocus = feedFocusBlock ? `${feedFocusBlock}\n\n` : "";
 
-            let systemPrompt: string;
+            const systemPrompt = composed.system;
             let userMessage: string;
 
             if (customPrompt) {
-              systemPrompt = DEFAULT_PROMPTS.custom_topic;
               userMessage = `User's focus: "${customPrompt}"\n\nHere are ${totalArticleCount} sources from the last ${customRecapWindow(periodStart, periodEnd)}:\n\n${sourceFocus}${recapSources}\n\nCreate a focused recap on the user's topic.`;
             } else if (digestType === "morning") {
-              systemPrompt = userRecapPrompt || DEFAULT_PROMPTS.morning;
               userMessage = `Here are ${totalArticleCount} sources from overnight:\n\n${sourceFocus}${recapSources}\n\nCreate the summary.`;
             } else if (digestType === "evening") {
-              systemPrompt = userRecapPrompt || DEFAULT_PROMPTS.evening;
               userMessage = `Here are ${totalArticleCount} sources from today:\n\n${sourceFocus}${recapSources}\n\nCreate the summary.`;
             } else {
-              const customRecapConfig = userPrefs.recaps?.[digestType];
-              systemPrompt = customRecapConfig?.customPrompt?.trim() || DEFAULT_PROMPTS.custom_recap_fallback;
               userMessage = `Here are ${totalArticleCount} sources:\n\n${sourceFocus}${recapSources}\n\nCreate the recap.`;
             }
 
-            if (composed) {
-              systemPrompt = composed.system;
-              userMessage += composed.user;
-            } else {
-              systemPrompt = legacySystemPrompt(systemPrompt, pool, {language:userPrefs.recap_output_language,deduplication});
-              userMessage += deduplication?.context ?? "";
-            }
+            userMessage += composed.user;
 
             const sourceOffset = userMessage.indexOf(recapSources);
             const prepareTextInput = createRecapInputPreparer({ sources: recapInputs, system: systemPrompt, userId: uid,
@@ -880,7 +787,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             let rawContent: string;
             let inputBudget: Record<string, unknown> | undefined;
             let finishReason: string | undefined;
-            if (composed && !pool.length) {
+            if (!pool.length) {
               rawContent = "No articles found for this period.";
             } else try {
               const r = await recapStep(generationLease,"final",{model:digestModel,systemPrompt,userMessage,recapInputs},()=>callRecapModel({
@@ -950,66 +857,34 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
             if (incompleteRecapFinish(finishReason)) throw new Error("Recap stopped at the model output limit; no partial recap published");
             const validRefNums = new Set<number>(articleRefs.map((r) => r.ref as number));
             const prose = normalizeCitations(rawContent, validRefNums);
-            const blocks = composed?.blocks ?? [];
+            const blocks = composed.blocks;
             const content = [...blocks.filter(b=>b.placement==="header").map(b=>b.text),prose,...blocks.filter(b=>b.placement!=="header").map(b=>b.text)].join("\n\n");
 
-            // Fetch programmatic weather/stock data for morning/evening
-            let weatherData: WeatherData[] | undefined;
-            let stockData: StockData[] | undefined;
-            const renderedWidgets = composed ? await renderWidgets(composed.widgets) : undefined;
-            if (renderedWidgets) {
-              weatherData = renderedWidgets.flatMap(w=>w.renderer==="weather"?w.data:[]);
-              stockData = renderedWidgets.flatMap(w=>w.renderer==="markets"?w.data:[]);
-            } else if (digestType === "morning" || digestType === "evening") {
-              const extras = userPrefs.recap_extras?.[digestType];
-              if (extras?.weather?.enabled) {
-                const allLocs: WeatherLocation[] = userPrefs.weather?.locations || [];
-                const selectedLocs = extras.weather.locations === "all"
-                  ? allLocs
-                  : allLocs.filter((l: WeatherLocation) => (extras.weather!.locations as string[]).includes(l.id));
-                if (selectedLocs.length > 0) {
-                  const wd = await fetchWeatherData(selectedLocs, extras.weather.forecastDays ?? 3, extras.weather.metrics || []);
-                  if (wd.length > 0) weatherData = wd;
-                }
-              }
-              if (extras?.stocks?.enabled) {
-                const allTickers: TickerItem[] = userPrefs.market_watchlist?.tickers || [];
-                const selectedTickers = extras.stocks.tickers === "all"
-                  ? allTickers
-                  : allTickers.filter((t: TickerItem) => (extras.stocks!.tickers as string[]).includes(t.symbol));
-                if (selectedTickers.length > 0) {
-                  const sd = await fetchStockData(selectedTickers, (extras.stocks.timeframe || "1d") as StockTimeframe, extras.stocks.timeframe2 as StockTimeframe | null | undefined);
-                  if (sd.length > 0) stockData = sd;
-                }
-              }
-            }
-
+            const renderedWidgets = await renderWidgets(composed.widgets);
             const digestObj: Record<string, unknown> = { text: content, refs: articleRefs };
-            if (userPrefs.recaps?.[digestType]?.label) digestObj.title = userPrefs.recaps[digestType].label;
+            digestObj.title = definition.edition.label;
             if (digestType === "custom") digestObj.custom_options = { ...customOptions, lookbackHours: periodLookbackHours };
-            if (renderedWidgets) digestObj.widgets = renderedWidgets;
-            const moduleNotes = [...(composed?.notes ?? []), ...(moduleImages?.notes ?? [])];
+            digestObj.widgets = renderedWidgets;
+            const moduleNotes = [...composed.notes, ...moduleImages.notes];
             if (moduleNotes.length) digestObj.module_notes = moduleNotes;
             if (inputBudget) digestObj.input_budget = inputBudget;
             if (finishReason) digestObj.finish_reason = finishReason;
             if (deduplication) digestObj.deduplication = deduplication.metadata;
-            if (weatherData) digestObj.weather = weatherData;
-            if (stockData) digestObj.stocks = stockData;
             const digestContent = JSON.stringify(digestObj);
 
             const digestId = await publishRecap({ userId: uid, type: digestType, content: digestContent, periodStart: periodStart.toISOString(),
-              periodEnd: periodEnd.toISOString(), articleCount: totalArticleCount, customPrompt, isTest, modulesSnapshot:composed?.modulesUsed }, generationLease);
+              periodEnd: periodEnd.toISOString(), articleCount: totalArticleCount, customPrompt, isTest, modulesSnapshot:composed.modulesUsed }, generationLease);
             await resolveProcessingFailure(uid, failureJob);
 
             // Send email if enabled
-            const emailEnabled = userPrefs.recaps?.[digestType]?.emailEnabled;
-            console.log(`Digest ${digestType} for ${uid}: emailEnabled=${emailEnabled}, customPrompt=${!!customPrompt}`);
-            if (emailEnabled && digestType !== "custom" && !customPrompt) {
+            const emailEnabled = definition.edition.email_enabled;
+            const hasContent = pool.length > 0 || composed.modulesUsed.length > 0;
+            if (hasContent && emailEnabled && digestType !== "custom" && !customPrompt) {
               const userEmail = c.get("userEmail") || "";
-              await sendDigestEmail(uid, digestType, content, articleRefs, allArticles, now, userPrefs, userEmail, weatherData, stockData, digestId, isCron, isTest, renderedWidgets);
+              await sendDigestEmail(uid, digestType, content, articleRefs, allArticles, now, userPrefs, userEmail, digestId, isCron, isTest, renderedWidgets, definition.edition.label);
             }
 
-            results.push({ userId: uid, digestType, status: "ok", articleCount: totalArticleCount, digestId, isTest });
+            results.push({ userId: uid, digestType, status: hasContent ? "ok" : "empty", articleCount: totalArticleCount, digestId, isTest });
           } catch (dtErr: unknown) {
             console.error(`Digest error for user ${uid} type ${digestType}:`, dtErr);
             await reportFailure(dtErr);
@@ -1046,12 +921,11 @@ export async function sendDigestEmail(
   now: Date,
   userPrefs: UserPreferences,
   callerEmail?: string,
-  weatherData?: WeatherData[],
-  stockData?: StockData[],
   digestId?: string,
   automatic = false,
   isTest = false,
-  widgets?: RenderedWidget[],
+  widgets: RenderedWidget[] = [],
+  editionLabel?: string,
 ) {
   try {
     // Use caller email from JWT if available, otherwise look up via Firebase Admin (cron path)
@@ -1071,7 +945,7 @@ export async function sendDigestEmail(
       evening: "🌙 Evening Recap",
       ...Object.fromEntries(adapterRecaps.map(r => [r.id, `${r.emoji} ${r.title}`])),
     };
-    const recapLabel = `${isTest ? "[Test] " : ""}${RECAP_LABELS[digestType] || userPrefs.recaps?.[digestType]?.label || digestType}`;
+    const recapLabel = `${isTest ? "[Test] " : ""}${RECAP_LABELS[digestType] || editionLabel || digestType}`;
 
     const refMap = new Map<number, { url: string; title: string; isNewsletter: boolean }>();
     const thumbMap = new Map<number, string[]>();
@@ -1085,17 +959,11 @@ export async function sendDigestEmail(
       if (Array.isArray((r).gallery) && (r).gallery.length) {
         galleryMap.set(r.ref, (r).gallery);
       }
-      // Prefer the ref's imageUrls array (up to 3 gallery images, populated at
-      // generation time); fall back to the single image_url for digests
-      // generated before imageUrls existed.
       const refImgs: string[] = Array.isArray((r).imageUrls)
         ? (r).imageUrls.filter(
             (u) => typeof u === "string" && (u.includes("/api/storage/cached-image/") || !!parseRecapAttachmentPath(u)),
           )
         : [];
-      if (!widgets && refImgs.length === 0 && typeof art?.image_url === "string" && art.image_url.includes("/api/storage/cached-image/")) {
-        refImgs.push(art.image_url);
-      }
       if (refImgs.length) thumbMap.set(r.ref, refImgs.slice(0, 3));
     }
 
@@ -1202,7 +1070,7 @@ export async function sendDigestEmail(
     const podcastChip = digestId
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
       : "";
-    const widgetHtml = (header:boolean) => placedRecapWidgets(widgets ?? [], header)
+    const widgetHtml = (header:boolean) => placedRecapWidgets(widgets, header)
       .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data.map(location=>({...location,city:escapeHtml(location.city)}))):stocksEmailHtml(w.data)).join("");
     const htmlBody = `<!DOCTYPE html>
 <html lang="${emailLanguage}" dir="ltr"><head><title>${escapeHtml(recapLabel)}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -1215,8 +1083,6 @@ export async function sendDigestEmail(
   <p style="font-size:12px;color:#888;margin:0 0 20px">${formattedDate}</p>
   <div style="line-height:1.6;font-size:14px">${widgetHtml(true)}${rawText}</div>
   ${widgetHtml(false)}
-  ${!widgets && weatherData ? weatherEmailHtml(weatherData) : ""}
-  ${!widgets && stockData ? stocksEmailHtml(stockData) : ""}
   ${refsHtml ? `<hr style="border:none;border-top:1px solid #eee;margin:24px 0"><h3 style="font-size:12px;color:#666;margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em">Sources</h3><ul style="list-style:none;padding:0;margin:0">${refsHtml}</ul>` : ""}
   <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="${reader}" style="color:#bbb">${new URL(reader).host}</a></p>
   </div>
@@ -1234,8 +1100,9 @@ export async function sendDigestEmail(
         html: htmlBody,
         ...(inline.attachments.length ? { attachments: inline.attachments } : {}),
         text: [recapLabel, formattedDate, content,
-          weatherData?.map(w => `${w.city}: ${w.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n"),
-          stockData?.length ? stocksPlainText(stockData) : "",
+          ...placedRecapWidgets(widgets, true).concat(placedRecapWidgets(widgets, false)).map(w => w.renderer === "weather"
+            ? w.data.map(day => `${day.city}: ${day.days.map(d => `${d.label} ${d.min}–${d.max}°`).join("; ")}`).join("\n")
+            : w.data.length ? stocksPlainText(w.data) : ""),
           citedRefs.map(r => `[${r.ref}] ${r.title}: ${r.articleId ? `${reader}/?article=${encodeURIComponent(r.articleId)}` : (safeExternalUrl(r.url) || "")}`).join("\n")].filter(Boolean).join("\n\n"),
       }),
     });

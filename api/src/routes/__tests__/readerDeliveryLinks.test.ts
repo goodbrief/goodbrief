@@ -68,7 +68,7 @@ describe.each([
     await sendDigestEmail("fixture-reader", "morning", "Article [[1]] and external source [[2]]", [
       { ref: 1, articleId: "item/1", title: "Article", source: "Feed", url: external },
       { ref: 2, articleId: "", title: "External", source: "Feed", url: external },
-    ], [], new Date(0), {}, "reader@example.com", undefined, undefined, "fixture-digest");
+    ], [], new Date(0), {}, "reader@example.com", "fixture-digest");
     const mail = sentMail();
     expect(mail.html).toContain(`href="${reader}/?article=item/1"`);
     expect(mail.html).toContain(`href="${reader}/?article=item%2F1"`);

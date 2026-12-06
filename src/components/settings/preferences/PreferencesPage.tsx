@@ -1,4 +1,3 @@
-import { ApiError } from "@/lib/http";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchAISettingsDefaults, fetchAISettingsPreferences, fetchUserPreferences } from "@/lib/preferencesApi";
@@ -15,12 +14,11 @@ import Budgets from "./Budgets";
 import FeatureSettings from "./FeatureSettings";
 import Fallbacks from "./Fallbacks";
 import RecapPreferences from "./RecapPreferences";
-import LegacyWidgetPreferences from "./LegacyWidgetPreferences";
 import Schedules from "./Schedules";
 import EmailDelivery from "./EmailDelivery";
 import RecapSections from "../recap/RecapSections";
 
-type Page = "audio" | "editions" | "schedules" | "legacy-widgets" | "email" | "top-stories" | "provider-keys" | "processing" | "features" | "prompts" | "fallbacks" | "budgets";
+type Page = "audio" | "editions" | "schedules" | "email" | "top-stories" | "provider-keys" | "processing" | "features" | "prompts" | "fallbacks" | "budgets";
 type Props = { page: Page; feeds: Feed[]; stories: Story[]; onClose: () => void; onBack: () => void };
 
 function Audio({ prefs }: EditorData) {
@@ -46,15 +44,12 @@ export default function PreferencesPage({ page, feeds, stories, onBack, onClose 
   useEffect(() => {
     let current = true;
     const keyStatus = ["features", "provider-keys", "fallbacks", "processing"].includes(page);
-    const needsEditions = ["editions", "schedules", "email", "legacy-widgets", "features"].includes(page);
+    const needsEditions = ["editions", "schedules", "email", "features"].includes(page);
     const needsDefaults = ["editions", "features", "prompts", "fallbacks"].includes(page);
     setData(null); setError(false);
     Promise.all([keyStatus ? fetchAISettingsPreferences() : fetchUserPreferences(),
     needsDefaults ? fetchAISettingsDefaults() : { models: {}, prompts: {}, recapOutputLanguages: [], recapOutputLanguageDefault: "en" },
-    needsEditions ? recapApi.editions().catch((err: unknown) => {
-      if (err instanceof ApiError && err.status === 404) return [];
-      throw err;
-    }) : []]).then(([prefs, defaults, editions]) => {
+    needsEditions ? recapApi.editions() : []]).then(([prefs, defaults, editions]) => {
       if (current) setData({ prefs, defaults, editions });
     }).catch(() => { if (current) setError(true); });
     return () => { current = false; };
@@ -64,10 +59,9 @@ export default function PreferencesPage({ page, feeds, stories, onBack, onClose 
   switch (page) {
     case "editions": return <div className="min-h-0 flex-1 overflow-y-auto">
       <RecapSections feeds={feeds} mode="editions" focusEdition={hash.startsWith("#recap-deduplicate-") ? hash.slice("#recap-deduplicate-".length) : ""} onBack={onBack} onClose={onClose} onEditionChange={() => reload(n => n + 1)} />
-      <RecapPreferences {...data} feeds={feeds} hasEditions={!!data.editions.length} />
+      <RecapPreferences {...data} feeds={feeds} />
     </div>;
     case "schedules": return <Schedules {...data} feeds={feeds} stories={stories} />;
-    case "legacy-widgets": return data.editions.length ? null : <LegacyWidgetPreferences {...data} />;
     case "email": return <EmailDelivery {...data} />;
     case "audio": return <Audio {...data} />;
     case "top-stories": return <TopStories {...data} />;

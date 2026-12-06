@@ -1,4 +1,4 @@
-import { revisionSchema, settingsPatchSchema } from "./settingsFields.js";
+import { editionPreferenceMessage, revisionSchema, settingsPatchSchema } from "./settingsFields.js";
 import { settingsWrites } from "./mcpSettingsTools.js";
 import { mcpWrittenFeed } from "./mcpFeedProjection.js";
 import { scheduleTimeZone } from "./cloudResources.js";
@@ -7,7 +7,7 @@ import type { ToolDefinition } from './mcpTools.js';
 import type { McpWritePermission } from './mcpAuth.js';
 import { withInternalUserRequest } from './internalUserRequest.js';
 import {queryOne} from './boundedReadDb.js';
-import { object,string,boolean,integer,uuid,choice,APPEARANCE_SCHEMA,validateControl,type Schema } from './mcpControlSchema.js';
+import { object,string,boolean,integer,uuid,choice,USER_SETTINGS_KEYS,APPEARANCE_SCHEMA,validateControl,type Schema } from './mcpControlSchema.js';
 type Router = {fetch:(request:Request)=>Response|Promise<Response>};
 type Operation = ToolDefinition & {permission:McpWritePermission; extra?:McpWritePermission[]; schema:Schema;
   router:()=>Promise<Router>; path:(args:Record<string,unknown>)=>string; method?:string; body?:(args:Record<string,unknown>,userId:string)=>unknown};
@@ -56,7 +56,7 @@ export const controlOperations:Operation[]=[
   op('propose_story_edit','Ask the saved story-chat model to propose changes to an owned story. Returns a proposal for review; does not apply it. Use update_story with expected_version after the user approves. Requires Stories AND AI processing.', 'stories',object({story_id:uuid,request:string(12000)},['story_id','request']),stories,a=>`/${a.story_id}/chat/propose`,{body:a=>({request:a.request}),extra:ai}),
   op('add_story_chat_message','Save a user or assistant message in the owned story conversation. This stores text only and never changes the story configuration or runs AI.', 'stories',object({story_id:uuid,role:choice('user','assistant'),content:string(50000)},['story_id','role','content']),stories,a=>`/${a.story_id}/chat`,{body:a=>({role:a.role,content:a.content})}),
   op('clear_story_chat','Permanently clear an owned story conversation. Does not delete the story or its research history. Requires Stories AND Permanent deletion and confirm=true.', 'stories',object({story_id:uuid,confirm:boolean},['story_id','confirm']),stories,a=>`/${a.story_id}/chat`,{method:'DELETE',body:()=>undefined,extra:['destructive'],annotations:{...annotations,destructiveHint:true}}),
-  op('update_user_settings',`Update personal models, prompts, budgets, recap schedules/delivery, transcription and audio preferences. recaps.morning/evening.deduplicate optionally compares the two most recent daily recaps (72h), skipping unchanged news and marking updates; default false. Requires Personal settings AND AI processing. Read get_user_settings first. Supplied fields merge within their group. Arrays replace the saved list. market_tickers edits the canonical watchlist. Omitted groups stay unchanged. Never accepts keys, account permissions or admin settings. Set time_zone to a named IANA time zone for personal schedules, or null or an empty string to use the installation zone (${scheduleTimeZone}). Changes can affect future paid runs. No generation or email is triggered by saving.`, 'settings',settingsPatchSchema('legacy'),auth,()=>'/preferences/fields/legacy',{method:'PATCH',extra:ai}),
+  op('update_user_settings',`Update personal models, prompts, budgets, transcription and audio preferences. Use update_recap_edition for scheduled delivery and set_recap_module_prompt for edition instructions. Supported keys: ${USER_SETTINGS_KEYS.join(", ")}.`, 'settings',settingsPatchSchema('legacy'),auth,()=>'/preferences/fields/legacy',{method:'PATCH',extra:ai}),
   op('generate_recap','Generate a test/custom recap using saved settings and locks. Tests may send a labeled email but never complete scheduled slots or enter novelty history. Set scheduled=true with an existing digestType to catch up its latest due enabled slot instead; completed slots skip. Automatic attempts are bounded; uncertain timeouts stop rather than repeat paid work. Only with explicit user consent, scheduled=true and retryFailed=true acknowledge possible duplicate provider charges and retry stopped work using saved completed steps. May consume paid quota. After a timeout inspect list_recaps (including is_test) before retrying. Never enables a schedule.', 'ai_actions',object({digestType:string(100),customPrompt:string(20000),scheduled:boolean,retryFailed:boolean}),digests,()=>'/generate'),
   op('generate_episode_recap','Create an episode recap from an already summarized owned episode. Existing recap is returned/skipped; does not retranscribe. Uses saved email delivery settings.', 'ai_actions',object({article_id:uuid},['article_id']),digests,()=>'/youtube-recap'),
   op('generate_recap_audio','Generate audio for an owned recap with the saved voice/model. Uses the normal ownership check and generation lock. May consume paid quota. Inspect the recap before retrying after a timeout.', 'ai_actions',object({recap_id:uuid},['recap_id']),digests,a=>`/${a.recap_id}/generate-audio`,{body:()=>({})}),
@@ -87,6 +87,10 @@ export async function executeControl(userId:string,name:string,args:Record<strin
   const router=await op.router();
   const response=await withInternalUserRequest(userId,request,async()=>await router.fetch(request));
   // Do not leak provider response bodies/credentials from UI errors into MCP.
+  if (response.status === 400 && op.router === auth) {
+    const error = await response.json().catch(() => ({}));
+    if (error?.error === editionPreferenceMessage) throw new Error(editionPreferenceMessage);
+  }
   if(!response.ok)throw new Error(`User operation failed (HTTP ${response.status}). Check your Source Health, notifications or settings; do not retry blindly.`);
   if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Unexpected operation response');
   const result = await response.json();

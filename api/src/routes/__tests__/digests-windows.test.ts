@@ -178,10 +178,24 @@ describe("buildRecapSourcePredicate", () => {
     expect(allows({ feed_type: "rss", exclude_from_all: false, include_in_recaps: false })).toBe(false);
   });
 
-  it("applies per-feed inclusion before recap-section type bypasses", () => {
+  it("enforces type and participation filters for section feeds", () => {
     const allows = buildRecapSourcePredicate({ include_rss: false });
-    expect(allows({ feed_type: "rss", recap_section: "photos", include_in_recaps: true })).toBe(true);
+    expect(allows({ feed_type: "rss", recap_section: "photos", include_in_recaps: true })).toBe(false);
     expect(allows({ feed_type: "rss", recap_section: "photos", include_in_recaps: false })).toBe(false);
+  });
+
+  it("applies a bound type override only to eligible items", () => {
+    const module = {key: "section", title: "Section", kind: "prose" as const, renderer: "prose_block" as const,
+      inputs: {claim: "shared" as const, sources: {feed_ids: ["selected", "excluded"], exclude_feed_ids: ["excluded"]}, include_bound_feed_types: true}};
+    const filters = {include_rss: false, include_stories: false};
+    const item = {feed_id: "selected", feed_type: "rss"};
+    const allows = buildRecapSourcePredicate(filters, undefined, [module]);
+    expect(allows(item)).toBe(true);
+    expect(allows({...item, feed_id: "excluded"})).toBe(false);
+    expect(allows({...item, include_in_recaps: false})).toBe(false);
+    expect(allows({...item, feed_type: "story"})).toBe(false);
+    expect(buildRecapSourcePredicate(filters, ["podcast"], [module])(item)).toBe(false);
+    expect(buildRecapSourcePredicate(filters, undefined, [{...module, enabled: false}])(item)).toBe(false);
   });
 
   it("enforces the custom X feed selection in the backend", () => {

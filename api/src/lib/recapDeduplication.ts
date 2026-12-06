@@ -96,14 +96,3 @@ export async function loadRecapDeduplication(
   );
   return buildRecapHistory(rows);
 }
-
-export function validateRecapDeduplicationSettings(recaps: unknown): string | null {
-  if (!recaps || typeof recaps !== "object" || Array.isArray(recaps)) return null;
-  for (const config of Object.values(recaps)) {
-    if (config && typeof config === "object" && Object.hasOwn(config, "deduplicate")
-      && typeof (config as Record<string, unknown>).deduplicate !== "boolean") {
-      return "Recap deduplicate must be a boolean";
-    }
-  }
-  return null;
-}

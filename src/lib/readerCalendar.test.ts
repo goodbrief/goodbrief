@@ -4,7 +4,7 @@ import { metricCheckTime, searchTimeCutoff } from "./readerCalendar";
 import { scheduleTimeZone, zoneLabel } from "./scheduleTimeZone";
 import { formatStorySchedule } from "./storySchedule";
 import { metricEnrichScheduleLabel } from "./metricSchedule";
-import { builtInRecaps } from "./preferencesApi";
+import { formatSchedule } from "@/components/settings/preferences/formatSchedule";
 
 vi.mock("@/lib/firebase-auth", () => ({ getIdToken: vi.fn(), getCurrentUser: vi.fn() }));
 
@@ -17,7 +17,7 @@ it("preserves existing reader timestamps, search windows and schedule labels wit
   const story = { frequency: "daily", hour: 7 };
   expect(formatStorySchedule(story)).toBe(formatStorySchedule(story, scheduleTimeZone));
   expect(metricEnrichScheduleLabel("weekly")).toBe(metricEnrichScheduleLabel("weekly", scheduleTimeZone));
-  expect(builtInRecaps()[0].schedule).toBe(`Every day at 7:00 AM (${zoneLabel(scheduleTimeZone)})`);
+  expect(formatSchedule({hour:7,days:[]}, scheduleTimeZone)).toBe(`Daily at 07:00 (${zoneLabel(scheduleTimeZone)})`);
 });
 
 it("shows the selected calendar in reader timestamps, cutoffs and schedule labels", () => {
@@ -28,7 +28,7 @@ it("shows the selected calendar in reader timestamps, cutoffs and schedule label
   ]) {
     expect(metricCheckTime(now.toISOString(), zone)).toBe(text);
     expect(searchTimeCutoff("1d", now, zone)?.toISOString()).toBe(before);
-    expect(builtInRecaps(zone)[0].schedule).toBe(`Every day at 7:00 AM (${zone})`);
+    expect(formatSchedule({hour:7,days:[]}, zone)).toBe(`Daily at 07:00 (${zone})`);
     expect(metricEnrichScheduleLabel("weekly", zone)).toBe(`weekly on Monday at 05:00 (${zone})`);
     expect(formatStorySchedule({frequency:"daily"}, zone)).toBe(`Daily at 05:00 · ${zone}`);
     expect(formatStorySchedule({frequency:"daily",timezone:"UTC"}, zone)).toBe("Daily at 05:00 · UTC");

@@ -3,7 +3,6 @@ import {
   DEFAULT_AI_MODEL,
   DEFAULT_MODEL_PREFERENCES,
   getModelPreference,
-  getRecapModelPreference,
 } from "../aiModels.js";
 
 describe("AI model defaults", () => {
@@ -23,11 +22,4 @@ describe("AI model defaults", () => {
     expect(getModelPreference({}, "unknown_feature")).toBe(DEFAULT_AI_MODEL);
   });
 
-  it("resolves recap-specific, digest-wide, then global defaults", () => {
-    expect(getRecapModelPreference({ model_preferences: { morning: "vendor/morning", digest: "vendor/digest" } }, "morning"))
-      .toBe("vendor/morning");
-    expect(getRecapModelPreference({ model_preferences: { digest: "vendor/digest" } }, "custom_recap"))
-      .toBe("vendor/digest");
-    expect(getRecapModelPreference({}, "custom_recap")).toBe(DEFAULT_AI_MODEL);
-  });
 });

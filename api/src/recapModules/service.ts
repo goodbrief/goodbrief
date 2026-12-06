@@ -1,3 +1,4 @@
+import {ensureEditions} from "./preview.js";
 import type { Pool } from "pg";
 import { widgetSelectionForEdit } from "./widgetSelection.js";
 import { moduleTypeCatalog } from "./registry.js";
@@ -5,7 +6,11 @@ import { RecapStore, write, editionInput, moduleInput, conflict } from "./store.
 import { invalid, type Actor, type EditionInput, type ModuleInput, type RecapEdition, type RecapModule, type InputBinding, type WidgetConfig, type ImageSelector } from "./types.js";
 
 export const listModuleTypes=moduleTypeCatalog;
-export const listEditions=(uid:string)=>new RecapStore(uid).editions();
+export async function listEditions(uid: string) {
+  const editions = await new RecapStore(uid).editions();
+  if (editions.length) return editions;
+  return write(uid, "migration", ensureEditions);
+}
 export const getEdition=(uid:string,id:string)=>new RecapStore(uid).edition(id);
 export const getModule=(uid:string,id:string)=>new RecapStore(uid).module(id);
 export async function listModules(uid:string,editionId:string) {
@@ -17,7 +22,10 @@ export async function insertEdition(store:RecapStore,input:unknown,actor:Actor) 
   await store.audit(row.id,null,"create_edition",null,row,actor);
   return row;
 }
-export const createEdition=(uid:string,input:EditionInput,actor:Actor)=>write(uid,actor,s=>insertEdition(s,input,actor));
+export const createEdition = (uid: string, input: EditionInput, actor: Actor) => write(uid, actor, async store => {
+  await ensureEditions(store);
+  return insertEdition(store, input, actor);
+});
 function expectVersion(actual:number,expected:number){
   if(!Number.isInteger(expected)||expected<1)invalid("A positive expected version is required");
   if(actual!==expected)conflict();

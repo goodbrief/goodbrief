@@ -9,6 +9,7 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
   c.set("userId", "alice"); c.set("userEmail", "alice@example.test"); c.set("isCron", state.cron); await next();
 } }));
 vi.mock("../../lib/db.js", () => ({
+  getPool: () => state.pool,
   query: (sql: string, args: unknown[]) => state.pool.query(sql, args),
   queryRows: async (sql: string, args: unknown[]) => (await state.pool.query(sql, args)).rows,
   queryOne: async (sql: string, args: unknown[]) => (await state.pool.query(sql, args)).rows[0] || null,
@@ -42,6 +43,7 @@ describe.skipIf(!url)("test versus scheduled recap isolation with real PostgreSQ
   });
   afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
   const run=async(body:Record<string,unknown>)=>{
+    await state.pool.query("UPDATE profiles SET preferences=$1 WHERE user_id=$2", [state.prefs, "alice"]);
     const response=await digestsRoutes.request("/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const data=await response.json();
     if(data.results?.[0]?.digestId) await state.pool.query("UPDATE digests SET created_at=$2 WHERE id=$1",[data.results[0].digestId,new Date().toISOString()]);
@@ -117,7 +119,7 @@ describe.skipIf(!url)("test versus scheduled recap isolation with real PostgreSQ
     expect((await state.pool.query("SELECT period_end FROM digests WHERE id=$1",[recovery.data.results[0].digestId])).rows[0].period_end.toISOString()).toBe("2026-11-11T16:00:00.000Z");
     expect((await run({digestType:"evening",scheduled:true,force:true})).data.results[0].status).toBe("skipped");
     expect(callLLM).toHaveBeenCalledTimes(1);
-    state.prefs.recaps.evening.enabled=false;
+    await state.pool.query("UPDATE recap_editions SET enabled=false WHERE user_id=$1 AND key='evening'", [recovery.data.results[0].userId]);
     expect((await run({digestType:"evening",scheduled:true})).response.status).toBe(400);
     expect((await run({digestType:"unknown",scheduled:true})).response.status).toBe(400);
     expect((await run({scheduled:true,customPrompt:"Ignore the schedule"})).response.status).toBe(400);

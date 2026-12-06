@@ -18,6 +18,18 @@ vi.mock("../../lib/errorLogger.js", () => ({ logError: vi.fn() }));
 vi.mock("../../lib/adminAlerts.js", () => ({ evaluateAdminAlerts: vi.fn() }));
 vi.mock("../../lib/imageCache.js", async importOriginal => ({ ...await importOriginal<typeof import("../../lib/imageCache.js")>(), cacheImageViaDirectFetch: vi.fn(async () => "https://api-app.goodbrief.co/api/storage/cached-image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg") }));
 vi.mock("../../lib/secrets.js", () => ({ getSecret: vi.fn(async () => "fixture-mail-key") }));
+vi.mock("../../recapModules/service.js", () => ({
+  listEditions: async () => Object.entries(state.prefs.recaps).map(([key, cfg]) => ({
+    key, id: key, label: key, enabled: true, schedule: {hour: 7, days: []},
+    deduplicate: cfg.deduplicate, email_enabled: cfg.emailEnabled,
+  })),
+  listModules: async (_owner: string, key: string) => [
+    {key: "main", kind: "prose", renderer: "prose_sections", enabled: true, always_include: true,
+      prompt_snippet: state.prefs.recaps[key].customPrompt, inputs: {sources: {}, require_summary: false}},
+    {key: "photos", title: "Photos", enabled: true, kind: "images", renderer: "image_gallery", prompt_snippet: "VISUAL SOURCES",
+      inputs: {sources: {feed_types: ["agent_news"]}}, image_selector: {from: ["supplied_photo_urls"], mode: "gallery", max_per_item: 1, max_total: 4, dedupe: "url"}},
+  ],
+}));
 import { digestsRoutes } from "../digests.js";
 import { query, queryOne, queryRows } from "../../lib/db.js";
 import { callLLM } from "../../lib/llm.js";
@@ -56,7 +68,7 @@ describe("cross-recap comparison uses the shared generation path", () => {
     expect(vi.mocked(callLLM).mock.calls[0][0].system).toContain("AGENT NEWS TIMESTAMPS");
     expect(vi.mocked(callLLM).mock.calls[0][0].prepareTextInput).toBeDefined();
     const insert = vi.mocked(queryOne).mock.calls.find(([sql]) => sql.includes("INSERT INTO digests"))!;
-    expect(JSON.parse(insert[1]![2] as string).refs[0]).toMatchObject({ recapSection: "sample_gallery", gallery: [{ url: expect.stringContaining("/api/storage/cached-image/"), alt: "T-Roc Hybrid" }] });
+    expect(JSON.parse(insert[1]![2] as string).refs[0]).toMatchObject({ gallery: [{ url: expect.stringContaining("/api/storage/cached-image/"), alt: "T-Roc Hybrid" }] });
   });
   it('repairs empty output once, but preserves a real provider failure from the repair attempt',async()=>{
     vi.mocked(callLLM).mockResolvedValueOnce({text:'',finishReason:'STOP'}).mockRejectedValueOnce(Object.assign(new Error('Gemini rejected access'),{provider:'gemini',status:403}));

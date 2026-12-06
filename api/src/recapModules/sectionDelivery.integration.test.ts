@@ -1,10 +1,11 @@
+import {write} from "./store.js";
 import type { MiddlewareHandler } from "hono";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authRoutes } from "../routes/auth.js";
 import { digestsRoutes } from "../routes/digests.js";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
-import { createEdition, createModule, importLegacy, previewEdition, updateModule } from "./service.js";
+import { insertEdition, createModule, importLegacy, previewEdition, updateModule } from "./service.js";
 import { moduleInput } from "./store.js";
 import type { ImageSelector, ModuleInput } from "./types.js";
 import type { WeatherLocation, TickerItem } from "../lib/weather-stocks.js";
@@ -79,23 +80,19 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); state.cache.mockReset(); });
 
-  it.each(["legacy", "imported", "weather only"])("delivers the %s recap email in legacy order", async mode => {
+  it.each(["provisioned", "imported", "weather only"])("delivers the %s recap email in legacy order", async mode => {
     const hasMarkets = mode !== "weather only";
     await saveSidebar([oldLocation], hasMarkets ? [oldTicker] : []);
     await state.db.query(`UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1`,
       [state.owner, { recaps: { morning: { emailEnabled: true } } }]);
-    if (mode !== "legacy") await importLegacy(state.owner, { dryRun: false });
+    if (mode !== "provisioned") await importLegacy(state.owner, { dryRun: false });
     const send = vi.fn().mockResolvedValue(new Response());
     vi.stubGlobal("fetch", send);
     const saved = await generate();
-    if (mode !== "legacy") {
-      expect(saved.widgets).toMatchObject([
-        { renderer: "weather", placement: "after_body" },
-        ...(hasMarkets ? [{ renderer: "markets", placement: "after_body" }] : []),
-      ]);
-    } else {
-      expect(saved.widgets).toBeUndefined();
-    }
+    expect(saved.widgets).toMatchObject([
+      { renderer: "weather", placement: "after_body" },
+      ...(hasMarkets ? [{ renderer: "markets", placement: "after_body" }] : []),
+    ]);
     expect(send).toHaveBeenCalledTimes(1);
     const { html, text } = JSON.parse(send.mock.calls[0][1].body);
     expect(text.includes("Markets (snapshot")).toBe(hasMarkets);
@@ -107,6 +104,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
   it("keeps one-off cited images after importing recurring editions", async () => {
     const image = "https://example.test/api/storage/cached-image/sample.png";
     await state.db.query("UPDATE articles SET image_url=$2 WHERE user_id=$1", [state.owner, image]);
+    state.cache.mockResolvedValue(image);
     const request = { customPrompt: "Summarize the sample." };
     const before = await generate(request);
     await importLegacy(state.owner, { dryRun: false });
@@ -115,7 +113,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
     expect(after).toEqual(before);
   });
 
-  it("keeps edition source filters on a one-off using legacy presentation", async () => {
+  it("keeps edition source filters on a one-off using module presentation", async () => {
     await importLegacy(state.owner, { dryRun: false });
     await state.db.query("UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1",
       [state.owner, { recap_source_filters: { include_rss: false } }]);
@@ -155,7 +153,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
     expect(preview.rendered_widgets.map(w => w.config)).toMatchObject([
       { locations: [newLocation], forecastDays: 2 }, { tickers: [newTicker], timeframe: "1w" },
     ]);
-    expect(await generate()).toMatchObject({ weather: [{ city: newLocation.city }], stocks: [{ label: newTicker.label }] });
+    expect(await generate()).toMatchObject({widgets: [{data: [{city: newLocation.city}]}, {data: [{label: newTicker.label}]}]});
     if (mode === "unmarked") {
       const weather = widgets.find(w => w.renderer === "weather");
       const { selection: _selection, ...oldConfig } = weather.widget_config;
@@ -163,12 +161,12 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
       expect(updated.widget_config.selection).toBe("shared");
       expect((await previewEdition(state.owner, edition.id)).rendered_widgets[0].config).toMatchObject({ locations: [newLocation], forecastDays: 4 });
       await saveSidebar([], []);
-      expect(await generate()).toMatchObject({ weather: [], stocks: [], widgets: [] });
+      expect(await generate()).toMatchObject({widgets: []});
     }
   });
 
   it("publishes later sections after a malformed stored selector and records partial image failures once", async () => {
-    const edition = await createEdition(state.owner, { key: "morning", label: "Morning" }, "ui");
+    const edition = await write(state.owner, "ui", store => insertEdition(store, { key: "morning", label: "Morning" }, "ui"));
     const selector: ImageSelector = { from: ["content_images"], mode: "gallery", dedupe: "url", max_per_item: 3, max_total: 3 };
     const invalid = await createModule(state.owner, edition.id, { key: "invalid_gallery", title: "First", kind: "images", renderer: "image_gallery",
       inputs: { sources: {}, claim: "exclusive" }, image_selector: selector }, "ui");
