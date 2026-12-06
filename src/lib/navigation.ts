@@ -3,7 +3,7 @@ export const panels = ["recaps", "sources", "connections", "delivery", "reading"
 export const routeDefaults = {
   view: "all" as "all" | "unread" | "starred" | "tag" | "story" | "whatsnew",
   feed: null as string | null, article: null as string | null,
-  listings: null as "1" | null, listingState: "", listingTab: null as "dashboard" | "listings" | null,
+  listings: null as "1" | null, listingState: "", listingTab: null as "dashboard" | "listings" | "emails" | null,
   story: null as string | null, category: null as string | null,
   folder: null as string | null, tags: [] as string[], q: "",
   panel: null as typeof panels[number] | null,
@@ -21,7 +21,7 @@ const choices: Partial<Record<keyof AppRoute, readonly string[]>> = {
   view: ["all", "unread", "starred", "tag", "story", "whatsnew"], panel: panels,
   aiTab: ["keys", "prompts", "recaps", "schedules", "usage", "audio"],
   storyTab: ["ai", "articles", "summary","updates","activity","metrics"], articleTab: ["ai", "notes", "files"],
-  listings: ["1"], listingTab: ["dashboard", "listings"], action: ["generate-podcast"],
+  listings: ["1"], listingTab: ["dashboard", "listings", "emails"], action: ["generate-podcast"],
   recapKind: ["all", "briefings", "episodes"],
 };
 

@@ -3,8 +3,9 @@ import type { Row } from "../helpers/types.js";
 import { limits, listingLimits } from "../limits.js";
 import { readMoney } from "../money.js";
 import { cardFor } from "./card.js";
-import { listingFilter } from "./filters.js";
-import { statistic } from "./statistics.js";
+import { chipLabels, listingFilter } from "./filters.js";
+import { statistic, visibleStatistic } from "./statistics.js";
+import { groupByField } from "../helpers/statistics.js";
 import { listingBlocks } from "./types.js";
 import type { FilterValue, ListingDefinition, ListingDeps, ListingState } from "./types.js";
 const has = (row: object, key: string) => Object.prototype.hasOwnProperty.call(row, key);
@@ -99,16 +100,25 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
   const page = Number.isSafeInteger(state.page) ? Math.max(1, Math.min(state.page, pages)) : 1;
   const offset = (page - 1) * pageSize;
   return {
-    label: view.label, icon: view.icon ?? "list", page, pages, pageSize, total: rows.length, dedup,
-    appliedFilters, filters: controls.map(c => c.control),
+    label: view.label, icon: view.icon ?? "list", page, pages, pageSize, total: rows.length, rawTotal: records.length, dedup,
+    appliedFilters, filters: controls.map(({ control }, i) => {
+      const f = view.filters[i];
+      if (f.kind !== "enum" || !f.minimumOptions) return control;
+      const windows = controls.filter(c => c.control.kind === "timeWindow" && c.matches);
+      const inPeriod = all.filter(row => windows.every(c => c.matches(row)));
+      const options = groupByField({ field: f.step.params.field, minGroupSize: f.minimumOptions },
+        eligible(view.dedupBeforeFilters ? inPeriod : deduplicate(inPeriod))).map(g => g.key);
+      return { ...control, options: options.slice(0, 200), moreOptions: options.length > 200, chips: chipLabels(f, options.slice(0, 200)) };
+    }),
     cards: rows.slice(offset, offset + pageSize).map(row => cardFor(view.card, row, deps)),
-    statistics: listingBlocks(view).map(block => {
+    statistics: listingBlocks(view).flatMap(block => {
       const name = block.kind === "timeSeries" && block.comparisonFilter;
       const filter = name && view.filters.find(f => f.name === name);
       const val = name && appliedFilters[name];
       const comparison = filter && filter.kind === "enum" && typeof val === "string" && val
         ? { rows: eligible(filterRows(name)), field: filter.step.params.field, value: val } : undefined;
-      return statistic(block, sample, deps.timeZone, advanced, comparison);
+      const result = statistic(block, sample, deps.timeZone, advanced, comparison);
+      return visibleStatistic(block, result) ? [result] : [];
     }),
   };
 }

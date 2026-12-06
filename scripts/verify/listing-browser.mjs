@@ -5,19 +5,24 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
   page.on("pageerror", err => errors.push(err.message));
   const byRole = (role, name) => page.getByRole(role, { name, exact: true });
+  const display = v => v == null ? "—" : v.toLocaleString("de-CH", { maximumSignificantDigits: 21 }).replaceAll("'", "’");
   let sample;
   async function open(name) {
     sample = samples[name];
     await page.goto(origin + "/?sample=" + name);
-    await byRole("heading", sample.viewDefinition.label).waitFor().catch(err => { check(errors, [], "opening " + name); throw err; });
+    await byRole("region", sample.viewDefinition.label).waitFor().catch(err => { check(errors, [], "opening " + name); throw err; });
     if (sample.viewDefinition.statistics) {
       check(await byRole("tab", "Dashboard").getAttribute("aria-selected"), "true", "default dashboard");
       await byRole("tab", "Listings").click();
     }
   }
+  async function filters() { await byRole("button", "Filters").click(); }
+  async function closeFilters() { await page.keyboard.press("Escape"); }
   async function select(label, value) {
+    await filters();
     await byRole("combobox", label).click();
     await byRole("option", value).click();
+    await closeFilters();
   }
   async function chart(block, region, documentTooltip) {
     const line = block.kind === "timeSeries";
@@ -26,17 +31,16 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
       check(await region.getByText("No data", { exact: true }).isVisible(), true, block.label);
       return;
     }
-    const marks = region.locator(line ? ".recharts-line-dot" : ".recharts-bar-rectangle path");
+    const marks = region.locator(line ? ".recharts-area-dot" : ".recharts-bar-rectangle path");
     await marks.first().waitFor();
     check(await marks.count(), values.length, block.label + " plotted marks");
     // Hover each mark. This checks the actual x label and y value even when
     // Recharts has hidden some axis ticks to fit a narrow viewport.
     for (const [i, value] of values.entries()) {
       await marks.nth(i).hover({ force: true });
-      const tooltip = region.locator(".recharts-default-tooltip");
+      const tooltip = region.locator(".recharts-tooltip-wrapper");
       await tooltip.getByText(String(line ? value.key : value.bucket), { exact: true }).waitFor();
-      check(await tooltip.locator(".recharts-tooltip-label").innerText(), String(line ? value.key : value.bucket), block.label + " x");
-      check(await tooltip.locator(".recharts-tooltip-item-value").innerText(), String(line ? value.value : value.count), block.label + " y");
+      check((await tooltip.innerText()).includes("· " + display(line ? value.value : value.count)), true, block.label + " y");
       if (documentTooltip && i === 0) await capture(page, width + (line ? "-01b-period" : "-01c-histogram"), false, block.label);
     }
   }
@@ -54,7 +58,7 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
         badges: [...item.querySelectorAll("h3 ~ div > div")].map(b => b.innerText),
       };
     })), model.cards.map(c => ({ title: c.title, link: c.link, image: c.image, lines: [c.subtitle, c.price].filter(Boolean), badges: c.badges })), step + " visible cards");
-    if (sample.viewDefinition.dedup) check(await byRole("checkbox", "Latest observation").isChecked(), model.dedup, "dedup state");
+    if (sample.viewDefinition.dedup) check(await (await byRole("button", "Latest observation").getAttribute("aria-pressed")) === "true", model.dedup, "dedup state");
     const nav = byRole("navigation", "Listing pages");
     check(await nav.count(), Number(model.pages > 1), "pagination visibility");
     if (model.pages > 1) {
@@ -62,11 +66,11 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
       check(await byRole("button", "Previous").isDisabled(), model.page === 1, "previous");
       check(await byRole("button", "Next").isDisabled(), model.page === model.pages, "next");
     }
-    const display = v => v == null ? "—" : v.toLocaleString("de-CH", { maximumSignificantDigits: 21 }).replaceAll("'", "’");
+
     if (model.statistics.length) await byRole("tab", "Dashboard").click();
     for (const block of model.statistics) {
       const region = byRole("region", block.label);
-      check(await region.getByRole("heading").innerText(), block.label, step + " statistic");
+      check((await region.getByRole("heading").textContent()), block.label, step + " statistic");
       if (block.kind === "summary") {
         check(await region.locator("dt,dd").allInnerTexts(), block.values.flatMap(m => [m.label, display(m.value)]), block.label);
       } else if (block.kind === "groupedTable") {
@@ -95,24 +99,32 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
   await verify("01-alerts", 7);
   await select("Fuel", "Diesel");
   await verify("02-fuel", 5, { filters: { fuel: "Diesel" } });
+  await filters();
   await page.getByLabel("Minimum").fill("70000");
+  await closeFilters();
   await verify("03-minimum", 3, { filters: { fuel: "Diesel", price: { min: 70000 } } });
+  await filters();
   await page.getByLabel("Maximum").fill("73000");
+  await closeFilters();
   const price = { min: 70000, max: 73000 };
   await verify("04-range", 1, { filters: { fuel: "Diesel", price } });
   await open("alerts");
+  await filters();
   await page.getByLabel("Title contains").fill("cEdAr");
+  await closeFilters();
   await verify("05-text", 2, { filters: { title: "cEdAr" } });
   await open("alerts");
-  await select("Observed", "Last 3 months");
+  await byRole("button", "3M").click();
   await verify("06-window", 3, { filters: { dates: "last3Months" } });
-  await select("Observed", "All dates");
+  await byRole("button", "All time").click();
   await verify("07-all-dates", 7);
-  await byRole("checkbox", "Latest observation").check();
+  await byRole("button", "Latest observation").click();
   await verify("08-dedup", 3, { dedup: true });
-  await byRole("checkbox", "Latest observation").uncheck();
+  await byRole("button", "Latest observation").click();
   await verify("08b-dedup-off", 7);
+  await filters();
   await page.getByLabel("Title contains").fill("no matching listing");
+  await closeFilters();
   await verify("09-empty", 0, { filters: { title: "no matching listing" } });
   await open("hostile");
   check(await byRole("list", "Listings").locator("a,img,em").count(), 0, "inert titles, links and images");
@@ -121,10 +133,12 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
   await verify("10b-qualified", 2);
   check(await page.getByText("On request", { exact: true }).count(), 1, "qualified price");
   await select("Transaction", "rent");
+  await filters();
   await page.getByLabel("City").fill("town");
   await byRole("group", "Area").getByLabel("Minimum").fill("80");
   await byRole("group", "Rooms").getByLabel("Maximum").fill("3.5");
   await byRole("group", "Price").getByLabel("Minimum").fill("0");
+  await closeFilters();
   await verify("10c-housing-filters", 1, { filters: {
     transaction: "rent", city: "town", area: { min: 80 }, rooms: { max: 3.5 }, price: { min: 0 },
   } });

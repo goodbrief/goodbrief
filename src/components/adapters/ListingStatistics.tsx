@@ -1,53 +1,79 @@
-import { Bar, BarChart, CartesianGrid, Line, LineChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
+import type { ListingState, NumberDisplay, StatisticBlock } from "../../../api/src/adapterEngine/listing/types";
 import { formatListingNumber } from "../../../api/src/adapterEngine/listing/card";
 import { containsPolicyUrl } from "../../../api/src/adapterEngine/urls";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { SeriesChart } from "@/components/ui/series-chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export function ListingStatistics({ block, onSelect }: { block: StatisticBlock; onSelect?: (name: string, value: string) => void }) {
+function number(value: number | null, display?: NumberDisplay) {
+  if (value == null) return "—";
+  const n = display?.compact && Math.abs(value) >= 1e6 ? (value / 1e6).toFixed(1) + "M" :
+    display?.compact && Math.abs(value) >= 1000 ? Math.round(value / 1000) + "k" : formatListingNumber(value);
+  return [display?.prefix, n, display?.suffix].filter(Boolean).join(" ");
+}
+
+export function ListingStatistics({ block, blocks, filters, onSelect, onListings }: {
+  block: StatisticBlock; blocks: StatisticBlock[]; filters?: ListingState["filters"];
+  onSelect: (name: string, value: string) => void; onListings: () => void;
+}) {
   const { kind, label } = block;
+  const headline = kind === "summary" && block.headline;
   let body;
   switch (kind) {
-    case "summary":
-      body = <dl className="flex flex-wrap gap-6">{block.values.map((v, i) =>
-        <div key={i}><dt className="text-sm text-muted-foreground">{v.label}</dt><dd className="tabular-nums">{v.value == null ? "—" : formatListingNumber(v.value)}</dd></div>)}</dl>;
-      break;
-    case "groupedTable":
-      body = <>{block.chartMeasure !== undefined && block.rows.length >= 2 && <ResponsiveContainer width="100%" height={240}>
-        <BarChart data={block.rows.filter(row => !containsPolicyUrl(row.label)).map(row => ({ key: row.key, label: row.label, value: row.values[block.chartMeasure] }))}>
-          <XAxis dataKey="label" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 12 }} /><Tooltip />
-          <Bar name={block.columns[block.chartMeasure]} dataKey="value" fill="currentColor" isAnimationActive={false}
-            onClick={entry => { if (block.selectFilter && typeof entry.payload?.key === "string") onSelect?.(block.selectFilter, entry.payload.key); }} />
-        </BarChart></ResponsiveContainer>}
-        <Table aria-label={label}><TableHeader><TableRow><TableHead>Group</TableHead>
-          {block.columns.map((column, i) => <TableHead key={i}>{column}</TableHead>)}
-        </TableRow></TableHeader><TableBody>{block.rows.map(row => <TableRow key={row.key}>
-          <TableHead scope="row">{containsPolicyUrl(row.label) ? "—" : block.selectFilter && onSelect
-            ? <button className="underline" onClick={() => onSelect(block.selectFilter, row.key)}>{row.label}</button> : row.label}</TableHead>
-          {row.values.map((value, i) => <TableCell key={i} className="whitespace-nowrap tabular-nums">{value == null ? "—" : formatListingNumber(value)}</TableCell>)}
-        </TableRow>)}</TableBody></Table></>;
-      break;
-    case "trend":
-      body = <p>{block.value && <span aria-hidden="true">{{ up: "↑", down: "↓", flat: "→" }[block.value]} </span>}{block.value ?? "—"}</p>;
-      break;
-    case "timeSeries":
-    case "histogram": {
-      const axes = <><CartesianGrid strokeDasharray="3 3" /><XAxis tick={{ fontSize: 12 }} minTickGap={12} dataKey={kind === "timeSeries" ? "key" : "bucket"} />
-        <YAxis tick={{ fontSize: 12 }} /><Tooltip /></>;
-      body = !(kind === "timeSeries" ? block.points : block.buckets).length ? <p>No data</p> :
-        <ResponsiveContainer width="100%" height={200}>{kind === "timeSeries" ?
-          <LineChart data={block.points} accessibilityLayer>{axes}
-            {block.points.some(p => p.comparison !== undefined) && <Legend />}
-            {block.points.some(p => p.comparison !== undefined) && <Line name="All groups" dataKey="comparison" strokeDasharray="4 3" stroke="currentColor" isAnimationActive={false} />}
-            <Line name={label} dataKey="value" stroke="currentColor" isAnimationActive={false} />
-          </LineChart> :
-          <BarChart data={block.buckets} accessibilityLayer>{axes}
-            <Bar dataKey="count" fill="currentColor" isAnimationActive={false} />
-          </BarChart>}</ResponsiveContainer>;
+    case "summary": {
+      const [main] = block.values;
+      const series = blocks.find(b => b.kind === "timeSeries" && b.referenceHeadline === label);
+      const points = series?.kind === "timeSeries" && series.points;
+      const trend = points && Math.sign((points.at(-1)?.mean ?? 0) - (points[0]?.mean ?? 0));
+      const low = block.values.find(v => v.metric === "min"), high = block.values.find(v => v.metric === "max");
+      const count = block.values.find(v => v.metric === "count");
+      body = headline ? <>
+        <strong className="text-xl">{number(main.value, main.display)} {points && <span className="text-primary" aria-label={trend > 0 ? "Rising" : trend < 0 ? "Falling" : "Flat"}>{trend > 0 ? "↗" : trend < 0 ? "↘" : "→"}</span>}</strong>
+        {low && high && <p className="text-xs text-muted-foreground">Range: {number(low.value)}–{number(high.value)}</p>}
+        {count && <Button variant="link" className="block h-auto p-0 text-xs" onClick={onListings}>{number(count.value)} listings →</Button>}
+      </> : <dl className="flex flex-wrap gap-4">{block.values.map((v, i) => <div key={i}>
+        <dt className="text-sm text-muted-foreground">{v.label}</dt><dd>{number(v.value, v.display)}</dd></div>)}</dl>;
       break;
     }
+    case "groupedTable": {
+      const selected = block.selectFilter && filters?.[block.selectFilter];
+      body = <>{selected && <Button size="chip" variant="outline" onClick={() => onSelect(block.selectFilter, "")}>Clear {String(selected)}</Button>}
+        {block.chartMeasure !== undefined && block.rows.length >= 2 && <SeriesChart bars label={block.columns[block.chartMeasure]}
+          data={block.rows.filter(r => !containsPolicyUrl(r.label)).map(r => ({ ...r, value: r.values[block.chartMeasure] }))}
+          onSelect={key => block.selectFilter && onSelect(block.selectFilter, key)} />}
+        <Table aria-label={label} className="text-xs [&_th]:h-7 [&_th]:px-1 [&_td]:px-1 sm:[&_th]:px-2 sm:[&_td]:px-2"><TableHeader><TableRow><TableHead>{block.year ? "Year" : "Group"}</TableHead>
+          {block.columns.map((c, i) => <TableHead key={i}>{c}</TableHead>)}</TableRow></TableHeader>
+          <TableBody>{block.rows.map(row => <TableRow key={row.key}><TableHead scope="row">{containsPolicyUrl(row.label) ? "—" :
+            block.selectFilter ? <Button variant="link" size="sm" onClick={() => onSelect(block.selectFilter, row.key)}>{row.label}</Button> : row.label}</TableHead>
+            {row.values.map((v, i) => {
+              const display = block.displays?.[i];
+              return <TableCell key={i} className="py-1 tabular-nums sm:whitespace-nowrap">{display === "percent" && v != null ?
+                <span className={v < 0 ? "text-destructive" : v > 0 ? "text-green-600 dark:text-green-400" : ""}>{v > 0 ? "+" : ""}{v.toFixed(1)}%</span>
+                : number(v, display === "percent" ? undefined : display)}</TableCell>;
+            })}</TableRow>)}</TableBody></Table></>;
+      break;
+    }
+    case "trend":
+      body = <p>{block.value && { up: "↑ ", down: "↓ ", flat: "→ " }[block.value]}{block.value ?? "—"}</p>;
+      break;
+    case "timeSeries": {
+      const ref = blocks.find(b => b.kind === "summary" && b.label === block.referenceHeadline);
+      const main = ref?.kind === "summary" ? ref.values[0] : undefined;
+      body = <SeriesChart label={label} reference={main?.value} sampleLabel="listings" format={n => number(n, main?.display)}
+        data={block.points.map(p => ({ ...p, label: p.key }))} />;
+      break;
+    }
+    case "histogram": {
+      const compact = (n: number) => number(n, { compact: true }).replace(/\.0M$/, "M");
+      body = <SeriesChart bars rotate={!!block.width} label="Count" data={block.buckets.map(({ bucket, count }) => ({
+        label: !block.width ? String(bucket) : bucket === block.overflow ? compact(bucket) + "+" : compact(bucket) + "–" + compact(bucket + block.width),
+        value: count,
+      }))} />;
+    }
   }
-  return <section aria-label={label} className="min-w-0 space-y-2">
-    <h3 className="font-medium">{label}</h3>{body}
-  </section>;
+  return <Card role="region" aria-label={label} className={`min-w-0 space-y-1 p-2 sm:p-3 ${headline ? "" : "col-span-2"}`}>
+    <CardTitle className="flex justify-between text-xs font-medium uppercase text-muted-foreground">{label}
+      {kind === "timeSeries" && block.period && <small className="normal-case">by {block.period}</small>}</CardTitle>{body}
+  </Card>;
 }

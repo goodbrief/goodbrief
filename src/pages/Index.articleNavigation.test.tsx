@@ -95,7 +95,7 @@ describe("Reader data is separate from ordered feed pages", () => {
     mocks.get.mockImplementation(async url => {
       if (url === path) return { bindings: [{ feedId: "feed", bindingId: "binding" }] };
       if (url === path + "/feed/feed") return {
-        label: "Stock", icon: "list", filters: [], appliedFilters: {}, sortFields: [], total: 1,
+        label: "Stock", icon: "list", filters: [], appliedFilters: {}, sortFields: [], total: 1, rawTotal: 3,
         pages: 1, page: 1, cards: [{ title: "Sample listing", badges: [] }],
       };
       return {};
@@ -105,11 +105,11 @@ describe("Reader data is separate from ordered feed pages", () => {
     expect(await main.findByRole("heading", { name: "Sample listing" })).toBeVisible();
     expect(main.getByRole("heading", { name: "Example feed" })).toHaveFocus();
     expect(container.querySelector('[role="dialog"],[aria-modal="true"]')).toBeNull();
-    expect(main.getByRole("tab", { name: "Listings (1)" })).toHaveAttribute("aria-selected", "true");
+    expect(main.getByRole("tab", { name: "Listings (3)" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByTestId("feed-ids")).toBeNull();
     fireEvent.mouseDown(main.getByRole("tab", { name: "Emails (1)" }), { button: 0 });
     expect(await main.findByTestId("feed-ids")).toHaveTextContent("Sample email");
-    expect(await main.findByRole("link", { name: "Dashboard / Listings" })).toHaveAttribute("href", "/?feed=feed&listings=1");
+    expect(main.getByRole("tab", { name: "Emails (1)" })).toHaveAttribute("aria-selected", "true");
   });
   it("executes a short search permalink and supports explicit submission after editing", async () => {
     open("/?q=x");

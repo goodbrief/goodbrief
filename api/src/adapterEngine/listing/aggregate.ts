@@ -1,4 +1,5 @@
 import type { PoolClient, QueryResultRow } from "pg";
+import { annual, summary } from "./statistics.js";
 import { containsPolicyUrl } from "../urls.js";
 import type { ListingSql } from "./query.js";
 import type { ListingBlock, Measure, StatisticBlock } from "./types.js";
@@ -75,7 +76,7 @@ function planBlock(q: ListingSql, block: ListingBlock, filtered: boolean, compar
   const plan = (sql: string, render: AggregatePlan["render"]) => ({ sql: prefix + sql, render });
   if (kind === "summary") {
     return plan(`SELECT ARRAY[${block.measures.map(m => aggregate(q, m)).join(",")}] AS vals FROM sample`,
-      ([row]) => ({ kind, label, values: block.measures.map((m, i) => ({ label: m.label, value: row.vals[i] })) }));
+      ([row]) => summary(block, row.vals));
   }
   if (kind === "groupedTable" || kind === "yearly") {
     const group = kind === "yearly" ? `to_char(${q.date(block, true)},'YYYY')` : q.text(block.group.params.field);
@@ -86,17 +87,7 @@ function planBlock(q: ListingSql, block: ListingBlock, filtered: boolean, compar
     return plan(`SELECT * FROM (SELECT ${key} AS key,count(*)::int AS n,ARRAY[${measures.join(",")}] AS vals
       FROM sample WHERE ${key} IS NOT NULL GROUP BY 1 HAVING count(*)>=${q.bind(minimum)}) groups ORDER BY ${order}`, data => {
       const columns = block.measures.map(m => m.label);
-      if (kind === "yearly") {
-        const enough = data.length >= block.minYears && data.reduce((s, r) => s + r.n, 0) >= block.minSample;
-        const rows = (enough ? data : []).map(({ key, vals }, i) => ({
-          key, label: key, values: vals.flatMap((v: number | null, j: number) => {
-            if (block.measures[j].step.helper === "count") return [v];
-            const last = data[i - 1]?.vals[j];
-            return [v, v == null || !last ? null : Math.round((v / last - 1) * 1000) / 10];
-          }),
-        }));
-        return { kind: "groupedTable", label, columns: columns.flatMap((col, i) => block.measures[i].step.helper === "count" ? [col] : [col, col + " Δ %"]), rows };
-      }
+      if (kind === "yearly") return annual(block, data.map(({ key, vals, n }) => ({ key, vals, n })));
       const labels = new Map(block.labelMap?.params.table.map(row => [row.from, row.to]));
       const rows = data.filter(row => !containsPolicyUrl(row.key)).map(row => {
         const display = labels.get(row.key) ?? row.key;
@@ -109,12 +100,15 @@ function planBlock(q: ListingSql, block: ListingBlock, filtered: boolean, compar
     const p = block.group.params, day = q.date(p, true);
     const selected = comparison && `${q.text(comparison.field)}=${q.bind(comparison.value)}`;
     const measure = { label, step: block.measure };
+    const referenceHeadline = kind === "timeSeries" ? block.referenceHeadline : undefined;
+    const detail = referenceHeadline ? ", " + aggregate(q, { label, step: { helper: "count", params: {} } }, selected) + " AS count, " +
+      aggregate(q, block.measure.helper === "count" ? measure : { label, step: { helper: "mean", params: { field: block.measure.params.field, rounding: "round" } } }, selected) + " AS mean" : "";
     return plan(`SELECT to_char(date_trunc(${q.bind(p.period)},${day}),'${p.period === "month" ? "YYYY-MM" : "YYYY-MM-DD"}') AS key,
-      ${aggregate(q, measure, selected)} AS value ${selected ? "," + aggregate(q, measure) + " AS comparison" : ""}
+      ${aggregate(q, measure, selected)} AS value ${detail} ${selected ? "," + aggregate(q, measure) + " AS comparison" : ""}
       FROM sample WHERE ${day} IS NOT NULL GROUP BY 1 ${selected ? "HAVING count(*) FILTER (WHERE " + selected + ")>0" : ""}
       ORDER BY 1 OFFSET ${p.dropFirst && !selected ? 1 : 0}`, points => {
       const series = points.map(({ key, value, ...rest }) => ({ key: p.format === "YY-MM" ? key.slice(2) : key, value, ...rest }));
-      if (kind === "timeSeries") return { kind, label, points: series.length >= (block.minPoints ?? 1) ? series : [] };
+      if (kind === "timeSeries") return { kind, label, referenceHeadline, period: referenceHeadline ? p.period : undefined, points: series.length >= (block.minPoints ?? 1) ? series : [] };
       const first = series[0]?.value, last = series.at(-1)?.value;
       return { kind, label, value: first == null || last == null ? block.emptyValue ?? null : first < last ? "up" : first > last ? "down" : "flat" };
     });
@@ -133,8 +127,8 @@ function planBlock(q: ListingSql, block: ListingBlock, filtered: boolean, compar
     ordered AS (SELECT array_agg(n ORDER BY n) AS ns FROM numbers),bounds AS (SELECT ${at(low)} AS lo,${at(high)} AS hi FROM ordered
     WHERE cardinality(ns)>=${q.bind(sizing?.minSample ?? 1)}),widths AS MATERIALIZED (SELECT lo,hi,${width} AS width FROM
       (SELECT *, (hi-lo)/${q.bind(sizing?.target ?? 10)} AS target FROM bounds) targets)
-    SELECT (${bucket})::float8 AS bucket,count(*)::int AS count FROM numbers CROSS JOIN widths
+    SELECT (${bucket})::float8 AS bucket,count(*)::int AS count, min(width)::float8 AS width FROM numbers CROSS JOIN widths
     ${block.clip ? "WHERE n BETWEEN lo AND hi" : ""} GROUP BY 1 ORDER BY 1`, data => {
-    return { kind, label, buckets: data.length < (sizing?.minBins ?? 1) ? [] : data.map(({ bucket, count }) => ({ bucket, count })) };
+    return { kind, label, width: sizing ? data[0]?.width : undefined, overflow: sizing?.overflow, buckets: data.length < (sizing?.minBins ?? 1) ? [] : data.map(({ bucket, count }) => ({ bucket, count })) };
   });
 }

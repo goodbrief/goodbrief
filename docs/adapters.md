@@ -248,18 +248,14 @@ Histograms can apply `percentileClip` before counting buckets. See the
 
 ### Paged listing reader
 
-The feed header’s **Dashboard / Listings** link opens `/?feed=<feedId>&listings=1`.
-Signed-out readers sign in at the same URL. After the usual account checks, the
-reader opens in the main pane under the feed title.
+A bound feed opens its inline reader at `/?feed=<feedId>&listings=1` after the
+usual account checks. Dashboard and Listings share period, deduplication and
+range controls. Group selection filters in place. A headline count opens the
+filtered grid. The Listings tab shows the total of visible observations before
+deduplication and filters. Emails displays the ordinary article list, with a
+count when the complete feed has loaded.
 
-Definitions with statistics open on **Dashboard**. **Listings** opens the grid
-and shows the filtered total in its tab. Selecting a dashboard group opens the
-grid with that filter applied. **Emails** returns to the feed’s article list and
-clears the listing tab and filters. It shows a count when all feed articles have
-already loaded.
-
-Copy the address bar to share the current view. The `listingTab` parameter
-selects `dashboard` or `listings`. Search, filters, sort and page use
+The `listingTab` parameter selects `dashboard`, `listings` or `emails`. Search, filters, sort and page use
 `listingState` (URL-encoded JSON). Existing links with listing state alone open
 the grid, as do definitions without statistics. For example,
 `/?feed=<feedId>&listings=1&listingState=%7B%22page%22%3A2%7D` opens page two.
@@ -383,6 +379,13 @@ key includes the owner, definition pin, canonical query, reader zone and calenda
 day. Cache hits require the current revision. Responses larger than 512 KiB bypass
 storage. The response limit is 8 MiB per request. The benchmark command is `node tools/perf/listing-view.mts` with a
 disposable local `MCP_TEST_DATABASE_URL`.
+
+Enum filters can declare a `chips` mapLabel on their grouping field. A summary
+with `headline: true` displays its first measure, optional min/max range and
+count link. Measures accept `display` with `prefix`, `suffix` and `compact`.
+A time series can name its `referenceHeadline` to show the overall value,
+sample sizes and direction. Time series and yearly blocks can set
+`hideWhenInsufficient: true` to omit an empty result.
 
 ### HTML card layouts and observation statistics
 

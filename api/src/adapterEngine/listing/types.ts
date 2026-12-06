@@ -6,27 +6,28 @@ export const timeWindows = ["all", "last3Months", "last6Months", "last12Months",
 export type TimeWindow = Params["inTimeWindow"]["window"];
 export type Metric = "count" | "min" | "max" | "mean" | "median";
 export type ListingMetric = Ref<Metric> | { helper: "percentile"; params: { field: string; fraction: number } };
-export type Measure = { label: string; step: ListingMetric; positiveOnly?: boolean; decimals?: number };
+export type NumberDisplay = { prefix?: string; suffix?: string; compact?: boolean };
+export type Measure = { display?: NumberDisplay; label: string; step: ListingMetric; positiveOnly?: boolean; decimals?: number };
 // The reader supplies the time zone and the user's range bounds at evaluation.
 export type PeriodStep = { helper: "groupByPeriod"; params: Omit<Params["groupByPeriod"], "zone"> };
 type RangeStep = { helper: "plausibleRange"; params: { field: string } };
 export type ListingFilter = { name: string; label: string } & (
-  | { kind: "enum"; minimumOptions?: number; step: { helper: "groupByField"; params: { field: string } } }
+  | { kind: "enum"; minimumOptions?: number; chips?: Ref<"mapLabel">; step: { helper: "groupByField"; params: { field: string } } }
   | { kind: "range"; step: RangeStep; includeMissing?: boolean }
   | { kind: "contains"; step: Ref<"normalizeText"> }
   | { kind: "timeWindow"; step: Ref<"inTimeWindow"> }
 );
 
 export type ListingBlock = { label: string; sampleField?: string } & (
-  | { kind: "summary"; measures: Measure[] }
+  | { kind: "summary"; headline?: boolean; measures: Measure[] }
   | {
     kind: "groupedTable"; group: Ref<"groupByField">; minimum?: Ref<"minGroupSize">;
     labelMap?: Ref<"mapLabel">; measures: Measure[]; orderMeasure?: number; chartMeasure?: number; missingLabel?: string; filteredMinimum?: number; selectFilter?: string
   }
-  | { kind: "timeSeries"; group: PeriodStep; measure: Ref<Metric>; comparisonFilter?: string; minPoints?: number }
+  | { kind: "timeSeries"; referenceHeadline?: string; hideWhenInsufficient?: boolean; group: PeriodStep; measure: Ref<Metric>; comparisonFilter?: string; minPoints?: number }
   | { kind: "trend"; group: PeriodStep; measure: Ref<Metric>; emptyValue?: "flat"; direction: Ref<"trendDirection"> }
   | { kind: "histogram"; clip?: Ref<"percentileClip">; bins: Ref<"histogram">; sizing?: { low: number; high: number; target: number; overflow: number; increment: number; minSample: number; minBins: number } }
-  | { kind: "yearly"; dateField: string; fallbackField?: string; measures: Measure[]; minSample: number; minYears: number }
+  | { kind: "yearly"; hideWhenInsufficient?: boolean; dateField: string; fallbackField?: string; measures: Measure[]; minSample: number; minYears: number }
 );
 
 export interface StatisticsOptions {
@@ -69,16 +70,16 @@ export interface ListingDeps {
 }
 
 export type StatisticBlock = { label: string } & (
-  | { kind: "summary"; values: { label: string; value: number | null }[] }
-  | { kind: "groupedTable"; columns: string[]; chartMeasure?: number; selectFilter?: string; rows: { key: string; label: string; values: (number | null)[] }[] }
-  | { kind: "timeSeries"; points: (Point & { comparison?: number | null })[] }
+  | { kind: "summary"; headline?: boolean; values: { metric?: Metric | "percentile"; display?: NumberDisplay; label: string; value: number | null }[] }
+  | { kind: "groupedTable"; year?: boolean; displays?: (NumberDisplay | "percent" | undefined)[]; columns: string[]; chartMeasure?: number; selectFilter?: string; rows: { key: string; label: string; values: (number | null)[] }[] }
+  | { kind: "timeSeries"; period?: PeriodStep["params"]["period"]; referenceHeadline?: string; points: (Point & { count?: number; mean?: number; comparison?: number | null })[] }
   | { kind: "trend"; value: Trend | null }
-  | { kind: "histogram"; buckets: Bucket[] }
+  | { kind: "histogram"; width?: number; overflow?: number; buckets: Bucket[] }
 );
 
 export interface ListingPage {
-  label: string; icon: typeof listingIcons[number]; page: number; pageSize: number; pages: number; total: number;
-  filters: { name: string; label: string; kind: ListingFilter["kind"]; options: string[]; moreOptions?: boolean }[];
+  label: string; icon: typeof listingIcons[number]; page: number; pageSize: number; pages: number; total: number; rawTotal: number;
+  filters: { name: string; label: string; kind: ListingFilter["kind"]; options: string[]; chips?: Record<string, string>; moreOptions?: boolean }[];
   appliedFilters: Record<string, FilterValue>; dedup: boolean; dedupLabel?: string;
   search: boolean; sortFields: string[]; hasStatistics: boolean;
   cards: { title: string; subtitle: string; price: string; image: string | null; link: string | null; badges: string[] }[];

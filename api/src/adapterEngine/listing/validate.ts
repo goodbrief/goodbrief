@@ -47,6 +47,10 @@ export function validateListing(view: ListingDefinition, declared: Field[]) {
       invalid(path + "/name", "invalid or repeated filter name");
     }
     names.add(filter.name);
+    if (filter.kind === "enum" && filter.chips) {
+      step(filter.chips, path + "/chips");
+      if (filter.chips.params.field !== filter.step.params.field) invalid(path, "expected selector field");
+    }
     if (filter.kind === "enum") field(filter.step.params.field, path + "/step/params/field", ["enum", "text"]);
     else if (filter.kind === "range") field(filter.step.params.field, path + "/step/params/field", ["integer", "number", "money"]);
     else step(filter.step, path + "/step");
@@ -71,6 +75,8 @@ export function validateListing(view: ListingDefinition, declared: Field[]) {
   for (const [name, f] of fields) if (f.type === "money") fields.set(name, { ...f, type: "number" });
   listingBlocks(view).forEach((block, i) => {
     const path = base + "/statistics/" + i;
+    if (block.kind === "timeSeries" && block.referenceHeadline && !listingBlocks(view).some(b =>
+      b.kind === "summary" && b.headline && b.label === block.referenceHeadline)) invalid(path, "expected headline reference");
     if (block.sampleField) field(block.sampleField, path + "/sampleField", numeric);
     if ("measures" in block) block.measures.forEach((m, j) => {
       if (m.step.helper === "percentile") field(m.step.params.field, path + "/measures/" + j, numeric);

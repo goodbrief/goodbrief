@@ -8,6 +8,8 @@ import { containsPolicyUrl } from "../urls.js";
 import { normalizeNetwork } from "../network.js";
 import type { Definition } from "../types.js";
 import type { Row } from "../helpers/types.js";
+import { chipLabels } from "./filters.js";
+import { visibleStatistic } from "./statistics.js";
 import { cardFor } from "./card.js";
 import { cachedView } from "./cache.js";
 import { listingBlocks, timeWindows, type StatisticBlock, type ListingPage, type ListingDefinition } from "./types.js";
@@ -18,6 +20,7 @@ interface Pin { id: string; binding_id: string; definition: Definition; publish_
 type Context = { c: PoolClient; owner: string; binding: string; pin: Pin; view: ListingDefinition; state: ListingQuery };
 
 async function page({ c, owner, binding, pin, view, state }: Context): Promise<ListingPage> {
+  await c.query("SET LOCAL jit = off");
   const q = listingQuery(owner, binding, pin, view, state, pin.today);
   const base = "WITH " + q.ctes.join(",") + " ";
   let total: number | undefined;
@@ -49,9 +52,12 @@ async function page({ c, owner, binding, pin, view, state }: Context): Promise<L
       moreOptions = keys.length > 200;
       options = keys.slice(0, 200).filter(key => !containsPolicyUrl(key));
     }
-    controls.push({ name: f.name, kind: f.kind, label: f.label, options, moreOptions });
+    controls.push({ name: f.name, kind: f.kind, label: f.label, chips: chipLabels(f, options), options, moreOptions });
   }
   total ??= (await c.query(base + "SELECT count(*)::int AS n FROM " + q.from, q.args)).rows[0].n as number;
+  const raw = listingQuery(owner, binding, pin, { ...view, population: "observations", filters: [], dedup: undefined }, {}, pin.today);
+  const rawTotal = view.population === "observations" && q.from === "population" ? total :
+    (await c.query("WITH " + raw.ctes.join(",") + " SELECT count(*)::int AS n FROM population", raw.args)).rows[0].n;
   const pageSize = state.pageSize ?? 50, pages = Math.max(1, Math.ceil(total / pageSize));
   const pageNumber = Math.min(state.page ?? 1, pages);
   const sorts = pin.definition.fields.filter(f => f.filterable && f.display !== false && !["url", "urlList", "textList"].includes(f.type));
@@ -75,7 +81,7 @@ async function page({ c, owner, binding, pin, view, state }: Context): Promise<L
   return {
     label: view.label, icon: view.icon ?? "list", filters: controls, appliedFilters: q.appliedFilters, dedup: q.dedup, dedupLabel: view.dedup?.label,
     search: !!view.searchFields?.length, sortFields: sorts.map(f => f.name), hasStatistics: listingBlocks(view).length > 0,
-    total, page: pageNumber, pages, pageSize, cards: rows.map(({ fields }) => {
+    total, rawTotal, page: pageNumber, pages, pageSize, cards: rows.map(({ fields }) => {
       const row: Row = listingFields(resolved ? { ...fields, $canonicalUrl: fields.$canonicalUrl ?? "" } : fields);
       // The scalar population projection flattens qualified money for other readers.
       if (view.card.price && fields[view.card.price] != null) row[view.card.price] = fields[view.card.price];
@@ -107,7 +113,7 @@ async function statistics({ c, owner, binding, pin, view, state }: Context) {
     const result = await aggregateBlocks(c, q, indices.map(i => definitions[i]), advanced, comparison);
     indices.forEach((index, i) => { blocks[index] = result[i]; });
   }
-  return blocks;
+  return blocks.filter((result, i) => visibleStatistic(definitions[i], result));
 }
 
 export function readReaderListing(owner: string, target: string | { feedId: string }, state: ListingQuery = {}, kind: "page" | "statistics" = "page") {
@@ -126,7 +132,7 @@ export function readReaderListing(owner: string, target: string | { feedId: stri
     if (!view) throw new RecordServiceError(404, "Listing unavailable");
     const binding = pin.binding_id;
     const context = { c, owner, binding, pin, view: { ...view, searchFields: view.searchFields ?? pin.definition.view.searchFields }, state };
-    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v3", kind, state, day: pin.today }, () =>
+    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v4", kind, state, day: pin.today }, () =>
       kind === "page" ? page(context) : statistics(context));
   });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type SetStateAction } from "react";
 import { useRouteField } from "@/hooks/useAppRoute";
 import { validateControl } from "../../../api/src/lib/mcpControlSchema";
 import { listingStateSchema } from "../../../api/src/adapterEngine/listing/stateSchema";
@@ -36,11 +36,12 @@ function readListingState(encoded: string): ListingState | null {
   } catch { return null; }
 }
 
-export default function ListingView({ path, onEmails, emailCount }: { path: string; onEmails?: () => void; emailCount?: number }) {
+export default function ListingView({ path, emails, onExit, emailCount }: { path: string; emails?: ReactNode; onExit?: () => void; emailCount?: number }) {
   const { zone } = useReaderTimeZone();
   const [encoded, setEncoded] = useRouteField("listingState", true);
   const state = useMemo(() => readListingState(encoded), [encoded]);
   const setState = (update: SetStateAction<ListingState>) => {
+    if (!routeTab) setTab(tab);
     setEncoded(previous => JSON.stringify(typeof update === "function" ? update(readListingState(previous) ?? {}) : update));
   };
   const [routeTab, setTab] = useRouteField("listingTab");
@@ -50,13 +51,13 @@ export default function ListingView({ path, onEmails, emailCount }: { path: stri
   const stats = useListingRequest<StatisticBlock[]>(path + "/statistics",
     JSON.stringify({ filters: state?.filters, dedup: state?.dedup, q: state?.q, zone }), !!page.data?.hasStatistics && tab === "dashboard" && !!state);
   const reset = encoded && <Button variant="outline" onClick={() => setEncoded("")}>Reset listing view</Button>;
-  const emails = onEmails && <Button variant="ghost" onClick={onEmails}>Emails</Button>;
-  if (!state) return <div><p role="alert">Invalid listing view.</p>{reset}{emails}</div>;
-  if (page.error && !page.data) return <div><p role="alert">{page.error}</p>{reset}{emails}</div>;
+  const exit = onExit && <Button variant="ghost" onClick={onExit}>Back to feed</Button>;
+  if (!state) return <div><p role="alert">Invalid listing view.</p>{reset}{exit}</div>;
+  if (page.error && !page.data) return <div><p role="alert">{page.error}</p>{reset}{exit}</div>;
   if (!page.data) return <p role="status">Loading listings…</p>;
   return <div className="min-w-0 space-y-4">
     {page.error && <div><p role="alert">{page.error} Adjust the filters to try again.</p>{reset}</div>}
-    <ListingPanel onEmails={onEmails} emailCount={emailCount} model={page.data} state={state} setState={setState} busy={page.busy}
+    <ListingPanel emails={emails} emailCount={emailCount} model={page.data} state={state} setState={setState} busy={page.busy}
       tab={tab} setTab={setTab} statistics={stats.data}
       status={stats.error ? <p role="alert">{stats.error}</p> : stats.busy ? <p role="status">Loading statistics…</p> : undefined} />
   </div>;

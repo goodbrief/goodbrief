@@ -1,7 +1,14 @@
+import { containsPolicyUrl } from "../urls.js";
 import { readMoney } from "../money.js";
 import { localRegistry } from "../helpers/localRegistry.js";
 import type { Row } from "../helpers/types.js";
 import { timeWindows, type FilterValue, type ListingFilter } from "./types.js";
+
+export function chipLabels(filter: ListingFilter, options: string[]) {
+  if (filter.kind !== "enum" || !filter.chips) return undefined;
+  const labels = new Map(filter.chips.params.table.map(({ from, to }) => [from, to]));
+  return Object.fromEntries(options.filter(key => !containsPolicyUrl(key)).map(key => [key, containsPolicyUrl(labels.get(key)) ? key : labels.get(key) ?? key]));
+}
 
 export function listingFilter(filter: ListingFilter, raw: FilterValue | undefined, all: Row[], now: number) {
   const text = typeof raw === "string" && raw.length <= 256 && Array.from(raw).length <= 128 ? raw : "";
@@ -59,5 +66,5 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
       break;
     }
   }
-  return { control: { name, label, kind, options }, value, matches };
+  return { control: { name, label, kind, options, chips: chipLabels(filter, options) }, value, matches };
 }

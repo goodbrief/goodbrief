@@ -141,3 +141,13 @@ export {
   SelectScrollUpButton,
   SelectScrollDownButton,
 };
+
+// A labelled, controlled choice list for simple settings and filters.
+export function OptionSelect({ label, value, choices, onChange }: {
+  label: string; value: string; choices: [string, string][]; onChange: (value: string) => void;
+}) {
+  return <Select value={"v" + value} onValueChange={key => onChange(key.slice(1))}>
+    <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+    <SelectContent>{choices.map(([key, caption]) => <SelectItem key={key} value={"v" + key}>{caption}</SelectItem>)}</SelectContent>
+  </Select>;
+}

@@ -3,6 +3,30 @@ import { dateValue, parseDate } from "../helpers/dates.js";
 import type { Ref, Row } from "../helpers/types.js";
 import type { ListingBlock, Metric, ListingMetric, Measure, StatisticBlock } from "./types.js";
 
+export function visibleStatistic(block: ListingBlock, result: StatisticBlock) {
+  return !("hideWhenInsufficient" in block && block.hideWhenInsufficient) ||
+    !(result.kind === "timeSeries" && !result.points.length || result.kind === "groupedTable" && !result.rows.length);
+}
+
+export function summary(block: Extract<ListingBlock, { kind: "summary" }>, values: (number | null)[]): StatisticBlock {
+  return { kind: "summary", label: block.label, headline: block.headline, values: block.measures.map((m, i) => ({
+    label: m.label, value: values[i], display: m.display, metric: block.headline ? m.step.helper : undefined,
+  })) };
+}
+
+export function annual(block: Extract<ListingBlock, { kind: "yearly" }>, data: { key: string; vals: (number | null)[]; n: number }[]): StatisticBlock {
+  const enough = data.length >= block.minYears && data.reduce((sum, r) => sum + r.n, 0) >= block.minSample;
+  return { kind: "groupedTable", label: block.label, year: true,
+    columns: block.measures.flatMap(m => m.step.helper === "count" ? [m.label] : [m.label, "YoY"]),
+    displays: block.measures.flatMap(m => m.step.helper === "count" ? [m.display] : [m.display, "percent" as const]),
+    rows: (enough ? data : []).map(({ key, vals }, i) => ({ key, label: key, values: vals.flatMap((value, j) => {
+      if (block.measures[j].step.helper === "count") return [value];
+      const last = data[i - 1]?.vals[j];
+      return [value, value == null || !last ? null : Math.round((value / last - 1) * 1000) / 10];
+    }) })),
+  };
+}
+
 function baseMetric<N extends Metric>(ref: Ref<N>) {
   return localRegistry[ref.helper].compile(ref.params, "").run;
 }
@@ -28,7 +52,7 @@ export function statistic(block: ListingBlock, rows: Row[], zone: string, advanc
   if (block.sampleField) rows = rows.filter(r => typeof r[block.sampleField] === "number");
   switch (kind) {
     case "summary":
-      return { kind, label, values: block.measures.map(m => ({ label: m.label, value: measure(m, rows) })) };
+      return summary(block, block.measures.map(m => measure(m, rows)));
     case "groupedTable": {
       const field = block.group.params.field;
       if (block.missingLabel) rows = rows.map(r => r[field] == null ? { ...r, [field]: block.missingLabel } : r);
@@ -52,19 +76,9 @@ export function statistic(block: ListingBlock, rows: Row[], zone: string, advanc
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(row);
       }
-      const periods = [...groups.keys()].sort();
-      const values = periods.map(key => block.measures.map(m => measure(m, groups.get(key))));
-      return {
-        kind: "groupedTable", label, columns: block.measures.flatMap(m => m.step.helper === "count" ? [m.label] : [m.label, m.label + " Δ %"]),
-        rows: periods.length < block.minYears || [...groups.values()].reduce((n, g) => n + g.length, 0) < block.minSample ? [] :
-          periods.map((key, i) => ({
-            key, label: key, values: values[i].flatMap((v, j) => {
-              if (block.measures[j].step.helper === "count") return [v];
-              const last = values[i - 1]?.[j];
-              return [v, last && v != null ? Math.round((v / last - 1) * 1000) / 10 : null];
-            })
-          }))
-      };
+      return annual(block, [...groups.keys()].sort().map(key => ({
+        key, n: groups.get(key).length, vals: block.measures.map(m => measure(m, groups.get(key))),
+      })));
     }
     case "trend":
     case "timeSeries": {
@@ -74,21 +88,25 @@ export function statistic(block: ListingBlock, rows: Row[], zone: string, advanc
       }, "").run;
       const groups = group(rows);
       const measure = metric(block.measure);
-      const points = groups.map(({ key, items }) => ({ key, value: measure(items) }));
-      if (kind === "timeSeries" && points.length < (block.minPoints ?? 1)) return { kind, label, points: [] };
+      const referenceHeadline = kind === "timeSeries" ? block.referenceHeadline : undefined;
+      const field = block.measure.helper !== "count" && block.measure.params.field;
+      const mean = field && metric({ helper: "mean", params: { field, rounding: "round" } });
+      const points = groups.map(({ key, items }) => ({ key, value: measure(items),
+        ...(referenceHeadline && { count: items.length, mean: mean ? mean(items) : items.length }) }));
+      if (kind === "timeSeries" && points.length < (block.minPoints ?? 1)) return { kind, label, referenceHeadline, period: referenceHeadline ? block.group.params.period : undefined, points: [] };
       if (comparison && kind === "timeSeries") {
         const full = block.sampleField ? comparison.rows.filter(r => typeof r[block.sampleField] === "number") : comparison.rows;
         const all = new Map(group(full).map(g => [g.key, measure(g.items)]));
-        return { kind, label, points: points.map(p => ({ ...p, comparison: all.get(p.key) ?? null })) };
+        return { kind, label, referenceHeadline, period: referenceHeadline ? block.group.params.period : undefined, points: points.map(p => ({ ...p, comparison: all.get(p.key) ?? null })) };
       }
-      return kind === "timeSeries" ? { kind, label, points }
+      return kind === "timeSeries" ? { kind, label, referenceHeadline, period: referenceHeadline ? block.group.params.period : undefined, points }
         : { kind, label, value: localRegistry.trendDirection.compile(block.direction.params, "").run(points) ?? block.emptyValue ?? null };
     }
     case "histogram": {
       if (block.sizing) {
         const p = block.sizing, field = block.bins.params.field;
         const ns = rows.map(r => r[field]).filter((n): n is number => typeof n === "number").sort((a, b) => a - b);
-        if (ns.length < p.minSample) return { kind, label, buckets: [] };
+        if (ns.length < p.minSample) return { kind, label, overflow: p.overflow, buckets: [] };
         const at = (f: number) => ns[Math.min(ns.length - 1, Math.floor(ns.length * f))];
         const width = (at(p.high) - at(p.low)) / p.target;
         const size = block.bins.params.niceSteps.find(n => n >= width) ?? Math.ceil(width / p.increment) * p.increment;
@@ -97,7 +115,7 @@ export function statistic(block: ListingBlock, rows: Row[], zone: string, advanc
           const bucket = n >= p.overflow ? p.overflow : Math.floor(n / size) * size;
           counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
         }
-        return { kind, label, buckets: counts.size < p.minBins ? [] : [...counts].map(([bucket, count]) => ({ bucket, count })) };
+        return { kind, label, width: size, overflow: p.overflow, buckets: counts.size < p.minBins ? [] : [...counts].map(([bucket, count]) => ({ bucket, count })) };
       }
       const sample = block.clip ? localRegistry.percentileClip.compile(block.clip.params, "").run(rows) : rows;
       return { kind, label, buckets: localRegistry.histogram.compile(block.bins.params, "").run(sample) };

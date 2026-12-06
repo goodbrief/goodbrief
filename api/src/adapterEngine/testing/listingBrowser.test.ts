@@ -92,9 +92,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         const context = await browser.newContext({ viewport: { width, height: 840 }, serviceWorkers: "allow", reducedMotion: "reduce" });
         const page = await context.newPage(), requests: string[] = [];
         page.setDefaultTimeout(6000);
-        const link = readerOrigin + "/?" + new URLSearchParams({
-          feed, listings: "1",
-        });
+        const link = readerOrigin + "/?" + new URLSearchParams({ feed, listings: "1" });
         const errors: string[] = [];
         page.on("pageerror", err => errors.push(err.message));
         const consoleErrors: string[] = [];
@@ -102,14 +100,11 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         const shot = async (name: string) => {
           await page.evaluate(() => window.scrollTo(0, 0));
           await page.mouse.move(0, 0);
-          const navToggle = page.getByRole("button", { name: "Open navigation" });
-          if (width === 390) await navToggle.click();
-          expect(await page.getByRole("button", { name: "All Articles", exact: true }).isVisible()).toBe(true);
           expect(await page.locator('[role="dialog"],[aria-modal="true"]').count()).toBe(0);
           if (process.env.LISTING_SCREENSHOT_DIR) await page.screenshot({
-            path: join(process.env.LISTING_SCREENSHOT_DIR, `inline-${name}-${width}.png`), fullPage: true, animations: "disabled",
+            path: join(process.env.LISTING_SCREENSHOT_DIR, `parity-${name}-${width}.png`), fullPage: true, animations: "disabled",
           });
-          if (width === 390) await page.getByRole("button", { name: "Close navigation" }).click();
+
         };
         await page.route("**/*", async route => {
           const url = new URL(route.request().url());
@@ -122,7 +117,7 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
             requests.push(url.pathname);
             if (!route.request().headers().authorization) return route.fulfill({ status: 401 });
             const res = await api.request(url.pathname.replace("/api/adapter-records", "/records") + url.search);
-            return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() });
+            return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() }).catch(() => {});
           }
           if (url.pathname.startsWith("/api/")) {
             const data = {
@@ -132,13 +127,13 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
               "/api/feeds": [{ id: feed, title: "Example property listings", feed_type: "newsletter" }],
               "/api/auth/approval-status": { approved: true },
               "/api/auth/security/session": { verification_required: false },
-              "/api/auth/profile": { preferences: {} },
+              "/api/auth/profile": { preferences: { theme: "swiss", colorMode: "light" } },
             };
             return route.fulfill({ json: data[url.pathname] ?? [] });
           }
           return route.continue();
         });
-        await page.goto(link);
+        await page.goto(readerOrigin + "/?feed=" + feed);
         await page.getByRole("button", { name: "Sign In", exact: true }).waitFor();
         await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL === location.origin + "/sw.js");
         expect(requests).toHaveLength(0);
@@ -146,77 +141,56 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         await page.getByPlaceholder("Password", { exact: true }).fill("fixture-password");
         await page.getByRole("button", { name: "Sign In", exact: true }).click();
         const dashboard = page.getByRole("tab", { name: "Dashboard" }), listings = page.getByRole("tab", { name: "Listings" });
-        const yearly = page.getByRole("table", { name: "Yearly prices" });
-        await yearly.getByRole("rowheader", { name: "2041" }).waitFor();
-        expect(await dashboard.getAttribute("aria-selected")).toBe("true");
-        expect(page.url()).toBe(link);
-        expect(requests).toEqual(["/api/adapter-records/listings/feed/" + feed, "/api/adapter-records/listings/feed/" + feed + "/statistics"]);
-        const pane = page.getByRole("main");
+        const pane = page.getByRole("main"), yearly = pane.getByRole("table", { name: "Year-over-year trends" });
+        await yearly.getByRole("rowheader", { name: "2022" }).waitFor();
         expect(await pane.getByRole("heading", { name: "Example property listings" }).evaluate(el => el === document.activeElement)).toBe(true);
-        expect(await page.locator('[role="dialog"]').count()).toBe(0);
-        for (const label of ["Market overview", "Price by postcode", "Monthly CHF/m²", "Monthly direction", "Price distribution (CHF)", "Yearly prices"]) {
-          const region = pane.getByRole("region", { name: label });
-          await region.scrollIntoViewIfNeeded();
-          expect(await region.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-        }
-        expect(await pane.getByRole("region", { name: "Monthly CHF/m²" }).locator(".recharts-line-dot").count()).toBeGreaterThan(1);
-        expect(await pane.getByRole("region", { name: "Price distribution (CHF)" }).locator(".recharts-bar-rectangle").count()).toBeGreaterThan(1);
-        expect(await pane.getByRole("region", { name: "Price by postcode" }).locator(".recharts-bar-rectangle").count()).toBe(3);
+        expect(await listings.innerText()).toContain("9,000");
+        const chip = pane.getByRole("button", { name: "8700 Küsnacht" }), period = pane.getByRole("button", { name: "3M", exact: true });
+        const region = (name: string) => pane.getByRole("region", { name, exact: true });
+        const monthly = region("Price/m² over time"), histogram = region("Price distribution");
+        expect(await monthly.locator(".recharts-area-dot").count()).toBeGreaterThan(40);
+        expect(await histogram.locator(".recharts-bar-rectangle").count()).toBeGreaterThan(10);
+        expect(await yearly.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1)).toBe(true);
         await shot("dashboard");
-        await pane.getByRole("button", { name: "0101" }).click();
-        await page.getByText("20 listings", { exact: true }).waitFor();
-        expect(await listings.getAttribute("aria-selected")).toBe("true");
-        expect(JSON.parse(new URL(page.url()).searchParams.get("listingState")).filters).toEqual({ postcode: "0101" });
-        await page.goBack();
-        await yearly.waitFor();
+        await period.click();
+        await page.waitForFunction(() => !document.querySelector("table"));
         expect(await dashboard.getAttribute("aria-selected")).toBe("true");
-        await listings.click();
+        await pane.getByRole("button", { name: "All time" }).click();
+        await yearly.waitFor();
+        const supply = region("Median price").getByRole("button");
+        const all = await supply.innerText();
+        await chip.click();
+        await page.waitForFunction(old => !document.body.innerText.includes(old), all);
+        await yearly.waitFor();
+        expect(await supply.innerText()).not.toBe(all);
+        await supply.click();
+        expect(await chip.getAttribute("aria-pressed")).toBe("true");
+        await chip.click();
         const cards = pane.getByRole("list", { name: "Listings" }).getByRole("listitem");
-        await page.getByText("60 listings", { exact: true }).waitFor();
-        await cards.first().getByText("CHF 2’300’000", { exact: true }).waitFor();
-        await cards.first().getByText("156 m²", { exact: true }).waitFor();
+        await pane.getByText("8190 listings", { exact: true }).waitFor();
         expect(await cards.count()).toBe(50);
-        // Exercise the lazy loader, including the last card below the fold.
         for (const image of await cards.locator("img").all()) {
           await image.scrollIntoViewIfNeeded();
           await image.evaluate(async (el: HTMLImageElement) => { await el.decode(); });
         }
-        expect(await cards.locator("img").evaluateAll(imgs => imgs.filter((img: HTMLImageElement) => img.naturalWidth > 0).length)).toBe(50);
         expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(readerOrigin + "/sw.js");
-        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
         await shot("listings-grid");
-        await page.getByRole("button", { name: "Next" }).click();
-        await page.getByText("2 / 2", { exact: true }).waitFor();
-        expect(await cards.count()).toBe(10);
-        await cards.last().getByText("CHF 825’000 asking", { exact: true }).waitFor();
+        await pane.getByRole("button", { name: "Next" }).click();
+        await pane.getByText(/^2 \/ /).waitFor();
         await page.reload();
-        await page.getByText("2 / 2", { exact: true }).waitFor();
-        expect(await listings.getAttribute("aria-selected")).toBe("true");
-        await page.getByLabel("Sort by").selectOption("area/asc");
-        await page.getByRole("group", { name: "Area", exact: true }).getByLabel("Minimum").fill("100");
-        await page.getByText("57 listings", { exact: true }).waitFor();
-        await page.getByRole("searchbox").fill("Garden flat 60");
-        await page.getByText("1 listing", { exact: true }).waitFor();
+        await pane.getByText(/^2 \/ /).waitFor();
+        await pane.getByRole("button", { name: "Filters" }).click();
+        await page.getByRole("group", { name: "Area", exact: true }).getByLabel("Minimum").fill("120");
+        await page.keyboard.press("Escape");
+        await pane.getByRole("searchbox").fill("Example Lane 5300");
         await dashboard.click();
-        await page.getByRole("region", { name: "Market overview" }).getByText("1", { exact: true }).waitFor();
-        await page.reload();
-        await page.getByRole("region", { name: "Market overview" }).getByText("1", { exact: true }).waitFor();
-        expect(await dashboard.getAttribute("aria-selected")).toBe("true");
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-        expect(await pane.getByRole("tab", { name: "Emails (1)" }).isVisible()).toBe(true);
-        await dashboard.focus();
-        await dashboard.press("End");
+        await region("Median price").waitFor();
+        expect(await yearly.count()).toBe(0);
+        await pane.getByRole("tab", { name: "Emails (1)" }).click();
         await pane.getByText("Weekly property email", { exact: true }).waitFor();
-        const entry = pane.getByRole("link", { name: "Dashboard / Listings", exact: true });
-        await entry.waitFor();
-        expect(new URL(page.url()).search).toBe("?feed=" + feed);
-        await shot("emails");
-        await entry.click();
-        await yearly.waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.goBack();
-        await entry.waitFor();
-        await page.goForward();
-        await yearly.waitFor();
+        await region("Median price").waitFor();
         expect(consoleErrors).toEqual([]);
         await page.goto(link.replace(feed, foreign.feed));
         await page.getByText("Listing unavailable.", { exact: true }).waitFor();

@@ -29,10 +29,10 @@ export function listingQuery(owner: string, binding: string, pin: { definition: 
   const issue = pin.publish_mode === "issue";
   const history = view.population === "observations";
   const scope = `r.user_id=${ownerParam} AND r.binding_id=${bindingParam} AND r.feed_id=${feedParam}`;
-  let source = `SELECT r.id,${pin.compatible ? "r.fields" : recordFields} AS fields,r.observed_at,r.created_at FROM ${issue ? listingRecords : "adapter_records r"} WHERE ${scope} AND ${recordArticleGuard}`;
+  let source = `SELECT r.id,${pin.compatible ? "r.fields" : recordFields} AS fields,r.observed_at,r.created_at AS fallback_at FROM ${issue ? listingRecords : "adapter_records r"} WHERE ${scope} AND ${recordArticleGuard}`;
   if (history) {
     const join = observationRecordJoin(issue);
-    source = `SELECT o.id,${pin.compatible ? observationSnapshot : observationFields} AS fields,o.observed_at,coalesce(r.created_at,o.observed_at) AS created_at
+    source = `SELECT o.id,${pin.compatible ? observationSnapshot : observationFields} AS fields,o.observed_at,o.observed_at AS fallback_at
       FROM adapter_record_observations o JOIN feed_adapter_bindings b ON b.user_id=o.user_id AND b.id=o.binding_id AND b.feed_id=${feedParam}
       ${join} WHERE o.user_id=${ownerParam} AND o.binding_id=${bindingParam} AND ${versionInHistory("o")}
       AND (o.identity_key IS NULL OR r.id IS NOT NULL) AND (o.current_record_id IS NULL OR o.current_record_id=r.id) AND ${recordArticleGuard}`;
@@ -63,7 +63,7 @@ export function listingQuery(owner: string, binding: string, pin: { definition: 
         THEN CASE WHEN ${v} ~ '${day}$' THEN ${v}::date::timestamp
           WHEN ${v} ~ '${day}T${clock}${offset}$' THEN ${v}::timestamptz AT TIME ZONE ${zone} END END`;
     }
-    return `coalesce(${stored(p.dateField)},${p.fallbackField ? stored(p.fallbackField) + "," : ""}created_at AT TIME ZONE ${zone})`;
+    return `coalesce(${stored(p.dateField)},${p.fallbackField ? stored(p.fallbackField) + "," : ""}fallback_at AT TIME ZONE ${zone})`;
   }
   const conditions: string[] = [];
   const filters = view.filters ?? [];

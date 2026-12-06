@@ -16,7 +16,6 @@ import AuthPage from "@/pages/Auth";
 import AccountSecurityGate from "@/components/AccountSecurityGate";
 import PendingApproval from "@/components/PendingApproval";
 import EmailVerification from "@/components/EmailVerification";
-import { ListingEntry, listingsPath } from "@/components/adapters/ListingEntry";
 import FeedSidebar from "@/components/FeedSidebar";
 import ArticleList from "@/components/ArticleList";
 import ArticleView from "@/components/ArticleView";
@@ -38,6 +37,7 @@ import { useSessionTimeZone } from "@/hooks/useSessionTimeZone";
 import { ReaderTimeZoneContext } from "@/hooks/useReaderTimeZone";
 import { useIsMobile } from "@/hooks/use-mobile";
 
+const listingsPath = "/api/adapter-records/listings";
 const ListingView = lazy(() => import("@/components/adapters/ListingView"));
 const SettingsWorkspace = lazy(() => import("@/components/settings/SettingsWorkspace"));
 const McpAuthorizationDialog = lazy(() => import("@/components/McpAuthorizationDialog"));
@@ -123,7 +123,6 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   });
   const [loadingTop, setLoadingTop] = useState(false);
   const [topClustersError, setTopClustersError] = useState<string | null>(null);
-  const [boundListingFeed, setBoundListingFeed] = useState<string>();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [syncingFeedId, setSyncingFeedId] = useState<string | null>(null);
   const [crawlerRefreshKey, setCrawlerRefreshKey] = useState(0);
@@ -683,8 +682,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const listingEntryFeed = !settingsActive && !searchQuery && !selectedArticleId && viewMode === "all" &&
     (currentFeed?.feedType === "crawler" || (currentFeed?.feedType === "newsletter" && !newsletterFor(currentFeed.feedSubtype)))
     ? currentFeed.id : undefined;
-  // Keep the bound feed visible when its mobile navigation expands.
-  const inlineMobileNavigation = isMobile && !panel && !!(listingFeed || (listingEntryFeed && listingEntryFeed === boundListingFeed));
+  const inlineMobileNavigation = isMobile && !panel && !!listingFeed;
   const sidebarProps = {
     feeds, tags, articles, stories, viewMode, selectedFeedId, selectedStoryId, selectedCategory,
     selectedNoteFolder,
@@ -751,16 +749,16 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
           <McpAuthorizationDialog requestId={mcpAuthorizationRequest} />
         </Suspense>
       )}
+      <BoundListingRoute feedId={listings ? undefined : listingEntryFeed} open={setListings} />
       {/* Main */}
       <main className="flex-1 flex flex-col min-w-0 overflow-x-clip">
-        <header className="gb-main-header flex items-center gap-3 max-md:has-[a]:flex-wrap px-4 pb-3 pt-[calc(0.75rem_+_env(safe-area-inset-top,0px))] border-b border-border bg-background/95 backdrop-blur-sm flex-shrink-0">
+        <header className="gb-main-header flex items-center gap-3 px-4 pb-3 pt-[calc(0.75rem_+_env(safe-area-inset-top,0px))] border-b border-border bg-background/95 backdrop-blur-sm flex-shrink-0">
           <button onClick={() => setSidebarOpen(open => !open)} aria-expanded={sidebarOpen}
             aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} className="md:hidden p-1.5 rounded-lg hover:bg-secondary transition-colors">
             <Menu className="w-5 h-5" />
           </button>
           <h2 ref={paneHeading} tabIndex={-1} className="font-serif text-lg font-semibold flex-1 truncate">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : listingFeed ? currentFeed?.title ?? "Listings" : pageTitle}</h2>
-          <div className="gb-main-header-actions flex items-center gap-2 max-md:has-[a]:w-full">
-            <ListingEntry feedId={listingEntryFeed} onBoundFeed={setBoundListingFeed} />
+          <div className="gb-main-header-actions flex items-center gap-2">
             <button
               aria-label="Copy link to this page"
               title="Copy link to this page"
@@ -920,13 +918,11 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
             </div>
           )}
           {listingFeed ? (
-            <div className="p-4 md:p-6">
-              <Suspense fallback={<p role="status">Loading listings…</p>}>
+            <Suspense fallback={<p role="status">Loading listings…</p>}>
                 <ListingView key={listingFeed} path={listingsPath + "/feed/" + encodeURIComponent(listingFeed)}
                   emailCount={completeArticleFeed === listingFeed && !loadingArticles && !articleLoadError ? articles.length : undefined}
-                  onEmails={() => setListings(null)} />
-              </Suspense>
-            </div>
+                  emails={articleFeed} onExit={() => setListings(null)} />
+            </Suspense>
           ) : searchQuery.trim() ? (
             <SearchResultsView
               articles={searchResults ?? []} feeds={feeds} tags={tags}
@@ -968,5 +964,20 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
     </ReaderTimeZoneContext.Provider>
   );
 };
+
+function BoundListingRoute({ feedId, open }: { feedId?: string; open: (value: "1") => void }) {
+  const request = useRef<Promise<{ feedId: string; bindingId: string }[]>>(null);
+  useEffect(() => {
+    if (!feedId) return;
+    let active = true;
+    request.current ??= http.get<{ bindings: { feedId: string; bindingId: string }[] }>(listingsPath, { retry: false, timeoutMs: 10000 })
+      .then(result => Array.isArray(result?.bindings) ? result.bindings : []).catch(() => []);
+    void request.current.then(rows => {
+      if (active && rows.some(row => row?.feedId === feedId && row.bindingId)) open("1");
+    });
+    return () => { active = false; };
+  }, [feedId, open]);
+  return null;
+}
 
 export default Index;

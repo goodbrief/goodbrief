@@ -44,5 +44,6 @@ export function observationRecordJoin(issue: boolean) {
   ) child ON true LEFT JOIN adapter_issue_copy_children lineage ON o.copied AND lineage.user_id=o.user_id
     AND lineage.binding_id=o.binding_id AND lineage.identity_key=o.identity_key AND lineage.representative
     LEFT JOIN adapter_records r ON ${owned}
-    AND (r.id=child.current_record_id OR (o.copied AND (r.id=lineage.record_id OR (lineage.record_id IS NULL AND r.identity_key=o.identity_key))))`;
+    AND r.id=coalesce(child.current_record_id,lineage.record_id,CASE WHEN o.copied THEN
+      (SELECT head.id FROM adapter_records head WHERE head.feed_id=b.feed_id AND head.identity_key=o.identity_key) END)`;
 }

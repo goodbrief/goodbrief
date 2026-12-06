@@ -1,87 +1,76 @@
+import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
-import { readFileSync,writeFileSync } from "node:fs";
-import { describe, it, expect, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
-import { fixtureListing, listingApp, seedListing } from "./__tests__/listingReaderFixture.js";
-import { executeReadTool } from "../../lib/mcpReadTools.js";
-import { computeListingView } from "../listing/compute.js";
-import { typedDefinition } from "./__tests__/newsletterFixtures.js";
+import { housingHistory, seedHousingBrowser } from "./__tests__/housingBrowserFixture.js";
+import { listingApp } from "./__tests__/listingReaderFixture.js";
 
 let pool: Pool;
 vi.mock("../../lib/db.js", () => ({ getPool: () => pool }));
-describe.skipIf(!process.env.LISTING_BEFORE_MODULE)("listing benchmark", () => {
+
+// Independent arithmetic on source rows, before they become linked copy snapshots.
+function reference(rows: ReturnType<typeof housingHistory>) {
+  const winners = new Map<string, typeof rows[number]>();
+  for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    const tuple = [r.address, r.city, r.priceAmount, r.area, r.rooms].join("|");
+    if (!winners.has(tuple)) winners.set(tuple, r);
+  }
+  const supply: typeof rows = [...winners.values()].filter(r => r.transaction === "buy" && !(r.priceAmount && r.priceAmount < 500000 ||
+    r.rooms > 12 || r.area > 500 || r.priceAmount && r.area && r.priceAmount / r.area < 3000));
+  const sorted = (ns: number[]) => ns.filter(n => n > 0).sort((a,b) => a-b);
+  const median = (ns: number[]) => { const values = sorted(ns); return values[Math.floor(values.length / 2)]; };
+  const ratios = supply.filter(r => r.priceAmount && r.area);
+  const ratio = (r: typeof rows[number]) => Math.round(r.priceAmount / r.area);
+  const units = sorted(ratios.map(ratio)), prices = sorted(supply.map(r => r.priceAmount));
+  const span = (prices[Math.floor(.95 * prices.length)] - prices[Math.floor(.05 * prices.length)]) / 30;
+  const width = [50000,100000,200000,250000,500000,1000000].find(w => w >= span) ?? Math.ceil(span / 100000) * 100000;
+  const bins = new Map<number, number>();
+  for (const n of prices) {
+    const key = n >= 10000000 ? 10000000 : Math.floor(n / width) * width;
+    bins.set(key, (bins.get(key) ?? 0) + 1);
+  }
+  const groups: Record<string, typeof rows> = {};
+  for (const r of ratios) (groups[r.date.slice(0, 4)] ??= []).push(r);
+  const years = Object.entries(groups).map(([key, g]) => ({ key, n: g.length, p: median(g.map(r => r.priceAmount)), u: median(g.map(ratio)) }));
+  const delta = (v: number, prev?: number) => prev ? Math.round((v / prev - 1) * 1000) / 10 : null;
+  return { cards: [[median(units), units[0], units.at(-1)], [median(prices), supply.length], [median(supply.map(r => r.area))], [median(supply.map(r => r.rooms))]],
+    years: years.map(({ key,n,p,u }, i) => ({ key, label: key, values: [n,p,delta(p,years[i-1]?.p),u,delta(u,years[i-1]?.u)] })),
+    bins: [...bins].sort(([a],[b]) => a-b).map(([bucket,count]) => ({bucket,count})) };
+}
+
+describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("copied listing history", () => {
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, p => { pool = p; });
-  it("measures complete responses from the reader and MCP collection", async () => {
-    const { owner, binding, version } = await seedListing(pool, 20000, {
-      ...fixtureListing, statistics: [
-        { kind: "summary", label: "Supply", measures: [{ label: "Count", step: { helper: "count", params: {} } }] },
-      ]
-    });
-    const migration = (name: string, direction: string) => readFileSync(new URL("../../../../tools/db/migrations/adapter-listing-" + name + "." + direction + ".sql", import.meta.url), "utf8");
-    await pool.query(migration("history", "down"));
-    await pool.query(migration("pages", "down"));
-    for (const table of ["adapter_records", "adapter_record_observations", "feed_adapter_bindings"]) await pool.query("ANALYZE " + table);
-    expect((await pool.query("SELECT count(*)::int AS n FROM adapter_record_observations")).rows[0].n).toBe(25000);
-    const before = await import(/* @vite-ignore */ "../" + process.env.LISTING_BEFORE_MODULE);
-    const metrics: Record<string, { p50: number; p95: number }> = {};
-    async function time(label: string, fn: () => Promise<unknown>, prepare?: () => Promise<unknown>) {
-      const ms = [];
-      for (let i = 0; i < 50; i++) {
-        if (prepare) await prepare();
-        const t = performance.now();
-        await fn();
-        ms.push(performance.now() - t);
-      }
-      ms.sort((a, b) => a - b);
-      metrics[label] = { p50: +ms[24].toFixed(1), p95: +ms[47].toFixed(1) };
-
+  it.each([21, 9000, ...(process.env.LISTING_BENCHMARK ? [28000] : [])])("compares %i copied observations with source arithmetic", async size => {
+    const rows = housingHistory(size);
+    if (size === 21) {
+      rows.forEach((r, i) => Object.assign(r, { address: "Lane " + i, priceAmount: i < 6 ? 2054000 : 2037568, area: 100, rooms: 4.5,
+        transaction: "buy", date: new Date(Date.UTC(i < 6 || i > 12 ? 2022 : 2023, i < 12 ? i % 6 : 2, 15, 12)).toISOString() }));
+      Object.assign(rows[12], rows[0], { transaction: "rent", date: "2023-12-15T12:00:00Z" });
+      rows[13].priceAmount = undefined; rows[14].priceAmount = 0;
+      Object.assign(rows[15], { priceAmount: 600000, area: 0 });
+      rows[16].priceAmount = 499999;
+      Object.assign(rows[17], { priceAmount: 600000, area: 501 });
+      Object.assign(rows[18], { priceAmount: 600000, area: 200, rooms: 12.5 });
+      Object.assign(rows[19], { priceAmount: 599999, area: 200 });
+      Object.assign(rows[20], { priceAmount: 600000, area: 200, rooms: 12 });
     }
-    const failures = [];
-    for (let i = 0; i < 3; i++) {
-      const start = performance.now();
-      try {
-        const model = await before.readReaderListing(owner, binding);
-        computeListingView(model.listing, model.records, {}, { timeZone: "UTC", now: Date.now() });
-        throw new Error("Expected the historical reader limit");
-      } catch (error) {
-        if (error.status !== 413 && error.code !== "57014") throw error;
-        failures.push({ outcome: error.status ?? "database timeout", ms: +(performance.now() - start).toFixed(1) });
-      }
+    const { owner, feed } = await seedHousingBrowser(pool, rows);
+    const api = listingApp(owner), path = "/records/listings/feed/" + feed;
+    const t = performance.now(), response = await api.request(path + "/statistics");
+    expect(response.status).toBe(200);
+    const stats = await response.json(), elapsed = Math.round(performance.now() - t);
+    const expected = reference(rows);
+    expect(stats.slice(0,4).map(b => b.values.map(v => v.value))).toEqual(expected.cards);
+    expect(stats.at(-1).rows).toEqual(expected.years);
+    expect(stats[5].buckets).toEqual(expected.bins.length >= 3 ? expected.bins : []);
+    expect(await (await api.request(path + '?state=%7B%22dedup%22%3Afalse%7D')).json()).toMatchObject({ total: size, rawTotal: size });
+    if (size === 21) {
+      expect(expected.cards).toEqual([[20376,3000,20540],[2037568,16],[100],[4.5]]);
+      expect(stats[4].points).toHaveLength(11);
+      expect(expected.years.map(r => r.values.slice(0,3))).toEqual([[7,2054000,null],[6,2037568,-0.8]]);
     }
-
-    await pool.query(migration("pages", "up"));
-    await pool.query(migration("history", "up"));
-    // Time the richer view on the original observations after a real version change.
-    const { rows: [pin] } = await pool.query(`INSERT INTO adapter_definition_versions(user_id,definition_id,version,digest,definition,created_by)
-      SELECT user_id,definition_id,2,repeat('d',64),$2,created_by FROM adapter_definition_versions WHERE id=$1 RETURNING id`,
-      [version, { ...typedDefinition, view: { listing: fixtureListing } }]);
-    await pool.query("UPDATE feed_adapter_bindings SET definition_version_id=$2 WHERE id=$1", [binding, pin.id]);
-    // The migration and re-pin update index metadata in bulk. Measure steady-state
-    // reads after reclaiming those obsolete tuples, independently of autovacuum.
-    await pool.query("VACUUM (ANALYZE) adapter_records");
-    const app = listingApp(owner), url = "/records/listings/" + binding;
-    const fetchJson = async (path: string) => {
-      const r = await app.request(path);
-      expect(r.status).toBe(200);
-      return r.json();
-    };
-    const clear = () => pool.query("DELETE FROM adapter_view_cache WHERE binding_id=$1", [binding]);
-    await time("First page (cold)", () => fetchJson(url), clear);
-    await time("Statistics (cold)", () => fetchJson(url + "/statistics"), clear);
-    await time("Statistics (warm)", () => fetchJson(url + "/statistics"));
-    await time("Page 390 (cold)", () => fetchJson(url + "?state=" + encodeURIComponent('{"page":390}')), clear);
-    await time("First page + statistics (cold, parallel)", () => Promise.all([fetchJson(url), fetchJson(url + "/statistics")]), clear);
-    await time("MCP collection", () => executeReadTool(owner, new Set(["articles:read"]), "list_library_records", {
-      collection: "adapter_record", binding_id: binding, query: "desk", include_total: true, limit: 100,
-      filters: [{ field: "quantity", op: "gte", value: 20 }],
-    }));
-    const { rows: [history] } = await pool.query(`INSERT INTO adapter_definition_versions(user_id,definition_id,version,digest,definition,created_by)
-      SELECT user_id,definition_id,3,repeat('e',64),jsonb_set(definition,'{view,listing,population}','"observations"'),created_by
-      FROM adapter_definition_versions WHERE id=$1 RETURNING id`, [pin.id]);
-    await pool.query("UPDATE feed_adapter_bindings SET definition_version_id=$2 WHERE id=$1", [binding, history.id]);
-    await pool.query("VACUUM (ANALYZE) adapter_records");
-    expect(await fetchJson(url)).toMatchObject({ total: 25000 });
-    await time("Observation statistics (cold)", () => fetchJson(url + "/statistics"), clear);
-    writeFileSync(process.env.LISTING_TIMINGS_PATH,JSON.stringify({metrics,failures}),{flag:"wx"});
-  }, 600000);
+    if (process.env.LISTING_BENCHMARK) {
+      console.info(JSON.stringify({ size, elapsed, cards: expected.cards, years: expected.years }));
+      expect(elapsed).toBeLessThan(1500);
+    }
+  }, 90000);
 });

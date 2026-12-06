@@ -15,7 +15,7 @@ const fraction = { type: "number", minimum: 0, maximum: 1 };
 const count = { type: "integer", minimum: 1, maximum: 1000000 };
 const number = { type: "number", minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
 const measures = array(object({
-  label, decimals: { type: "integer", minimum: 0, maximum: 6 }, positiveOnly: { type: "boolean" }, step: {
+  label, display: object({ prefix: label, suffix: label, compact: { type: "boolean" } }, []), decimals: { type: "integer", minimum: 0, maximum: 6 }, positiveOnly: { type: "boolean" }, step: {
     anyOf: [metric,
       bound("percentile", object({ field, fraction }, ["field", "fraction"]))]
   }
@@ -40,21 +40,21 @@ function alternatives(common: Record<string, unknown>, variants: Record<string, 
 }
 
 const filter = alternatives({ name: field, label }, {
-  enum: object({ minimumOptions: count, step: bound("groupByField", fieldParam) }, ["step"]),
+  enum: object({ minimumOptions: count, chips: helper("mapLabel"), step: bound("groupByField", fieldParam) }, ["step"]),
   range: object({ includeMissing: { type: "boolean" }, step: bound("plausibleRange", fieldParam) }, ["step"]),
   contains: object({ step: helper("normalizeText") }, ["step"]),
   timeWindow: object({ step: helper("inTimeWindow") }, ["step"]),
 });
 const blockVariants = {
-  summary: object({ measures }, ["measures"]),
+  summary: object({ headline: { type: "boolean" }, measures }, ["measures"]),
   groupedTable: object({
     group: helper("groupByField"), minimum: helper("minGroupSize"),
     labelMap: helper("mapLabel"), orderMeasure: { type: "integer", minimum: 0, maximum: 7 }, chartMeasure: { type: "integer", minimum: 0, maximum: 7 }, missingLabel: label, filteredMinimum: count, selectFilter: field, measures
   }, ["group", "measures"]),
-  timeSeries: object({ group: period, measure: metric, comparisonFilter: field, minPoints: count }, ["group", "measure"]),
+  timeSeries: object({ referenceHeadline: label, hideWhenInsufficient: { type: "boolean" }, group: period, measure: metric, comparisonFilter: field, minPoints: count }, ["group", "measure"]),
   trend: object({ group: period, measure: metric, direction: helper("trendDirection"), emptyValue: { const: "flat" } }, ["group", "measure", "direction"]),
   histogram: object({ clip: helper("percentileClip"), bins: helper("histogram"), sizing: object({ low: fraction, high: fraction, target: count, overflow: number, increment: count, minSample: count, minBins: count }, ["low", "high", "target", "overflow", "increment", "minSample", "minBins"]) }, ["bins"]),
-  yearly: object({ dateField: field, fallbackField: field, measures, minSample: count, minYears: count }, ["dateField", "measures", "minSample", "minYears"]),
+  yearly: object({ hideWhenInsufficient: { type: "boolean" }, dateField: field, fallbackField: field, measures, minSample: count, minYears: count }, ["dateField", "measures", "minSample", "minYears"]),
 };
 for (const variant of Object.values(blockVariants)) variant.properties.sampleField = field;
 const blocks = array(alternatives({ label }, blockVariants), 16);

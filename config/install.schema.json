@@ -695,15 +695,10 @@
       "x-secret": false,
       "description": "Selects the local Chromium executable for the listing browser test."
     },
-    "LISTING_BEFORE_MODULE": {
+    "LISTING_BENCHMARK": {
       "x-components": [],
       "x-secret": false,
-      "description": "Names the temporary baseline reader module used by the listing benchmark."
-    },
-    "LISTING_TIMINGS_PATH": {
-      "x-components": [],
-      "x-secret": false,
-      "description": "Selects the temporary results file written by the listing benchmark."
+      "description": "Includes the larger disposable listing history in the local benchmark."
     },
     "GITHUB_ACTIONS": {
       "x-components": [],

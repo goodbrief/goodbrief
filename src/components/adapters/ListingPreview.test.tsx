@@ -64,17 +64,22 @@ it("updates cards, counts and grouped statistics on filter, dedup and clear", ()
   ]} />);
   expect(screen.getByRole("tab", { name: "Dashboard" })).toHaveAttribute("aria-selected", "true");
   selectTab("Listings");
-  fireEvent.click(screen.getByLabelText("Combine editions"));
+  fireEvent.click(screen.getByRole("button", { name: "Combine editions" }));
   expect(screen.getByRole("status")).toHaveTextContent("2 listings");
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.change(screen.getByLabelText("Find a title"), { target: { value: "dEsK" } });
   expect(screen.getByRole("status")).toHaveTextContent("1 listing");
+  fireEvent.keyDown(document.activeElement, { key: "Escape" });
   selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("cell", { name: "38" })).toBeInTheDocument();
   selectTab("Listings");
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "15" } });
+  fireEvent.keyDown(document.activeElement, { key: "Escape" });
   selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("cell", { name: "12" })).toBeInTheDocument();
   selectTab("Listings");
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "15" } });
   expect(screen.getByRole("status")).toHaveTextContent("0 listings");
   fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "" } });
@@ -88,7 +93,7 @@ it("allows an unbroken badge to wrap inside the listing card", () => {
   render(<ListingPreview viewDefinition={view} deps={deps} records={[{ ...desk, category }]} />);
   selectTab("Listings");
   // jsdom checks the wrapping rule. The browser verifier measures the card.
-  expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("[overflow-wrap:anywhere]");
+  expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("break-all");
 });
 
 it("omits transport URLs copied into captions and grouped labels", () => {
@@ -96,6 +101,7 @@ it("omits transport URLs copied into captions and grouped labels", () => {
   render(<ListingPreview viewDefinition={view} deps={deps} records={[{ ...desk, note: tracking, category: tracking }]} />);
   selectTab("Listings");
   expect(screen.queryByText(tracking)).toBeNull();
+  fireEvent.keyDown(document.activeElement, { key: "Escape" });
   selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("rowheader", { name: "—" })).toBeInTheDocument();
 });
