@@ -1,26 +1,22 @@
 # Handoff
 
-Release A is a three-commit local stack on 235ff1b. The branches are
-release-a/115, release-a/122 and release-a/123. The last commit adds the
-paged listing reader from 16552e3 to the copy-history commit 19d6dfb.
-Settings, recap and listing tools share the MCP registry. Account erasure
-includes the recap, issue-copy and listing-cache tables.
+Main includes all three listing changes after 235ff1b. In 1d93b84, copied
+listing links are checked against each listing's own canonical identity.
+In 19d6dfb, copied sightings join the live listing history. At 87b787b,
+the listing reader pages through that history, and adapter records can be
+searched across the full collection.
 
-The schema appends the listing migrations after the recap block. Follow
-the order in docs/adapters.md. PostgreSQL 17.12 produced identical schema
-and grant dumps for a fresh install and an upgrade from 6835587. Both
-downgrades restored the old catalog and both reapplications matched.
+The schema baseline in tools/dev/schema.sql includes the copy and listing
+migrations. For an existing database, apply any missing recap migration
+first, then copy-head, issue-copy, listing-pages and listing-history.
+Apply the runtime grants as directed in docs/adapters.md before starting
+the updated API or copy CLI. The same guide covers rollback.
 
-API typecheck and build passed at each step. The combined suites passed
-2,679 API tests, 507 frontend tests and 17 install-config tests. The browser
-flow passed at 1280 and 390 pixels. Lint had zero errors and 42 warnings.
-The docs build checked 40,646 links and assets across 190 pages. Both
-staged API image targets passed production dependency and startup imports.
+CI on main passed at 87b787b. Privacy and dependency checks passed, as did
+frontend lint, frontend and API typechecks, tests and builds. The API
+suite ran with PostgreSQL 15. CI also built the API service, job and
+managed parser images.
 
-The 9,327-row issue copy kept six articles and 300 published children.
-Apply took 5.639 s and rollback took 1.801 s. Replay inserted zero rows
-and rollback restored five fingerprints. With 20,000 records, cold first
-page p50/p95 was 18.9/24.7 ms and page 390 was 44.5/80.3 ms.
-
-Hosted CI still needs to verify the exact branch heads, including the real
-container builds, PostgreSQL 15, pinned Gitleaks and registry checks.
+Dependabot PRs #15 and #16 remain open for separate review. The next step
+for this handoff is maintainer review and fast-forward landing after PR
+checks pass. The landing requires its parent to remain the tip of main.
