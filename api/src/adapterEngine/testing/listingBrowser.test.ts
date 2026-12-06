@@ -153,7 +153,17 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         const dashboard = page.getByRole("tab", { name: "Dashboard" }), listings = page.getByRole("tab", { name: "Listings" });
         const pane = page.getByRole("main"), yearly = pane.getByRole("table", { name: "Year-over-year trends" });
         await yearly.getByRole("rowheader", { name: "2022" }).waitFor();
-        expect(await pane.getByRole("heading", { name: "Example property listings" }).evaluate(el => el === document.activeElement)).toBe(true);
+        await page.goto(link);
+        await yearly.getByRole("rowheader", { name: "2022" }).waitFor();
+        const heading = pane.getByRole("heading", { level: 2, name: "Example property listings" });
+        expect(await heading.evaluate(el => {
+          const { outlineStyle, outlineColor, boxShadow } = getComputedStyle(el);
+          return {
+            focused: el === document.activeElement,
+            outlineVisible: outlineStyle !== "none" && outlineColor !== "rgba(0, 0, 0, 0)",
+            boxShadow,
+          };
+        })).toEqual({ focused: true, outlineVisible: false, boxShadow: "none" });
         expect(await listings.innerText()).toContain("9,000");
         const chip = pane.getByRole("button", { name: "8700 Küsnacht" }), period = pane.getByRole("button", { name: "3M", exact: true });
         const region = (name: string) => pane.getByRole("region", { name, exact: true });

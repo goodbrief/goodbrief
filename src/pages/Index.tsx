@@ -569,7 +569,9 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
   const currentFeed = feeds.find((f) => f.id === selectedFeedId);
   const listingFeed = listings === "1" && !settingsActive && !selectedArticleId && !searchQuery && viewMode === "all" ? selectedFeedId : null;
   const paneHeading = useCallback((heading: HTMLHeadingElement | null) => {
-    if (listingFeed) heading?.focus();
+    // Browsers can match :focus-visible during a direct route load.
+    const options: FocusOptions & { focusVisible: boolean } = { focusVisible: false };
+    if (listingFeed) heading?.focus(options);
   }, [listingFeed]);
   const currentTags = tags.filter((t) => selectedTagIds.includes(t.id));
   const currentStory = stories.find((s) => s.id === selectedStoryId);
@@ -757,7 +759,7 @@ const IndexSession = ({ auth }: { auth: ReturnType<typeof useAuth> }) => {
             aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} className="md:hidden p-1.5 rounded-lg hover:bg-secondary transition-colors">
             <Menu className="w-5 h-5" />
           </button>
-          <h2 ref={paneHeading} tabIndex={-1} className="font-serif text-lg font-semibold flex-1 truncate">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : listingFeed ? currentFeed?.title ?? "Listings" : pageTitle}</h2>
+          <h2 ref={paneHeading} tabIndex={-1} className="font-serif text-lg font-semibold flex-1 truncate outline-none ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{settingsActive ? "Settings" : searchQuery ? `Results for "${searchQuery}"` : listingFeed ? currentFeed?.title ?? "Listings" : pageTitle}</h2>
           <div className="gb-main-header-actions flex items-center gap-2">
             <button
               aria-label="Copy link to this page"

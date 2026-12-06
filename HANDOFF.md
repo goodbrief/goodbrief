@@ -1,13 +1,16 @@
-Branch feat/listing-chip-scroll is one commit above fe5a622 (#132).
+Branch feat/listing-chip-scroll updates PR #135 from f93a8a5.
 
-Dashboard and Listings use a shared ChipGroup for one horizontally scrolling
-locality row at every width. Time, Unique and Filters keep the compact wrapping
-layout. The existing TabsList in src/components/ui/tabs.tsx scrolls on overflow.
-The offline preview computes eligible locality options and chip labels once.
+Dashboard and Listings share one horizontally scrolling locality row. Time,
+Unique and Filters keep their compact wrapping layout. The authoring preview
+computes eligible localities and their labels once.
 
-Frontend tests, lint, typechecks and builds passed. The synthetic browser
-fixture verified both views at 1280 and 390 pixels, including horizontal scroll
-and inline navigation. Listing API and histogram tests passed.
+The shared Index heading uses the app's focus-visible ring classes. The
+Listings route still moves focus to the heading and suppresses the indicator
+for that automatic focus call.
 
-Land #126, #128, #129, #131, #132, then this PR. Rebase #133 afterward and keep
-its settings UI on src/components/ui/tabs.tsx. #130 is the later second deploy.
+Frontend tests, lint, typecheck and build passed. API typecheck and the built
+browser fixture passed. The fixture checks the saved Listings route at desktop
+and mobile widths and verifies the focused title has no visible outline or ring.
+
+Land #126, #128, #129, #131, #132, then #135. Rebase #133 onto the new #135
+head and keep its settings UI on src/components/ui/tabs.tsx.
