@@ -286,6 +286,7 @@ CREATE FUNCTION public.search_articles_full(_user_id text, _query text, _limit i
   ), ranked AS (SELECT id,max(rank) AS rank FROM candidates GROUP BY id)
   SELECT a.* FROM ranked JOIN public.articles a ON a.id=ranked.id
   WHERE a.user_id=_user_id
+    AND NOT EXISTS (SELECT 1 FROM public.feeds f WHERE f.id=a.feed_id AND f.feed_subtype='classifieds' AND f.user_id=_user_id)
   ORDER BY ranked.rank DESC,a.published_at DESC LIMIT _limit;
 $$;
 
