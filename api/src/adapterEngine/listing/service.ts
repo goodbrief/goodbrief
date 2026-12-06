@@ -98,6 +98,9 @@ async function statistics({ c, owner, binding, pin, view, state }: Context) {
     if (!groups.has(key)) groups.set(key, { indices: [], comparison });
     groups.get(key).indices.push(index);
   });
+  // Each dashboard statement is planned for this request. Compiling its many
+  // aggregate expressions can take longer than computing the statistics.
+  if (groups.size) await c.query("SET LOCAL jit = off");
   for (const [skip, { indices, comparison }] of groups) {
     const q = listingQuery(owner, binding, pin, view, state, pin.today, skip);
     const advanced = !!state.q || view.filters?.some(f => ["contains", "range"].includes(f.kind) && q.appliedFilters[f.name] !== undefined);

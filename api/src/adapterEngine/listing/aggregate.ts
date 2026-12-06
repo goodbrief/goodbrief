@@ -127,9 +127,11 @@ function planBlock(q: ListingSql, block: ListingBlock, filtered: boolean, compar
   const width = p.bucketSize ? q.bind(p.bucketSize) + "::numeric" : `coalesce((SELECT min(step) FROM unnest(${q.bind(p.niceSteps)}::numeric[]) step
     WHERE step>=target),${sizing ? "ceil(target/" + q.bind(sizing.increment) + ")*" + q.bind(sizing.increment) : q.bind(p.niceSteps.at(-1)) + "::numeric"})`;
   const bucket = sizing ? `least(${q.bind(sizing.overflow)},CASE WHEN n>=${q.bind(sizing.overflow)} THEN ${q.bind(sizing.overflow)}::numeric ELSE floor(n/width)*width END)` : "floor(n/width)*width";
+  // Materialize the single row of bin parameters. If PostgreSQL inlines it into
+  // the cross join, it can sort the entire sample again for each number.
   return plan(`,numbers AS (SELECT ${n} AS n FROM sample WHERE ${n} IS NOT NULL),
     ordered AS (SELECT array_agg(n ORDER BY n) AS ns FROM numbers),bounds AS (SELECT ${at(low)} AS lo,${at(high)} AS hi FROM ordered
-    WHERE cardinality(ns)>=${q.bind(sizing?.minSample ?? 1)}),widths AS (SELECT *,${width} AS width FROM
+    WHERE cardinality(ns)>=${q.bind(sizing?.minSample ?? 1)}),widths AS MATERIALIZED (SELECT lo,hi,${width} AS width FROM
       (SELECT *, (hi-lo)/${q.bind(sizing?.target ?? 10)} AS target FROM bounds) targets)
     SELECT (${bucket})::float8 AS bucket,count(*)::int AS count FROM numbers CROSS JOIN widths
     ${block.clip ? "WHERE n BETWEEN lo AND hi" : ""} GROUP BY 1 ORDER BY 1`, data => {
