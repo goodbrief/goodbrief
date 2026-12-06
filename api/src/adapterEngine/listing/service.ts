@@ -7,6 +7,7 @@ import { usesListingResolver } from "../identity.js";
 import { containsPolicyUrl } from "../urls.js";
 import { normalizeNetwork } from "../network.js";
 import type { Definition } from "../types.js";
+import type { Row } from "../helpers/types.js";
 import { cardFor } from "./card.js";
 import { cachedView } from "./cache.js";
 import { listingBlocks, timeWindows, type StatisticBlock, type ListingPage, type ListingDefinition } from "./types.js";
@@ -74,8 +75,12 @@ async function page({ c, owner, binding, pin, view, state }: Context): Promise<L
   return {
     label: view.label, icon: view.icon ?? "list", filters: controls, appliedFilters: q.appliedFilters, dedup: q.dedup, dedupLabel: view.dedup?.label,
     search: !!view.searchFields?.length, sortFields: sorts.map(f => f.name), hasStatistics: listingBlocks(view).length > 0,
-    total, page: pageNumber, pages, pageSize, cards: rows.map(({ fields }) => cardFor(view.card,
-      listingFields(resolved ? { ...fields, $canonicalUrl: fields.$canonicalUrl ?? "" } : fields), deps))
+    total, page: pageNumber, pages, pageSize, cards: rows.map(({ fields }) => {
+      const row: Row = listingFields(resolved ? { ...fields, $canonicalUrl: fields.$canonicalUrl ?? "" } : fields);
+      // The scalar population projection flattens qualified money for other readers.
+      if (view.card.price && fields[view.card.price] != null) row[view.card.price] = fields[view.card.price];
+      return cardFor(view.card, row, deps);
+    })
   };
 }
 
@@ -118,7 +123,7 @@ export function readReaderListing(owner: string, target: string | { feedId: stri
     if (!view) throw new RecordServiceError(404, "Listing unavailable");
     const binding = pin.binding_id;
     const context = { c, owner, binding, pin, view: { ...view, searchFields: view.searchFields ?? pin.definition.view.searchFields }, state };
-    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v2", kind, state, day: pin.today }, () =>
+    return cachedView(c, owner, binding, pin.id, pin.revision, { view: "listing-v3", kind, state, day: pin.today }, () =>
       kind === "page" ? page(context) : statistics(context));
   });
 }

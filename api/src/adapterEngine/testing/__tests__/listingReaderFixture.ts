@@ -5,6 +5,7 @@ import { recordSearchRoutes } from "../../routes.js";
 import { searchRecords } from "../../recordSearch.js";
 import { validateDefinition } from "../../validate.js";
 import type { ListingDefinition, Measure, PeriodStep } from "../../listing/types.js";
+import type { Definition } from "../../types.js";
 import { typedDefinition } from "./newsletterFixtures.js";
 
 const price: Measure = { label: "Price", step: { helper: "median", params: { field: "price", variant: "upper" } } };
@@ -42,8 +43,7 @@ export const fixtureListing: ListingDefinition = {
   },
 };
 
-export async function seedListing(pool: Pool, size: number, listing = fixtureListing) {
-  const def = validateDefinition({ ...typedDefinition, view: { listing } });
+export async function seedListingBinding(pool: Pool, def: Definition) {
   const owner = randomUUID(), feed = randomUUID(), version = randomUUID(), binding = randomUUID();
   await pool.query("INSERT INTO profiles(user_id,approved) VALUES ($1,true)", [owner]);
   await pool.query("INSERT INTO feeds(id,user_id,title,url,feed_type) VALUES ($1,$2,'Workshop','https://example.org/catalog','newsletter')", [feed, owner]);
@@ -53,6 +53,11 @@ export async function seedListing(pool: Pool, size: number, listing = fixtureLis
   await pool.query("UPDATE adapter_definitions SET current_version_id=$1 WHERE id=(SELECT definition_id FROM adapter_definition_versions WHERE id=$1)", [version]);
   await pool.query(`INSERT INTO feed_adapter_bindings(id,user_id,feed_id,definition_version_id,mode,publish_mode,include_in_search)
     VALUES ($1,$2,$3,$4,'active','item',false)`, [binding, owner, feed, version]);
+  return { owner, feed, version, binding };
+}
+
+export async function seedListing(pool: Pool, size: number, listing = fixtureListing) {
+  const { owner, feed, version, binding } = await seedListingBinding(pool, validateDefinition({ ...typedDefinition, view: { listing } }));
   await pool.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,observed_at,fields)
     SELECT $1,$2,$3,lpad(to_hex(i),64,'0'),day,
       jsonb_build_object('key','catalog-'||i,'title','Item '||i,'category',CASE WHEN i%2=0 THEN 'desk' ELSE 'lamp' END,

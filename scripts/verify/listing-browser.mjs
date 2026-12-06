@@ -10,6 +10,10 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
     sample = samples[name];
     await page.goto(origin + "/?sample=" + name);
     await byRole("heading", sample.viewDefinition.label).waitFor().catch(err => { check(errors, [], "opening " + name); throw err; });
+    if (sample.viewDefinition.statistics) {
+      check(await byRole("tab", "Dashboard").getAttribute("aria-selected"), "true", "default dashboard");
+      await byRole("tab", "Listings").click();
+    }
   }
   async function select(label, value) {
     await byRole("combobox", label).click();
@@ -58,7 +62,8 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
       check(await byRole("button", "Previous").isDisabled(), model.page === 1, "previous");
       check(await byRole("button", "Next").isDisabled(), model.page === model.pages, "next");
     }
-    const display = v => String(v ?? "—");
+    const display = v => v == null ? "—" : v.toLocaleString("de-CH", { maximumSignificantDigits: 21 }).replaceAll("'", "’");
+    if (model.statistics.length) await byRole("tab", "Dashboard").click();
     for (const block of model.statistics) {
       const region = byRole("region", block.label);
       check(await region.getByRole("heading").innerText(), block.label, step + " statistic");
@@ -73,6 +78,7 @@ export async function verifyWidth(page, width, samples, compute, check, capture)
         await chart(block, region, step === "01-alerts");
       }
     }
+    if (model.statistics.length) await byRole("tab", "Listings").click();
     await page.mouse.move(0, 0);
     if (viewportOnly) await nav.scrollIntoViewIfNeeded();
     else await page.evaluate(() => window.scrollTo(0, 0));

@@ -1,22 +1,17 @@
 # Handoff
 
-Main includes all three listing changes after 235ff1b. In 1d93b84, copied
-listing links are checked against each listing's own canonical identity.
-In 19d6dfb, copied sightings join the live listing history. At 87b787b,
-the listing reader pages through that history, and adapter records can be
-searched across the full collection.
+The listing reader change on feat/listing-reader-dashboard-images follows
+ff66b04. Definitions with statistics open on Dashboard. A postcode or group
+opens its matching Listings grid. The URL restores the selected tab and
+filters. Older page links still open the grid.
 
-The schema baseline in tools/dev/schema.sql includes the copy and listing
-migrations. For an existing database, apply any missing recap migration
-first, then copy-head, issue-copy, listing-pages and listing-history.
-Apply the runtime grants as directed in docs/adapters.md before starting
-the updated API or copy CLI. The same guide covers rollback.
+Listing cards can display allowed HTTPS images from hosts without CORS
+headers. Failed images are hidden. Typed prices use Swiss grouping, and
+square-metre quantity badges display m². Definitions can bind the typed
+money field to price and the stored area label to a badge. See
+docs/adapters.md for the card fields and existing database upgrade order.
 
-CI on main passed at 87b787b. Privacy and dependency checks passed, as did
-frontend lint, frontend and API typechecks, tests and builds. The API
-suite ran with PostgreSQL 15. CI also built the API service, job and
-managed parser images.
-
-Dependabot PRs #15 and #16 remain open for separate review. The next step
-for this handoff is maintainer review and fast-forward landing after PR
-checks pass. The landing requires its parent to remain the tip of main.
+The frontend and API typechecks, reader tests and frontend build passed.
+The paged reader was exercised against disposable PostgreSQL with desktop
+and mobile Chromium. The change adds no migration. Fast-forward landing
+requires green checks on the reviewed head and ff66b04 at the tip of main.

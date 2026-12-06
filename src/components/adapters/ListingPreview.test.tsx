@@ -10,6 +10,10 @@ vi.mock("../../../api/src/adapterEngine/helpers/resolveRedirects", () => {
 
 afterEach(cleanup);
 
+function selectTab(name: string) {
+  fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
+}
+
 const view: ListingDefinition = {
   version: 1, label: "Workshop classifieds", icon: "grid",
   card: { title: "title", subtitle: "note", price: "price", image: "photo", link: "url", badges: ["category"] },
@@ -36,6 +40,7 @@ it("renders literal content and permits only safe links and lazy images within t
     desk, { ...desk, title: "Shelf", photo: "http://example.com/list/photo", url: "javascript:void(0)" },
     { ...desk, title: "Lamp", photo: "https://example.org/list/photo", url: "https://example.com/listing/off-path" },
   ]} />);
+  selectTab("Listings");
   expect(screen.getByRole("region", { name: view.label })).toBeInTheDocument();
   const link = screen.getByRole("link", { name: "<em>Desk</em>" });
   expect(link).toHaveAttribute("href", desk.url);
@@ -47,20 +52,29 @@ it("renders literal content and permits only safe links and lazy images within t
   expect(images[0]).toHaveAttribute("loading", "lazy");
   expect(images[0]).toHaveAttribute("src", desk.photo);
   expect(images[0]).toHaveAttribute("referrerpolicy", "no-referrer");
-  expect(images[0]).toHaveAttribute("crossorigin", "anonymous");
+  expect(images[0]).not.toHaveAttribute("crossorigin");
+  expect(images[0]).toHaveAttribute("alt", "");
+  fireEvent.error(images[0]);
+  expect(images[0]).not.toBeVisible();
 });
 
 it("updates cards, counts and grouped statistics on filter, dedup and clear", () => {
   render(<ListingPreview viewDefinition={view} deps={deps} records={[
     desk, { ...desk, price: 38, listed: "2024-04-01" }, { ...desk, title: "Lamp", category: "Lights", price: 1 },
   ]} />);
+  expect(screen.getByRole("tab", { name: "Dashboard" })).toHaveAttribute("aria-selected", "true");
+  selectTab("Listings");
   fireEvent.click(screen.getByLabelText("Combine editions"));
   expect(screen.getByRole("status")).toHaveTextContent("2 listings");
   fireEvent.change(screen.getByLabelText("Find a title"), { target: { value: "dEsK" } });
   expect(screen.getByRole("status")).toHaveTextContent("1 listing");
+  selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("cell", { name: "38" })).toBeInTheDocument();
+  selectTab("Listings");
   fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "15" } });
+  selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("cell", { name: "12" })).toBeInTheDocument();
+  selectTab("Listings");
   fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "15" } });
   expect(screen.getByRole("status")).toHaveTextContent("0 listings");
   fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "" } });
@@ -72,6 +86,7 @@ it("updates cards, counts and grouped statistics on filter, dedup and clear", ()
 it("allows an unbroken badge to wrap inside the listing card", () => {
   const category = "x".repeat(120);
   render(<ListingPreview viewDefinition={view} deps={deps} records={[{ ...desk, category }]} />);
+  selectTab("Listings");
   // jsdom checks the wrapping rule. The browser verifier measures the card.
   expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("[overflow-wrap:anywhere]");
 });
@@ -79,6 +94,8 @@ it("allows an unbroken badge to wrap inside the listing card", () => {
 it("omits transport URLs copied into captions and grouped labels", () => {
   const tracking = "https://click.example.com/open?id=sample";
   render(<ListingPreview viewDefinition={view} deps={deps} records={[{ ...desk, note: tracking, category: tracking }]} />);
+  selectTab("Listings");
   expect(screen.queryByText(tracking)).toBeNull();
+  selectTab("Dashboard");
   expect(within(screen.getByRole("table")).getByRole("rowheader", { name: "—" })).toBeInTheDocument();
 });

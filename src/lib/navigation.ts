@@ -3,7 +3,7 @@ export const panels = ["recaps", "sources", "connections", "delivery", "reading"
 export const routeDefaults = {
   view: "all" as "all" | "unread" | "starred" | "tag" | "story" | "whatsnew",
   feed: null as string | null, article: null as string | null,
-  listings: null as "1" | null, listingState: "",
+  listings: null as "1" | null, listingState: "", listingTab: null as "dashboard" | "listings" | null,
   story: null as string | null, category: null as string | null,
   folder: null as string | null, tags: [] as string[], q: "",
   panel: null as typeof panels[number] | null,
@@ -21,7 +21,7 @@ const choices: Partial<Record<keyof AppRoute, readonly string[]>> = {
   view: ["all", "unread", "starred", "tag", "story", "whatsnew"], panel: panels,
   aiTab: ["keys", "prompts", "recaps", "schedules", "usage", "audio"],
   storyTab: ["ai", "articles", "summary","updates","activity","metrics"], articleTab: ["ai", "notes", "files"],
-  listings: ["1"], action: ["generate-podcast"],
+  listings: ["1"], listingTab: ["dashboard", "listings"], action: ["generate-podcast"],
   recapKind: ["all", "briefings", "episodes"],
 };
 
@@ -44,9 +44,9 @@ export function writeRouteField<K extends keyof AppRoute>(search: string, key: K
   const params = new URLSearchParams(search);
   // Parent changes must not accidentally retain a child destination.
   if (key === "feed" && value !== params.get("feed")) {
-    params.delete("listings"); params.delete("listingState");
+    params.delete("listings"); params.delete("listingState"); params.delete("listingTab");
   }
-  if (key === "listings" && !value) params.delete("listingState");
+  if (key === "listings" && !value) { params.delete("listingState"); params.delete("listingTab"); }
   if (key === "article" && value !== params.get("article")) {
     params.delete("articleTab"); params.delete("message"); params.delete("file");
     params.delete("fileQuery");params.delete("fileOffset");params.delete("fileRevision");

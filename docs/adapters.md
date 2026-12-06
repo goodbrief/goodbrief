@@ -205,6 +205,16 @@ A qualifier-only price displays its label and falls outside amount ranges. Area 
 m², m2 or qm. Room labels use literal unit words and accept decimal or half-room notation. Up to eight fields can supply badges.
 The optional icon is `list`, `tag` or `grid`.
 
+The card price slot groups typed amounts using a fixed `de-CH` locale and the
+typographic apostrophe. The same definition renders consistently in the API and
+offline preview. CHF precedes the amount (`CHF 2’300’000`), other currency codes
+follow it, and qualifiers keep their original wording. Numeric prices have no
+currency label. A text badge containing a quantity such as `156 m2` or `85m^2`
+renders with a space and `m²`. Bind the area **label** to the badge to carry its
+unit. For example, use `"price": "price", "badges": ["transaction", "roomsLabel", "areaLabel"]`
+inside `view.listing.card`. The stored fields and MCP projections retain their
+original representations.
+
 ```json
 {
   "version": 1,
@@ -241,7 +251,11 @@ Histograms can apply `percentileClip` before counting buckets. See the
 Use `/?feed=<feedId>&listings=1` to link directly to a feed's engine Listings view.
 The feed's **Listings** link opens this address. A signed-out reader signs in at the
 same URL. The dialog opens after the usual account checks. Copy the address bar to
-share the current search, filters, sort and page. These controls update the optional
+share the current tab, search, filters, sort and page. Definitions with statistics
+open on **Dashboard**. **Listings** opens the grid, and selecting a dashboard
+group opens it with that filter applied. The tab is stored in `listingTab`
+(`dashboard` or `listings`). Existing links carrying only `listingState` open
+the grid. Definitions without statistics always show the grid. Search, filters, sort and page update the optional
 `listingState` query parameter (URL-encoded JSON). Closing the dialog returns to the
 feed and clears that state. A legacy redirect only needs the feed ID. For example,
 `/?feed=<feedId>&listings=1&listingState=%7B%22page%22%3A2%7D` opens page two.
@@ -251,7 +265,7 @@ skip discovery. `GET /api/adapter-records/listings/feed/:feedId` resolves the cu
 binding against the authenticated owner and reads a page. Foreign feeds, missing feeds
 and feeds without readable listings all return the same 404. The binding-ID route
 `GET /api/adapter-records/listings/:binding` is also supported. Append `/statistics`
-to either route to aggregate the matching population when the reader expands statistics.
+to either route to aggregate the matching population when the Dashboard opens.
 Both accept a JSON-encoded `state` query parameter. For example:
 
 ```json
