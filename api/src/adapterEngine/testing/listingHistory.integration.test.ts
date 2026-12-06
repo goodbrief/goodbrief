@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Context } from "hono";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +77,63 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("listing history across pins
     expect(await readListingPopulation(s.owner, s.binding, { population: "observations" })).toHaveLength(52);
     expect(await readListingPopulation(s.owner, s.binding, { population: "latestPerListing" })).toHaveLength(41);
   });
+
+  it("matches historical projections and only rewrites changed origins on a large re-pin", async () => {
+    const listing = { ...observations, searchFields: ["title"] };
+    const seed = await seedListing(pool, 9000, listing);
+    const fields = typedDefinition.fields.map(f => f.name === "category" ? { name: f.name, type: "text" as const } : f);
+    const current = await repin(seed, listing, fields);
+    const { rows: [v] } = await pool.query("SELECT definition_id FROM adapter_definition_versions WHERE id=$1", [current]);
+    const definition = { ...typedDefinition, fields, view: { listing: { ...listing, searchFields: ["title", "category"] } } };
+    const next = await saveVersion(seed.owner, v.definition_id, 2, definition);
+    await pool.query(`UPDATE adapter_records SET listing_version_id=CASE WHEN right(identity_key,1)='1' THEN NULL ELSE $2::uuid END
+      WHERE binding_id=$1 AND right(identity_key,1) IN ('0','1')`, [seed.binding, current]);
+
+    const c = await pool.connect();
+    const pin = (version: string) => c.query("UPDATE feed_adapter_bindings SET definition_version_id=$2 WHERE id=$1", [seed.binding, version]);
+    const snapshot = async () => (await c.query(`SELECT string_agg(encode(array_send(search_fields),'hex')||'/'||
+      encode(array_send(listing_excluded_fields),'hex'),',' ORDER BY id) AS bytes FROM adapter_records WHERE binding_id=$1`,
+      [seed.binding])).rows[0].bytes;
+    const counts = async () => (await c.query(`SELECT n_tup_upd::int AS writes,
+      coalesce(pg_stat_get_xact_function_calls('adapter_record_search_fields()'::regprocedure),0)::int AS lookups,
+      coalesce(pg_stat_get_xact_function_calls('adapter_records_guard_created_at()'::regprocedure),0)::int AS guards
+      FROM pg_stat_xact_user_tables WHERE relname='adapter_records'`)).rows[0];
+    try {
+      await c.query("BEGIN; SET LOCAL track_functions='all'; SAVEPOINT original");
+      const down = readFileSync(new URL("../../../../tools/db/migrations/adapter-listing-repin-fast.down.sql", import.meta.url), "utf8");
+      await c.query(down.replace(/^BEGIN;\n|COMMIT;\n$/g, ""));
+      const original = await counts();
+      await pin(next.id);
+      expect(await counts()).toEqual({ writes: original.writes + 9000, lookups: original.lookups + 9000, guards: original.guards + 9000 });
+      const expected = await snapshot();
+      await c.query("ROLLBACK TO original");
+      const before = await counts();
+      const changed = (await c.query("SELECT count(*)::int AS n FROM adapter_records WHERE binding_id=$1 AND listing_version_id=$2",
+        [seed.binding, current])).rows[0].n;
+      await pin(next.id);
+      expect(await counts()).toEqual({ writes: before.writes + changed, lookups: before.lookups, guards: before.guards });
+      expect((await snapshot()) === expected).toBe(true);
+
+      const same = await saveVersion(seed.owner, v.definition_id, 3, definition, c);
+      const beforeSame = await counts();
+      const revision = async () => Number((await c.query("SELECT listing_revision FROM feed_adapter_bindings WHERE id=$1", [seed.binding])).rows[0].listing_revision);
+      const previousRevision = await revision();
+      await pin(same.id);
+      expect(await counts()).toEqual(beforeSame);
+      expect(await revision()).toBe(previousRevision + 1);
+
+      // A direct write later in the same transaction must still derive and validate the projection.
+      const { rows: [r] } = await c.query(`UPDATE adapter_records SET search_fields='{}' WHERE binding_id=$1
+        AND identity_key=lpad('10',64,'0') RETURNING search_fields`, [seed.binding]);
+      expect(r.search_fields).toEqual(["title", "category"]);
+      await c.query("SAVEPOINT valid");
+      await expect(c.query("UPDATE adapter_records SET listing_version_id=gen_random_uuid() WHERE binding_id=$1", [seed.binding]))
+        .rejects.toThrow("Record version outside binding history");
+      await c.query("ROLLBACK TO valid");
+      await expect(pin(seed.version))
+        .rejects.toThrow("Record version outside binding history");
+    } finally { await c.query("ROLLBACK"); c.release(); }
+  }, 30_000);
 
   it("reads a copied issue sighting through its existing child and keeps the same record ID", async () => {
     const s = await seedListing(pool, 1, observations);

@@ -364,11 +364,13 @@ ON_ERROR_STOP=1` as the schema owner in `tools/db/migrations/`. Supply
 | 2 | `adapter-issue-copy.up.sql` | `adapter-issue-copy-privileges.sql` |
 | 3 | `adapter-listing-pages.up.sql` | `adapter-listing-pages-privileges.sql` |
 | 4 | `adapter-listing-history.up.sql` | `adapter-listing-history-privileges.sql` |
+| 5 | `adapter-listing-repin-fast.up.sql` | Existing function and table grants |
 
 Use `--single-transaction` for each copy migration and its grants together.
-The two listing migrations manage their own transactions. Apply each one's
-grants immediately afterward. Allow time to build indexes and backfill
-provenance and searchable fields on existing records.
+The listing migrations manage their own transactions. Apply the listed
+grants immediately after each schema file. Allow time for steps 3 and 4 to
+build indexes and backfill existing records. Step 5 replaces trigger definitions
+without a backfill. Later pins update only records whose search projection changes.
 
 For a full reversal, roll back binding copies using the combined CLI, stop
 writers and restore the earlier application. Apply the corresponding
@@ -377,7 +379,7 @@ migration. The copy down scripts refuse to discard active lineage or displaced
 live heads. To return to the pre-recap baseline, finish with the
 [recap downgrade](recap-modules-migration.md#compatibility-and-down) after
 exporting any required edition and revision history. An installation retaining
-the copy tools can stop after reversing listing-history and listing-pages.
+the copy tools can stop after reversing steps 5 through 3.
 
 A re-pin selects new cache keys for pages and statistics. A binding revision advances
 in the same transaction as an issue-copy link, record or observation
@@ -824,8 +826,8 @@ The collision sample also measures reader pages, windowed statistics, cache
 revalidation and MCP exact counts. See the [measured results](adapters-listing-parity.md#copy-into-a-binding-with-live-deliveries).
 
 To withdraw this change, roll back the binding copies with this tool, stop
-writers, and restore the previous application version. Reverse listing-history and
-listing-pages first as described in [Upgrading the listing reader](#upgrading-the-listing-reader). Then run
+writers, and restore the previous application version. Reverse listing steps 5 through 3 first as described
+in [Upgrading the listing reader](#upgrading-the-listing-reader). Then run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-issue-copy.down.sql --file tools/db/migrations/adapter-copy-head.down.sql`.
 The migrations refuse to discard active lineage or a saved live head.
 

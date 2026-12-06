@@ -845,6 +845,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("bound ingestion on the rest
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query(read("db/migrations/adapter-listing-repin-fast.down.sql").replace(/^BEGIN;\n|COMMIT;\n$/g,""));
       await client.query(read("db/migrations/adapter-listing-history.down.sql").replace(/^BEGIN;\n|COMMIT;\n$/g,""));
       await client.query(read("db/migrations/adapter-listing-pages.down.sql").replace(/^BEGIN;\n|COMMIT;\n$/g,""));
       await client.query(read("db/migrations/adapter-issue-copy.down.sql"));
