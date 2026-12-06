@@ -5,6 +5,7 @@ import type { FilterValue, ListingPage, ListingState, StatisticBlock } from "../
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ChipGroup } from "@/components/ui/chip-group";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { OptionSelect } from "@/components/ui/select";
@@ -28,12 +29,13 @@ export function ListingPanel({ model, state, setState, tab, setTab, statistics, 
     const safe = options.filter(key => !containsPolicyUrl(key));
     if (kind === "timeWindow" || (labels && !moreOptions)) {
       const time = kind === "timeWindow", active = value || (time ? "all" : "");
-      (time ? primary : chips).push(<div role="group" aria-label={label} key={name} className="flex flex-wrap gap-1">
+      const Group = time ? "div" : ChipGroup;
+      (time ? primary : chips).push(<Group role="group" aria-label={label} key={name} className={time ? "flex flex-wrap gap-1" : undefined}>
         {(time ? safe : ["", ...new Set([...safe, ...(value ? [value] : [])])]).map(key => <Button key={key} size="chip"
           variant={active === key ? "default" : "outline"} aria-pressed={active === key}
           onClick={() => change(name, !time && key === active ? "" : key)}>
           {time ? periods[key] : !key ? "All" : containsPolicyUrl(labels[key] ?? key) ? "—" : labels[key] ?? key}
-        </Button>)}</div>);
+        </Button>)}</Group>);
     } else if (kind === "range") {
       const range = typeof raw === "object" ? raw : {};
       advanced.push(<fieldset key={name}><legend>{label}</legend><div className="flex gap-2">

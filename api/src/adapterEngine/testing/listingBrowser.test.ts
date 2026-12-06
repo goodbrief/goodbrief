@@ -100,6 +100,16 @@ describe.skipIf(process.env.LISTING_BROWSER !== "1")("paged listing browser", ()
         const shot = async (name: string) => {
           await page.evaluate(() => window.scrollTo(0, 0));
           await page.mouse.move(0, 0);
+          const locality = await page.getByRole("group", { name: "Locality" }).evaluate((row: HTMLElement) => {
+            const { flexWrap, overflowX } = getComputedStyle(row);
+            const rows = new Set(Array.from(row.children, chip => chip.getBoundingClientRect().top)).size;
+            row.scrollLeft = row.scrollWidth;
+            const scrolls = row.scrollLeft > 0;
+            row.scrollLeft = 0;
+            return { flexWrap, overflowX, rows, scrolls };
+          });
+          expect(locality).toEqual({ flexWrap: "nowrap", overflowX: "auto", rows: 1, scrolls: true });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           expect(await page.locator('[role="dialog"],[aria-modal="true"]').count()).toBe(0);
           if (process.env.LISTING_SCREENSHOT_DIR) await page.screenshot({
             path: join(process.env.LISTING_SCREENSHOT_DIR, `parity-${name}-${width}.png`), fullPage: true, animations: "disabled",

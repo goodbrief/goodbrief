@@ -4,7 +4,7 @@ import { listingBlocks, type ListingDefinition, type ListingState, type ListingD
 import type { Row } from "../../../api/src/adapterEngine/helpers/types";
 import { ListingPanel, type ListingTab } from "./ListingPanel";
 
-export interface ListingPreviewProps {
+interface ListingPreviewProps {
   viewDefinition: ListingDefinition;
   records: readonly Row[];
   deps: ListingDeps;

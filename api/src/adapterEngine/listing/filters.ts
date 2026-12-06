@@ -20,7 +20,9 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
   switch (kind) {
     case "enum": {
       const { field } = filter.step.params;
-      options = localRegistry.groupByField.compile({ field }, "").run(all).map(g => g.key);
+      if (!filter.minimumOptions) {
+        options = localRegistry.groupByField.compile({ field }, "").run(all).map(g => g.key);
+      }
       if (text) {
         value = text;
         matches = row => row[field] === text;
@@ -66,5 +68,5 @@ export function listingFilter(filter: ListingFilter, raw: FilterValue | undefine
       break;
     }
   }
-  return { control: { name, label, kind, options, chips: chipLabels(filter, options) }, value, matches };
+  return { control: { name, label, kind, options }, value, matches };
 }

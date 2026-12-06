@@ -103,12 +103,13 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
     label: view.label, icon: view.icon ?? "list", page, pages, pageSize, total: rows.length, rawTotal: records.length, dedup,
     appliedFilters, filters: controls.map(({ control }, i) => {
       const f = view.filters[i];
-      if (f.kind !== "enum" || !f.minimumOptions) return control;
+      if (f.kind !== "enum" || !f.minimumOptions) return { ...control, chips: chipLabels(f, control.options) };
       const windows = controls.filter(c => c.control.kind === "timeWindow" && c.matches);
       const inPeriod = all.filter(row => windows.every(c => c.matches(row)));
       const options = groupByField({ field: f.step.params.field, minGroupSize: f.minimumOptions },
         eligible(view.dedupBeforeFilters ? inPeriod : deduplicate(inPeriod))).map(g => g.key);
-      return { ...control, options: options.slice(0, 200), moreOptions: options.length > 200, chips: chipLabels(f, options.slice(0, 200)) };
+      const visible = options.slice(0, 200);
+      return { ...control, options: visible, moreOptions: options.length > 200, chips: chipLabels(f, visible) };
     }),
     cards: rows.slice(offset, offset + pageSize).map(row => cardFor(view.card, row, deps)),
     statistics: listingBlocks(view).flatMap(block => {

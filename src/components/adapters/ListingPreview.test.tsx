@@ -96,6 +96,26 @@ it("allows an unbroken badge to wrap inside the listing card", () => {
   expect(within(screen.getByRole("list", { name: "Listings" })).getByText(category)).toHaveClass("break-all");
 });
 
+it("keeps locality chips in a single scrolling row on both tabs", () => {
+  const localities = Array.from({ length: 30 }, (_, i) => `Locality ${i + 1}`);
+  const filters: ListingDefinition["filters"] = [{
+    kind: "enum", name: "locality", label: "Locality", minimumOptions: 2,
+    step: { helper: "groupByField", params: { field: "locality" } },
+    chips: { helper: "mapLabel", params: { field: "locality", table: [] } },
+  }];
+  const records = localities.flatMap(locality => [{ ...desk, locality }, { ...desk, locality }]);
+  render(<ListingPreview viewDefinition={{ ...view, filters }} deps={deps}
+    records={[...records, { ...desk, locality: "Single observation" }]} />);
+
+  for (const tab of ["Dashboard", "Listings"]) {
+    selectTab(tab);
+    const group = screen.getByRole("group", { name: "Locality" });
+    expect(group).toHaveClass("max-w-full", "flex-nowrap", "overflow-x-auto", "scrollbar-hide");
+    expect(group).not.toHaveClass("flex-wrap");
+    expect(within(group).getAllByRole("button")).toHaveLength(31);
+  }
+});
+
 it("omits transport URLs copied into captions and grouped labels", () => {
   const tracking = "https://click.example.com/open?id=sample";
   render(<ListingPreview viewDefinition={view} deps={deps} records={[{ ...desk, note: tracking, category: tracking }]} />);

@@ -1,9 +1,13 @@
-Branch feat/listing-dashboard-parity adds one commit above 1685685d.
-The fast-forward stack is #126 -> #128 -> #129 -> #131 -> this change.
+Branch feat/listing-chip-scroll is one commit above fe5a622 (#132).
 
-Copied snapshots use their own event time for calendar groups and tuple selection.
-The inline feed shares filters between its dashboard and paged cards. Emails uses
-the ordinary article list. Definitions select chips, headlines and chart blocks.
-PostgreSQL comparisons and desktop and phone browser checks used synthetic data.
-The reader change requires no data rewrite. Apply the presentation choices in
-the pinned definition and carry the inline pane into any downstream page override.
+Dashboard and Listings use a shared ChipGroup for one horizontally scrolling
+locality row at every width. Time, Unique and Filters keep the compact wrapping
+layout. The existing TabsList in src/components/ui/tabs.tsx scrolls on overflow.
+The offline preview computes eligible locality options and chip labels once.
+
+Frontend tests, lint, typechecks and builds passed. The synthetic browser
+fixture verified both views at 1280 and 390 pixels, including horizontal scroll
+and inline navigation. Listing API and histogram tests passed.
+
+Land #126, #128, #129, #131, #132, then this PR. Rebase #133 afterward and keep
+its settings UI on src/components/ui/tabs.tsx. #130 is the later second deploy.

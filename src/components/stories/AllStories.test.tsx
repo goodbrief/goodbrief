@@ -11,7 +11,7 @@ describe('All Stories feed', () => {
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Updates', 'Activity']);
     expect(screen.getByRole('tab', { name: 'Updates' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Shared article rows')).toBeVisible();
-    expect(container.querySelector('[class*="max-w-"]')).toBeNull();
+    expect(container.querySelector('[class*="max-w-"]:not([role="tablist"])')).toBeNull();
     expect(screen.queryByText('Research run history')).toBeNull();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Activity' }), { button: 0, ctrlKey: false });
     expect(screen.getByText('Research run history')).toBeVisible();
