@@ -155,6 +155,8 @@ These are the installation settings recognized by the renderer. Rows marked “E
 | `X_OAUTH_ALLOWED_USER_ID` | — | api |
 | `LLM_DAILY_TOKEN_CAP` | `0` | api, recap-job |
 | `LLM_USER_MONTHLY_TOKEN_CAP` | `0` | api, recap-job |
+
+Before setting `REQUIRE_ENCRYPTED_PROVIDER_KEYS=true` on an existing installation, build the API and run `PROVIDER_KEY_MIGRATION_MODE=verify node dist/scripts/migrateProviderKeys.js`. Use `apply` only for leftover plaintext, then verify again. The command prints JSON counts only.
 | `LLM_CAP_EXEMPT_USERS` | Empty | api, recap-job |
 | `CRON_SECRET_REF` | — | api, recap-job |
 | `EDGE_TOKEN_SECRET_REF` | — | api |

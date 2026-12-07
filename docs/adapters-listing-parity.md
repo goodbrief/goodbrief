@@ -35,9 +35,9 @@ records historical paging, cache and collection timings.
 
 ## Copy into a binding with live deliveries
 
-`tools/perf/rehearse-adapter-copy.sh` copies 9,327 synthetic rows into each publication
-mode. The collision sample has 8,915 listing identities, 50 fallback keys and 362
-repeat sightings. All 300 existing live identities overlap. Each mode produced
+The historical 9,327-row copy rehearsal copied synthetic rows into each publication
+mode. The collision sample had 8,915 listing identities, 50 fallback keys and 362
+repeat sightings. All 300 existing live identities overlapped. Each mode produced
 8,965 heads and 9,627 observations. Of the heads, 200 retained a live winner.
 The issue binding retained all six published articles and 300 published children.
 

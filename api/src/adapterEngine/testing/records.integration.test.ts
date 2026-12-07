@@ -1,9 +1,4 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Context } from "hono";
 import type { Pool } from "pg";
@@ -60,15 +55,6 @@ async function deliver(s: Awaited<ReturnType<typeof setup>>, inputId: string, ob
     text: JSON.stringify({ cards }) };
   expect(await routeMail(s.owner, s.feed, mail)).toBe("queued");
   return processNextRun();
-}
-async function copyCli(mode: "apply" | "dry-run" | "rollback", source: { owner: string; binding: string }, mappingFile: string, flags: string[] = []) {
-  const local = new URL(pool.options.connectionString);
-  const runner = fileURLToPath(new URL("../../../node_modules/.bin/tsx", import.meta.url));
-  const path = fileURLToPath(new URL("../../../../tools/db/copy-adapter-records.mts", import.meta.url));
-  const { stdout } = await promisify(execFile)(runner, [path,mode,source.owner,source.binding,...(mode === "rollback" ? [] : [mappingFile]), ...flags],
-    { env: { ...process.env, PGHOST:local.hostname, PGPORT:local.port, PGUSER:decodeURIComponent(local.username),
-      PGPASSWORD:decodeURIComponent(local.password), PGDATABASE:local.pathname.slice(1) } });
-  return JSON.parse(stdout);
 }
 const early = "2026-03-01T00:00:00Z", late = "2026-03-02T00:00:00Z";
 
@@ -819,47 +805,14 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
     } finally { client.release(); }
   });
 
-  it("pages beyond 5,000 visible listings after a bounded CLI copy", async () => {
-    const s = await setup(false, undefined, { ...definition, publish: { mode: "issue" }, view: {
-      listing: { version: 1, label: "Listings", card: { title: "title" } },
-    } });
-    const scratch = await mkdtemp(join(tmpdir(), "reader-limit-"));
-    const mapping = join(scratch, "mapping.json");
-    try {
-      // Both live children remain in the issue archive but take one reader row.
-      await deliver(s, "first", early, [card("repeat", 1)]);
-      await deliver(s, "second", late, [card("repeat", 2)]);
-      await pool.query(`INSERT INTO adapter_records(user_id,feed_id,binding_id,identity_key,fields)
-        SELECT $1,$2,$3,encode(sha256(i::text::bytea),'hex'),'{"title":"Sample"}' FROM generate_series(1,4998) i`,
-        [s.owner,s.feed,s.binding]);
-      await pool.query("CREATE TABLE reader_import(owner_key text, feed uuid, id int, seen date, title text)");
-      await writeFile(mapping, JSON.stringify({ table: "reader_import", ownerColumn: "owner_key", feedColumn: "feed",
-        idColumn: "id", dateColumn: "seen", columns: { id: "key", title: "title" } }));
-      await pool.query("INSERT INTO reader_import VALUES ($1,$2,1,$3,'First')", [s.owner,s.feed,early]);
-      expect(await copyCli("apply", s, mapping)).toEqual({ matched: 1, inserted: 1 });
-      await pool.query("INSERT INTO reader_import VALUES ($1,$2,2,$3,'Second')", [s.owner,s.feed,early]);
-      for (const mode of ["dry-run", "apply"] as const)
-        expect(await copyCli(mode, s, mapping)).toEqual({ matched: 2, inserted: 1 });
-      const last = JSON.parse((await readReaderListing(s.owner, s.binding, { page: 101 })).body);
-      expect(last).toMatchObject({ page: 101, total: 5001 });
-      expect(last.cards).toHaveLength(1);
-      expect(await copyCli("rollback", s, mapping)).toEqual({ removed: 2 });
-    } finally { await rm(scratch, { recursive: true, force: true }); }
-  }, 60_000);
-
   it("copies only mapped, owned source rows and rolls back imports while preserving live observations", async () => {
     const a = await setup(), b = await setup();
     const mapping = {table:"sample_listings",ownerColumn:"owner_key",feedColumn:"source_key",idColumn:"entry",dateColumn:"seen",
       columns:{listing:"key",caption:"title",amount:"price",active:"available"}};
     const client = await pool.connect();
-    const run = (mode: "apply" | "dry-run" | "rollback", owner = a.owner, m = mapping) =>
-      copyAdapterRecords(client,owner,a.binding,mode,m);
-    const scratch = await mkdtemp(join(tmpdir(), "record-mapping-"));
-    const mappingFile = join(scratch, "mapping.json");
-    const cli = (mode: "apply" | "dry-run" | "rollback") =>
-      copyCli(mode, a, mappingFile, ["--max-rows", "2"]);
+    const run = (mode: "apply" | "dry-run" | "rollback", owner = a.owner, m = mapping, maxRows?: number) =>
+      copyAdapterRecords(client,owner,a.binding,mode,m,maxRows);
     try {
-      await writeFile(mappingFile, JSON.stringify(mapping));
       await client.query(`CREATE TABLE sample_listings(owner_key text,source_key uuid,entry int,seen timestamptz,
         listing text,caption text,amount numeric,active boolean)`);
       for (const [owner,source] of [[a.owner,a.feed],[a.owner,b.feed],[b.owner,a.feed]]) {
@@ -869,16 +822,16 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       await expect(run("apply",b.owner)).rejects.toThrow("unavailable");
       await expect(run("rollback",b.owner)).rejects.toThrow("unavailable");
       await expect(run("apply",a.owner,{...mapping,table:"sample_listings()"})).rejects.toThrow("identifier");
-      expect(await cli("dry-run")).toEqual({matched:2,inserted:2});
+      expect(await run("dry-run",a.owner,mapping,2)).toEqual({matched:2,inserted:2});
       expect(await readListingPopulation(a.owner,a.binding,latest)).toEqual([]);
-      expect(await cli("apply")).toEqual({matched:2,inserted:2});
+      expect(await run("apply",a.owner,mapping,2)).toEqual({matched:2,inserted:2});
       expect(await run("apply")).toEqual({matched:2,inserted:0});
       expect(await readListingPopulation(a.owner,a.binding,history)).toHaveLength(2);
       expect(await readListingPopulation(a.owner,a.binding,{...latest, filters:[{field:"available",op:"eq",value:false}]}))
         .toMatchObject([{fields:{key:"b",price:{amount:5,currency:"EUR"}}}]);
       await deliver(a,"older",early,[card("a",8)]);
       await deliver(a,"later","2026-03-03T00:00:00Z",[card("c",4)]);
-      expect(await cli("rollback")).toEqual({removed:2});
+      expect(await run("rollback",a.owner,mapping,2)).toEqual({removed:2});
       expect(await run("rollback")).toEqual({removed:0});
       const remaining = await readListingPopulation(a.owner,a.binding,latest);
       expect(remaining.map(r => r.fields.key)).toEqual(["c","a"]);
@@ -886,6 +839,6 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("typed records on the restor
       expect((await client.query("SELECT count(*)::int AS n FROM sample_listings")).rows[0].n).toBe(6);
       await deliver(a,"after-rollback","2026-03-04T00:00:00Z",[card("a",7)]);
       expect((await client.query("SELECT id FROM articles WHERE feed_id=$1",[a.feed])).rowCount).toBe(2);
-    } finally { client.release(); await rm(scratch, { recursive:true, force:true }); }
+    } finally { client.release(); }
   });
 });

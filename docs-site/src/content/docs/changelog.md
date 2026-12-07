@@ -5,6 +5,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Self-hosters can verify and migrate saved provider credentials with `dist/scripts/migrateProviderKeys.js` before enabling `REQUIRE_ENCRYPTED_PROVIDER_KEYS=true`. [Installation settings](/self-host/install-config/)
 - Reviewed security updates in the root and API lockfiles include react-router 7.18.5 and fast-xml-parser 5.12.1. [Security](/security/)
 
 - Operators can add an enterprise-interest form to the landing page: set `ENTERPRISE_INTEREST_EMAIL` and the existing mail key, and each submission is emailed to that address. [Mail setup](/self-host/first-admin-and-mail/)

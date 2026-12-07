@@ -725,5 +725,11 @@
       "x-secret": true,
       "description": "Single-use execution lease supplied by the dispatcher."
     }
+,
+    "PROVIDER_KEY_MIGRATION_MODE": {
+      "x-components": [],
+      "x-secret": false,
+      "description": "Per-execution mode for the operator provider-key migration command. Not an installation setting."
+    }
   }
 }

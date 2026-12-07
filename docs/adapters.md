@@ -354,7 +354,7 @@ The baseline already includes these migrations. For an existing database with
 the ingestion, records and authoring migrations (including the baseline at
 `6835587`), first apply the [recap module migration](recap-modules-migration.md#up)
 if it is missing. Then apply the missing listing steps once, in the order below,
-before starting the combined API or copy CLI. Run `psql -X -v
+before starting the combined API or operator copy helper. Run `psql -X -v
 ON_ERROR_STOP=1` as the schema owner in `tools/db/migrations/`. Supply
 `-v runtime_role="$GOODBRIEF_RUNTIME_ROLE"` for privileges files.
 
@@ -372,14 +372,14 @@ grants immediately after each schema file. Allow time for steps 3 and 4 to
 build indexes and backfill existing records. Step 5 replaces trigger definitions
 without a backfill. Later pins update only records whose search projection changes.
 
-For a full reversal, roll back binding copies using the combined CLI, stop
+For a full reversal, roll back binding copies with `copyAdapterRecords`, stop
 writers and restore the earlier application. Apply the corresponding
 `.down.sql` files in reverse order, using a transaction for each copy
 migration. The copy down scripts refuse to discard active lineage or displaced
 live heads. To return to the pre-recap baseline, finish with the
 [recap downgrade](recap-modules-migration.md#compatibility-and-down) after
 exporting any required edition and revision history. An installation retaining
-the copy tools can stop after reversing steps 5 through 3.
+the copy schema can stop after reversing steps 5 through 3.
 
 A re-pin selects new cache keys for pages and statistics. A binding revision advances
 in the same transaction as an issue-copy link, record or observation
@@ -722,7 +722,7 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-records-privileges.sql
 ```
 
-Before upgrading the API or running the copy tool on an existing C4 database,
+Before upgrading the API or running an operator copy on an existing C4 database,
 apply the copy migrations as the baseline owner. The first saves displaced live
 projections. The second links copied history to live issue children. Fresh databases
 include both. Skip the first command if the copy-head migration is already installed.
@@ -735,8 +735,9 @@ psql -X --set ON_ERROR_STOP=1 --single-transaction \
   --file tools/db/migrations/adapter-issue-copy-privileges.sql
 ```
 
-The copy CLI reads `--max-rows` and the mapping option `fallbackIdentityColumn` per invocation.
-Both are excluded from installation settings. For an optional operator copy, create a local JSON mapping like this one.
+The operator copy helper (`api/src/adapterEngine/copyRecords.ts`) accepts a
+`maxRows` ceiling and the mapping option `fallbackIdentityColumn` per invocation.
+Both are excluded from installation settings. For an optional operator copy, supply a mapping object like this one.
 The source is an ordinary table in `public`. The owner and feed columns scope
 every read. Supply a unique, immutable source row ID, an observed date or
 timestamp, and column names mapped to declared fields. Map a numeric amount or a JSON money object
@@ -763,23 +764,22 @@ and value. A fallback record has its own identity and an unlinked reader card.
 Without this setting, a missing identity aborts the command. Other required
 fields and all mapped values still undergo normal validation.
 
-From the repository root, use the installed API toolchain and ordinary PostgreSQL
-connection settings. The operator role needs temporary-table privileges for the
-source ID uniqueness check. Each command holds the binding lock in one atomic
+The operator role needs temporary-table privileges for the
+source ID uniqueness check. Each invocation holds the binding lock in one atomic
 `READ COMMITTED` transaction. History reads after acquiring the lock see any
-delivery that finished while the command waited. A cursor fixes the stage
-snapshot for all fetches. The tool bounds each batch by row width, batches
+delivery that finished while the operation waited. A cursor fixes the stage
+snapshot for all fetches. The copy engine bounds each batch by row width, batches
 inserts and projections, and enforces a 30-second timeout per SQL statement.
 The lock lasts through commit or rollback. A live worker waiting on the same
 binding has a 10-second statement timeout. Use the dry-run timing to choose
 a quiet delivery window and check queued runs afterward.
 
-`--max-rows N` defaults to 100,000. It bounds both the matched source rows
+`maxRows` defaults to 100,000. It bounds both the matched source rows
 and the total copied observations in this binding, including earlier imports.
 Rollback requires a ceiling at least as large as the existing copy. Dry-run
 performs the same writes as apply, reports matched and newly inserted counts,
 then rolls back. A duplicate source ID, invalid row, exceeded ceiling or
-statement failure aborts the whole command.
+statement failure aborts the whole operation.
 
 Listings pages and statistics cover the full binding after a copy. Page size
 and serialized response size remain bounded independently of the copy ceiling.
@@ -807,25 +807,11 @@ with the same mapping to attach existing copies to their live children.
 Rollback removes the binding's copied observations and their typed values,
 restores the displaced fields and live observation pointer, and accounts for
 live deliveries received since apply. It also preserves pre-observation
-records, inherited live links, article deletions and issue children. Both
-commands leave the staging table intact.
+records, inherited live links, article deletions and issue children. Apply and
+rollback both leave the staging table intact. Historical copy rehearsal timings
+are recorded in [Listing populations and analysis](adapters-listing-parity.md#copy-into-a-binding-with-live-deliveries).
 
-```sh
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts dry-run "$OWNER" "$BINDING" mapping.json --max-rows 20000
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts apply "$OWNER" "$BINDING" mapping.json --max-rows 20000
-api/node_modules/.bin/tsx tools/db/copy-adapter-records.mts rollback "$OWNER" "$BINDING" --max-rows 20000
-```
-
-With the disposable local PostgreSQL database from `docs/local-development.md`,
-run `tools/perf/rehearse-adapter-copy.sh` for the 9,327-, 10,000- and 20,000-row
-rehearsals. The 9,327-row collision sample runs in both publication modes with
-the same 300 overlapping identities. The other item samples retain 150 live-only
-identities. Each rehearsal checks every head against ranked history and prints
-table fingerprints, replay inserts and apply and rollback times in milliseconds.
-The collision sample also measures reader pages, windowed statistics, cache
-revalidation and MCP exact counts. See the [measured results](adapters-listing-parity.md#copy-into-a-binding-with-live-deliveries).
-
-To withdraw this change, roll back the binding copies with this tool, stop
+To withdraw this change, roll back the binding copies with `copyAdapterRecords`, stop
 writers, and restore the previous application version. Reverse listing steps 5 through 3 first as described
 in [Upgrading the listing reader](#upgrading-the-listing-reader). Then run
 `psql -X --set ON_ERROR_STOP=1 --single-transaction --file tools/db/migrations/adapter-issue-copy.down.sql --file tools/db/migrations/adapter-copy-head.down.sql`.
