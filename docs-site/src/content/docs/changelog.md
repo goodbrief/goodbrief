@@ -5,6 +5,8 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Reviewed security updates in the root and API lockfiles include react-router 7.18.5 and fast-xml-parser 5.12.1. [Security](/security/)
+
 - Operators can add an enterprise-interest form to the landing page: set `ENTERPRISE_INTEREST_EMAIL` and the existing mail key, and each submission is emailed to that address. [Mail setup](/self-host/first-admin-and-mail/)
 - Self-hosters can build from a pinned public commit and follow the Google Cloud installation and verification steps. [Install guide](/self-host/install-guide/) · [Agent prompt](/self-host/install-prompt/)
 - The experimental adapter engine can publish a newsletter issue with typed child records and retain observations across issues. Feed owners choose shadow or active mode per binding. [Definitions and ingestion](/adapters/definitions/)
