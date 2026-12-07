@@ -1,10 +1,10 @@
 {
   "reviewed_on": "2026-12-07",
-  "notes": "Security update for root and api lockfiles: bumped dompurify (^3.5.1 -> 3.5.1 for GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q) and transitive ws (8.22.0 -> 8.23.1 for GHSA-37g9-w4hg-h9qr); verified registry tarballs, sha512 digests, signatures, and zero new transitive dependencies. Other lockfiles are unchanged.",
+  "notes": "Security update for root and api lockfiles closing 10 Dependabot alerts (supersedes PR #150): root bumped react-router-dom/react-router (7.18.4 -> 7.18.5 for GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj) and typescript-eslint/@typescript-eslint/* (8.72.0 -> 8.74.0) with nested minimatch (10.2.6 -> 11.0.10 for GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, adding dev-only @isaacs/nonrecursive-glob-match 1.1.0; root minimatch 3.1.5 unchanged); api bumped fast-xml-parser (5.11.2 -> 5.12.1 for GHSA-474x-hrwr-fgx4, GHSA-7cfw-w2rf-f3jc, with fast-xml-builder 1.3.2, is-unsafe 2.0.3, xml-naming 0.3.1) and optional @google-cloud/firestore (9.3.1 -> 9.4.1) / @google-cloud/firestore-api (0.2.0 -> 0.7.1), removing nested google-gax 5.0.8, rimraf 5.0.10, glob 10.5.0 and minimatch 9.0.9 (GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g, GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4) with zero new api dependencies and no overrides. Verified registry tarballs, sha512 digests, zero lifecycle scripts, and signatures. Other lockfiles are unchanged.",
   "locks": {
     "docs-site": "80ee2d8666b7dc70e9a34183b7e27e4aa9d7d04dc866d75eb1dfaacddb66098b",
-    ".": "b0ff6264ea0a2d91e24a51308bfe95b1868154c1a81cbf70853e76ebf0ec0685",
-    "api": "88fefe35a0e23cf7646b9ced1937a5575ad5d58b06aa4d9932fb27884df330cb",
+    ".": "1fef93da32631888ff9f9103d3e2377bc230f15b247a6abaa5dc7beeab49c94d",
+    "api": "33d5114a0cb4e4a9903b5e0c49796f8da891d1ebb04ed78d71d22049e1dc5797",
     "tools/pages-deploy": "2b6da10e55a978bc3b69fec510712ae37d878300edb85c5d3f9986b3e8561c0c"
   }
 }
