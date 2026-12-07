@@ -53,7 +53,6 @@ export const USER_TABLE_DELETE_ORDER = [
   "story_metric_values",
   "story_summary_history",
   "crawler_data_points",
-  "real_estate_listings",
   "newsletter_raw_emails",
   "podcast_transcripts",
   "publication_issues",

@@ -30,7 +30,7 @@ describe("account deletion coverage", () => {
     expect(findUnhandledUserTables([...owned])).toEqual([]);
     // Optional or historical tables (a downstream layer may add one to the schema)
     // still need erasure on installations that have them.
-    const optional = new Set(["dataset_articles", "datasets", "real_estate_listings"]);
+    const optional = new Set(["dataset_articles", "datasets"]);
     expect(USER_TABLE_DELETE_ORDER.filter(table => !owned.has(table) && !optional.has(table))).toEqual([]);
     expect(CASCADE_DELETED_USER_TABLES.filter(table => !owned.has(table))).toEqual([]);
   });
