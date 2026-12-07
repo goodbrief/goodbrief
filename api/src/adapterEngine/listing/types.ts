@@ -1,4 +1,4 @@
-import type { Bucket, Params, Point, Ref, Trend } from "../helpers/types.js";
+import type { Bucket, ListingKeyPart, Params, Point, Ref, Trend } from "../helpers/types.js";
 import type { Field, Network } from "../types.js";
 
 export const listingIcons = ["list", "tag", "grid"] as const;
@@ -47,7 +47,7 @@ export interface ListingDefinition {
   icon?: typeof listingIcons[number];
   card: { title: string; subtitle?: string; price?: string; image?: string; link?: string; badges?: string[] };
   filters?: ListingFilter[];
-  dedup?: { label: string; defaultEnabled?: boolean; step: Ref<"dedupByFields"> };
+  dedup?: { label: string; defaultEnabled?: boolean; fallbackKey?: ListingKeyPart[]; step: Ref<"dedupByFields"> };
   statistics?: ListingBlock[] | StatisticsOptions;
   searchFields?: string[];
   population?: "latestPerListing" | "observations";

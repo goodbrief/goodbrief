@@ -1,6 +1,6 @@
 import { invalid } from "../limits.js";
 import { dateValue } from "./dates.js";
-import type { Params, Row } from "./types.js";
+import type { ListingKeyPart, Params, Row } from "./types.js";
 
 export function ratio(p: Params["ratio"], row: Row) {
   const n = row[p.numerator];
@@ -36,24 +36,42 @@ export function rangePredicate(p: Params["plausibleRange"], pointer: string) {
   };
 }
 
-export function dedupByFields(p: Params["dedupByFields"], rows: Row[], matchMissing = false) {
-  const seen = new Map<string, number>();
-  const selected: { row: Row; time?: number }[] = [];
-  for (const row of rows) {
-    const parts = p.fields.map(field => row[field]);
-    const key = !matchMissing && parts.includes(undefined) ? undefined : JSON.stringify(parts);
-    const i = key === undefined ? undefined : seen.get(key);
-    const time = dateValue(row, p);
-    if (i === undefined) {
-      if (key !== undefined) seen.set(key, selected.length);
-      selected.push({ row, time });
-    } else {
-      const old = selected[i].time;
-      if (time !== undefined && (old === undefined || (p.keep === "earliest" ? time < old : time > old))) {
-        selected[i] = { row, time };
-      }
+// Complete tuples in either key connect rows. A bridge can join two groups
+// after both have been seen, so choose representatives only after all unions.
+function dedupGroups(rows: Row[], fields: string[], matchMissing: boolean, fallback?: ListingKeyPart[]) {
+  const parent = rows.map((_, i) => i);
+  function root(i: number) {
+    while (i !== parent[i]) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
     }
+    return i;
   }
+  for (const key of fallback ? [fields, fallback] : [fields]) {
+    const seen = new Map<string, number>();
+    rows.forEach((row, i) => {
+      const parts = key.map(part => typeof part === "string" ? row[part] : normalizeText(part.params, row));
+      if (fallback ? parts.some(v => v == null || v === "") : !matchMissing && parts.includes(undefined)) return;
+      const tuple = JSON.stringify(parts);
+      const previous = seen.get(tuple);
+      if (previous === undefined) seen.set(tuple, i);
+      else parent[root(i)] = root(previous);
+    });
+  }
+  return parent.map(root);
+}
+
+export function dedupByFields(p: Params["dedupByFields"], rows: Row[], matchMissing = false, fallback?: ListingKeyPart[]) {
+  const groups = dedupGroups(rows, p.fields, matchMissing, fallback);
+  const winners = new Map<number, { row: Row; time?: number }>();
+  rows.forEach((row, i) => {
+    const old = winners.get(groups[i]);
+    const time = dateValue(row, p);
+    if (!old || (time !== undefined && (old.time === undefined || (p.keep === "earliest" ? time < old.time : time > old.time)))) {
+      winners.set(groups[i], { row, time });
+    }
+  });
+  const selected = [...winners.values()];
   if (p.order !== "input") {
     selected.sort((a, b) => {
       if (a.time === undefined) return Number(b.time !== undefined);

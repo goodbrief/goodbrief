@@ -1,24 +1,22 @@
 # Handoff
 
-The erasure cleanup is based on public main at 8397f0a8. The private layer
-drops the retired table in a manual schema step. That drop must precede
-landing the public change. Ship the erasure and layer changes together.
+Branch fix/listing-label-and-fallback-dedup starts at f2c7b83f.
+The shared listing card uses a subtitle's declared monthYear parser to
+render a valid stored month label as MM/YYYY. The parser supplies the
+prefix and month rules. Malformed labels retain their display text.
+This works for previously stored cards and leaves the typed values intact.
 
-Account erasure no longer lists the retired table. It discovers public
-tables with a user_id column before deleting storage or issuing database
-deletes. An unhandled table stops erasure at discovery. An installation
-that still has the retired table will therefore refuse account deletion.
-Historical dataset tables remain covered when present. The engine still
-deletes child rows before their parents and relies on the existing
-cascades for definition versions, proposals and budgets.
+A listing definition can set view.listing.dedup.fallbackKey alongside its
+existing dedupByFields step. Either complete tuple can connect rows.
+The secondary tuple accepts stored field names and normalizeText steps,
+so it can read older observations that lack a derived text field.
+A row with two incomplete keys stays separate. The preview and paged
+reader follow the connections before applying the existing date rule.
+Reader counts and statistics use the same grouping as the grid.
+Record identity and link resolution continue to use the ingestion rules.
 
-The coverage test compares the deletion order with the baseline schema.
-It also checks the refusal for unknown tables and the engine ordering.
-The focused erasure suite, local application suites, both typechecks and
-builds passed. Lint completed with warnings. Database-backed suites run
-in CI against a disposable database.
-
-Recap editions continue to own scheduling, prompt composition, delivery
-and widget placement. The migration command previews profiles with zero
-editions and applies a reviewed plan digest. Disabling the last edition
-pauses delivery.
+Both application suites, typechecks and builds passed locally, including
+the reader tests against disposable PostgreSQL. Lint passed with warnings.
+Browser checks covered the listing toggle and month subtitles at desktop
+and mobile widths. The next gate for this checkpoint is pull request CI
+and review before fast-forward landing.

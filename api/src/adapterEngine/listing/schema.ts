@@ -71,7 +71,8 @@ export const listingSchema = object({
     badges: array(field, 8)
   }, ["title"]),
   filters: array(filter, 16),
-  dedup: object({ label, defaultEnabled: { type: "boolean" }, step: helper("dedupByFields") }, ["label", "step"]),
+  dedup: object({ label, defaultEnabled: { type: "boolean" }, step: helper("dedupByFields"),
+    fallbackKey: array({ anyOf: [field, bound("normalizeText", fieldParam)] }, 64) }, ["label", "step"]),
   statistics: { anyOf: [blocks, statistics] }, searchFields: array(field, 16),
   population: { enum: ["observations", "latestPerListing"] }, dedupBeforeFilters: { type: "boolean" },
 }, ["version", "label", "card"]);

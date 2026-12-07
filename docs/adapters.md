@@ -213,7 +213,8 @@ currency label. A text badge containing a quantity such as `156 m2` or `85m^2`
 renders with a space and `m²`. Bind the area **label** to the badge to carry its
 unit. For example, use `"price": "price", "badges": ["transaction", "roomsLabel", "areaLabel"]`
 inside `view.listing.card`. The stored fields and MCP projections retain their
-original representations.
+original representations. A subtitle used as the input to a declared `monthYear`
+field displays as `MM/YYYY` when that parser accepts it. Other subtitles keep their text.
 
 ```json
 {
@@ -239,6 +240,13 @@ containment. A time window uses `inTimeWindow` with its configured default.
 An optional dedup toggle supplies a label, a `dedupByFields` step and an optional
 `defaultEnabled` flag. Filters run before deduplication so a matching earlier
 edition remains visible. Enum options come from the full input.
+
+Set `view.listing.dedup.fallbackKey` to an optional second tuple, for example
+`[{"helper":"normalizeText","params":{"field":"title"}}, "edition", "quantity"]`.
+Rows join when either complete tuple matches, including through intermediate
+rows. An absent, null or empty component disables that tuple for the row.
+The date rule picks one representative per connected group. The fallback key
+reads stored fields and affects only the listing view.
 
 Summary and grouped-table blocks accept up to eight labeled metrics. Grouped
 tables support `minGroupSize` and a `mapLabel` for the grouping field.

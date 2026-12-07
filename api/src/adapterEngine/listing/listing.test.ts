@@ -226,3 +226,21 @@ it("uses declared price locales and preserves unrelated numeric-looking labels",
   expect(computeListingView(view, [row], {}, { ...deps, fields }).cards[0])
     .toMatchObject({ price: "62.500 EUR", badges: ["42m2"] });
 });
+
+it("formats stored month subtitles with their declared month parser", () => {
+  const month: Field = { name: "month", type: "month", derive: { helper: "monthYear",
+    params: { field: "label", prefix: "REG", precision: "month" } } };
+  const layout: ListingDefinition = { version: 1, label: "Catalog", card: { title: "title", subtitle: "label" } };
+  const labels = ["REG 11/2038", "REG 9/2038", "11/2038", "4/2038", "REG 13/2038", "unrelated", undefined];
+  const stored = labels.map(label => label === undefined ? {} : { label }) as Row[];
+  const subtitles = (fields: Field[]) => computeListingView(layout, stored, {}, { ...deps, fields }).cards.map(c => c.subtitle);
+  expect(subtitles([month])).toEqual(["11/2038", "09/2038", "11/2038", "04/2038", "REG 13/2038", "unrelated", ""]);
+  expect(subtitles([])).toEqual(labels.map(label => label ?? ""));
+});
+
+it("validates fallback fields and permits only the declared text transformation", () => {
+  const listing = (part: unknown) => ({ ...def, view: { listing: { ...view, dedup: { ...view.dedup, fallbackKey: [part] } } } });
+  expect(() => validateDefinition(listing("missing"))).toThrow();
+  expect(() => validateDefinition(listing({ helper: "normalizeText", params: { field: "price" } }))).toThrow();
+  expect(() => validateDefinition(listing({ helper: "median", params: { field: "price", variant: "upper" } }))).toThrow();
+});

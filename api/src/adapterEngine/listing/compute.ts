@@ -51,7 +51,7 @@ export function computeListingView(view: ListingDefinition, records: readonly Ro
   const appliedFilters: Record<string, FilterValue> = Object.fromEntries(
     controls.filter(c => c.value !== undefined).map(c => [c.control.name, c.value]));
   const dedup = !!view.dedup && (state.dedup ?? view.dedup.defaultEnabled ?? false);
-  const deduplicate = (input: Row[]) => dedup ? dedupByFields(view.dedup.step.params, input, view.dedupBeforeFilters) : input;
+  const deduplicate = (input: Row[]) => dedup ? dedupByFields(view.dedup.step.params, input, view.dedupBeforeFilters, view.dedup.fallbackKey) : input;
   const all = view.dedupBeforeFilters ? deduplicate(rows) : rows;
   function filterRows(skip?: string) {
     let result = all;

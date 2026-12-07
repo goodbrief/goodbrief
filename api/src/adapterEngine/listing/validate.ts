@@ -55,6 +55,11 @@ export function validateListing(view: ListingDefinition, declared: Field[]) {
     else if (filter.kind === "range") field(filter.step.params.field, path + "/step/params/field", ["integer", "number", "money"]);
     else step(filter.step, path + "/step");
   });
+  view.dedup?.fallbackKey?.forEach((part, i) => {
+    const path = base + "/dedup/fallbackKey/" + i;
+    if (typeof part === "string") field(part, path);
+    else step(part, path);
+  });
   if (view.dedup) step(view.dedup.step, base + "/dedup/step");
   const options = Array.isArray(view.statistics) ? undefined : view.statistics;
   const numeric: Field["type"][] = ["integer", "number", "money"];

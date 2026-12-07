@@ -3,6 +3,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { listingApp, seedListing, fixtureListing } from "./__tests__/listingReaderFixture.js";
+import { computeListingView } from "../listing/compute.js";
+import type { Row } from "../helpers/types.js";
+import type { ListingDefinition } from "../listing/types.js";
 import { copyAdapterRecords } from "../copyRecords.js";
 
 let pool: Pool;
@@ -114,6 +117,29 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("paged listing reader", () =
     const app = listingApp(owner), path = "/records/listings/" + binding;
     expect(await (await app.request(path)).json()).toMatchObject({ total: 15 });
     expect(await (await app.request(path + "?state=" + encodeURIComponent('{"dedup":true}'))).json()).toMatchObject({ total: 12 });
+  });
+
+  it("joins complete keys transitively before ranking in the preview and paged reader", async () => {
+    const view: ListingDefinition = { version: 1, label: "Catalog", card: { title: "title", badges: ["listed"] },
+      dedupBeforeFilters: true, dedup: { label: "Combine", defaultEnabled: true,
+        step: { helper: "dedupByFields", params: { fields: ["key"], dateField: "listed", keep: "latest", order: "dateDesc" } },
+        fallbackKey: [{ helper: "normalizeText", params: { field: "title" } }, "quantity"] } };
+    // The last bridge must connect two groups that already have representatives.
+    const records: Row[] = [
+      { key: "a", title: "First" }, { key: "b", title: "Tool set", quantity: 0 },
+      { key: "b", title: "Clamp", quantity: 2 }, { title: "Clamp", quantity: 2 },
+      { title: "Missing" }, { title: "Missing" }, { key: "c", title: "Tool set", quantity: 1 },
+      { key: "a", title: " TOOL\u00a0  SET ", quantity: 0 },
+    ].map((row, i) => ({ ...row, listed: "2038-01-0" + (8 - i) })) as Row[];
+    const { owner, binding } = await seedListing(pool, records.length, view);
+    await pool.query(`UPDATE adapter_records r SET fields=input.fields
+      FROM jsonb_array_elements($2) WITH ORDINALITY input(fields,n)
+      WHERE r.binding_id=$1 AND r.fields->>'key'='catalog-'||input.n`, [binding, JSON.stringify(records)]);
+    const path = "/records/listings/" + binding, reader = listingApp(owner);
+    const preview = computeListingView(view, records, {}, { now: 0, timeZone: "UTC" });
+    expect(preview.cards.map(card => card.badges[0])).toEqual(["2038-01-08", "2038-01-04", "2038-01-03", "2038-01-02"]);
+    expect(await (await reader.request(path)).json()).toMatchObject({ cards: preview.cards, total: 4 });
+    expect(await (await reader.request(path + "?state=" + encodeURIComponent('{"dedup":false}'))).json()).toMatchObject({ total: 8 });
   });
 
   it("counts missing and overflow groups when the first page shares its enum scan", async () => {

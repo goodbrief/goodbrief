@@ -1,5 +1,6 @@
 import type { Locale, Value } from "../types.js";
 
+export type ListingKeyPart = string | Ref<"normalizeText">;
 export type Row = Record<string, Value>;
 type Rounding = "round" | "ceil" | "floor";
 type Field = { field: string };

@@ -1,3 +1,4 @@
+import { monthYear } from "../helpers/classifieds.js";
 import { displayMoney } from "../money.js";
 import { allowedUrl, containsPolicyUrl } from "../urls.js";
 import type { Field, Locale, Value } from "../types.js";
@@ -62,8 +63,11 @@ export function cardFor(card: ListingDefinition["card"], row: Row, deps: Listing
     const unit = parts?.[2].replace(/\^?2$/, "²").replace(/\^?3$/, "³");
     return unit === symbol ? parts[1] + " " + symbol : label;
   };
+  const month = deps.fields?.find(f => f.derive?.helper === "monthYear" && f.derive.params.field === card.subtitle)?.derive;
+  const parsed = month?.helper === "monthYear" ? monthYear(month.params, row) : null;
+  const subtitle = typeof parsed === "string" ? parsed.slice(5) + "/" + parsed.slice(0, 4) : text(card.subtitle);
   return {
-    title: text(card.title), subtitle: text(card.subtitle), price: text(card.price, true),
+    title: text(card.title), subtitle, price: text(card.price, true),
     image: url(card.image), link: url(Object.prototype.hasOwnProperty.call(row, "$canonicalUrl") ? "$canonicalUrl" : card.link),
     badges: (card.badges ?? []).map(badge).filter(Boolean),
   };

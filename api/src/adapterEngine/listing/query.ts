@@ -116,8 +116,32 @@ export function listingQuery(owner: string, binding: string, pin: ListingPin,
   let order = "observed_at DESC,id DESC";
   if (dedup) {
     const p = view.dedup.step.params, keys = p.fields.map(raw), stamp = date(p);
-    const incomplete = view.dedupBeforeFilters ? "" : `CASE WHEN ${keys.map(k => k + " IS NULL").join(" OR ")} THEN id END,`;
-    ctes.push(`ranked AS (SELECT *,row_number() OVER (PARTITION BY ${incomplete}${keys.join(",")} ORDER BY ${stamp}
+    function partition(parts: string[], matchMissing = false) {
+      const separate = matchMissing ? "" : `CASE WHEN ${parts.map(k => k + " IS NULL").join(" OR ")} THEN id END,`;
+      return separate + parts.join(",");
+    }
+    let group = partition(keys, view.dedupBeforeFilters);
+    if (view.dedup.fallbackKey) {
+      const complete = (value: string) => `nullif(nullif(${value},'null'::jsonb),'""'::jsonb)`;
+      // Match normalizeText's ECMAScript whitespace and locale-independent lowercasing.
+      const space = String.raw`[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+`;
+      const secondary = view.dedup.fallbackKey.map(part => typeof part === "string" ? complete(raw(part)) :
+        `nullif(lower(trim(regexp_replace(normalize(${text(part.params.field)}), '${space}', ' ', 'g')) COLLATE "und-x-icu"),'')`);
+      // Rank each distinct tuple once. Propagate the least primary rank across
+      // both keys until stable, using one row per distinct pair per round.
+      ctes.push(`keyed AS (SELECT *,dense_rank() OVER (ORDER BY ${partition(keys.map(complete))}) AS pk,
+        dense_rank() OVER (ORDER BY ${partition(secondary)}) AS sk FROM ${from})`,
+        `components AS (WITH RECURSIVE labels(pk,sk,grp,changed) AS (
+          SELECT DISTINCT pk,sk,pk,true FROM keyed
+          UNION ALL
+          SELECT pk,sk,next_grp,bool_or(next_grp<>grp) OVER () FROM (
+            SELECT pk,sk,grp,least(min(grp) OVER (PARTITION BY pk),min(grp) OVER (PARTITION BY sk)) AS next_grp
+            FROM labels WHERE changed) step)
+          SELECT pk,sk,grp FROM labels WHERE NOT changed)`);
+      from = "keyed JOIN components USING (pk,sk)";
+      group = "grp";
+    }
+    ctes.push(`ranked AS (SELECT *,row_number() OVER (PARTITION BY ${group} ORDER BY ${stamp}
       ${p.keep === "earliest" ? "ASC" : "DESC"} NULLS LAST,observed_at DESC,id DESC) AS duplicate FROM ${from})`,
       "unique_rows AS (SELECT * FROM ranked WHERE duplicate=1)");
     from = "unique_rows";
