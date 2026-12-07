@@ -8,10 +8,10 @@ export interface PromptContext {language?:string; deduplication?:{system:string;
 export function completeSummary(a:RecapItem) {
   return !!a.ai_summary && (a.feed_type!=="podcast"||a.podcast_transcript_status==="complete");
 }
-export function finishPrompt(base:string,pool:RecapItem[],ctx:PromptContext,legacyRules=""){
+export function finishPrompt(base:string,pool:RecapItem[],ctx:PromptContext){
   let systemPrompt=base+CITATION_CONTRACT+BULLET_EMOJI_RULE;
   if(pool.some(a=>(a.feed_type==="youtube"||a.feed_type==="podcast")&&!completeSummary(a)))systemPrompt+=EPISODE_METADATA_RULE;
-  systemPrompt+=legacyRules+buildRecapPresentationPolicy(pool);
+  systemPrompt+=buildRecapPresentationPolicy(pool);
   if(pool.some(a=>a.feed_type==="agent_news")) {
     systemPrompt += "\nAGENT NEWS TIMESTAMPS: Received by GoodBrief determines this report's arrival window; Published may be the earlier original X/source timestamp. A delayed delivery is eligible in its receipt window, not retroactively in an already finished recap. Do not describe the underlying event as new today merely because it was received today. Apply the same material-change/deduplication rules to both timestamps; never invent an updated publication date.";
   }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authRoutes } from "../routes/auth.js";
 import { digestsRoutes } from "../routes/digests.js";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
-import { insertEdition, createModule, importLegacy, previewEdition, updateModule } from "./service.js";
+import { insertEdition, createModule, listEditions, previewEdition, updateEdition, updateModule } from "./service.js";
 import { moduleInput } from "./store.js";
 import type { ImageSelector, ModuleInput } from "./types.js";
 import type { WeatherLocation, TickerItem } from "../lib/weather-stocks.js";
@@ -66,12 +66,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-11T06:00:00Z"));
     state.owner = "fixture-" + ++sequence;
-    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,$2)", [state.owner, {
-      time_zone: "UTC", recap_extras: { morning: {
-        weather: { enabled: true, locations: "all", forecastDays: 2 },
-        stocks: { enabled: true, tickers: "all", timeframe: "1w" },
-      } },
-    }]);
+    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,$2)", [state.owner, { time_zone: "UTC" }]);
     const feed = await state.db.query("INSERT INTO feeds(user_id,feed_type,title,url) VALUES ($1,'rss','Sample',$2) RETURNING id",
       [state.owner, "https://example.test/sample"]);
     await state.db.query(`INSERT INTO articles(user_id,feed_id,title,content,url,created_at,published_at)
@@ -80,12 +75,27 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); state.cache.mockReset(); });
 
-  it.each(["provisioned", "imported", "weather only"])("delivers the %s recap email in legacy order", async mode => {
+  async function provisionMorningWidgets(locations: WeatherLocation[], tickers: TickerItem[]) {
+    const edition = (await listEditions(state.owner)).find(row => row.key === "morning")!;
+    const weather = await createModule(state.owner, edition.id, {
+      key: "weather", title: "Weather", kind: "data_widget", renderer: "weather", placement: "after_body",
+      inputs: { sources: {}, claim: "shared", require_summary: false },
+      widget_config: { selection: "shared", locations, forecastDays: 2, metrics: [] },
+    }, "ui");
+    const markets = await createModule(state.owner, edition.id, {
+      key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "after_body",
+      inputs: { sources: {}, claim: "shared", require_summary: false },
+      widget_config: { selection: "shared", tickers, timeframe: "1w", timeframe2: null },
+    }, "ui");
+    return { edition, widgets: [weather, markets] };
+  }
+
+  it.each(["weather and markets", "weather only"])("delivers the %s recap email in section order", async mode => {
     const hasMarkets = mode !== "weather only";
-    await saveSidebar([oldLocation], hasMarkets ? [oldTicker] : []);
-    await state.db.query(`UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1`,
-      [state.owner, { recaps: { morning: { emailEnabled: true } } }]);
-    if (mode !== "provisioned") await importLegacy(state.owner, { dryRun: false });
+    const tickers = hasMarkets ? [oldTicker] : [];
+    await saveSidebar([oldLocation], tickers);
+    const { edition } = await provisionMorningWidgets([oldLocation], tickers);
+    await updateEdition(state.owner, edition.id, { email_enabled: true }, edition.version, "ui");
     const send = vi.fn().mockResolvedValue(new Response());
     vi.stubGlobal("fetch", send);
     const saved = await generate();
@@ -101,20 +111,20 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
     ]);
   });
 
-  it("keeps one-off cited images after importing recurring editions", async () => {
+  it("keeps one-off cited images after provisioning recurring editions", async () => {
     const image = "https://example.test/api/storage/cached-image/sample.png";
     await state.db.query("UPDATE articles SET image_url=$2 WHERE user_id=$1", [state.owner, image]);
     state.cache.mockResolvedValue(image);
     const request = { customPrompt: "Summarize the sample." };
     const before = await generate(request);
-    await importLegacy(state.owner, { dryRun: false });
+    await listEditions(state.owner);
     const after = await generate(request);
     expect(before.refs[0].imageUrl).toBe(image);
     expect(after).toEqual(before);
   });
 
   it("keeps edition source filters on a one-off using module presentation", async () => {
-    await importLegacy(state.owner, { dryRun: false });
+    await listEditions(state.owner);
     await state.db.query("UPDATE profiles SET preferences=preferences || $2 WHERE user_id=$1",
       [state.owner, { recap_source_filters: { include_rss: false } }]);
     await state.db.query("UPDATE feeds SET extraction_config=$2 WHERE user_id=$1",
@@ -128,9 +138,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap section delivery", ()
 
   it.each(["shared", "unmarked", "edition edit"])("previews and publishes the %s widget selection after a sidebar change", async mode => {
     await saveSidebar([oldLocation], [oldTicker]);
-    const { editions, modules } = await importLegacy(state.owner, { dryRun: false });
-    const edition = editions.find(row => row.key === "morning");
-    const widgets = modules.filter(row => row.edition_id === edition.id && row.kind === "data_widget");
+    const { edition, widgets } = await provisionMorningWidgets([oldLocation], [oldTicker]);
     expect(widgets.map(row => row.widget_config.selection)).toEqual(["shared", "shared"]);
     if (mode === "unmarked") {
       await state.db.query("UPDATE recap_modules SET widget_config=widget_config-'selection' WHERE edition_id=$1 AND kind='data_widget'", [edition.id]);

@@ -1,4 +1,4 @@
-import { newsletters, legacyRecapFor } from "@/adapters/registry";
+import { newsletters } from "@/adapters/registry";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { AI_FEATURES, AVAILABLE_MODELS, DEFAULT_AI_MODEL } from "@/lib/preferencesApi";
@@ -64,7 +64,7 @@ export default function FeatureSettings({ prefs, defaults, editions, featureMode
     // preference keys at OpenRouter.
     const SEARCH_FEATURES = ["article_ai_chat", "article_content", "dataset_enrichment"];
     for (const f of AI_FEATURES) {
-      if (f.usesRecapModel || legacyRecapFor(f.id)) continue;
+      if (f.usesRecapModel) continue;
       next[f.id] = !f.nativeOnly && id === "gemini_free_or_search" && SEARCH_FEATURES.includes(f.id)
         ? "~deepseek/deepseek-v4-flash-latest"
         : modelDefaults[f.id] || f.defaultModel;
@@ -165,7 +165,7 @@ export default function FeatureSettings({ prefs, defaults, editions, featureMode
         )}
       </div>
     ))}
-    {AI_FEATURES.filter(f => !legacyRecapFor(f.id) && !["digest", "youtube_summary", "podcast_summary"].includes(f.id)).map((feature) => {
+    {AI_FEATURES.filter(f => !["digest", "youtube_summary", "podcast_summary"].includes(f.id)).map((feature) => {
       const isExpanded = expandedPrompt === feature.id;
       const defaultPrompt = promptDefaults[feature.id] || feature.prompt;
       return (

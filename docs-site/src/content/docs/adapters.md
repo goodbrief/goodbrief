@@ -18,7 +18,7 @@ answer: "GoodBrief has trusted extensions registered at build time and an experi
 | A deterministic crawler | The first handler that matches the URL supplies a schema, a snapshot and change-report HTML. The shared crawler compares snapshots and handles scheduling, history and publication. |
 | A library collection for agents | The API adds a named MCP record kind, a fixed set of returned fields, read scopes and parent ownership checks. A searchable collection also supplies the indexed text expressions. |
 | API operations | The adapter mounts routes under `/api/content` or `/api/stories` and attaches the appropriate user or cron middleware to each route. |
-| Editorial defaults | API contributions include prompts, ticker defaults, a legacy recap definition, article-matching recap rules and a section that can supply report photos. Reader contributions include ticker defaults, legacy recap controls and newsletter catalog and prompt metadata. |
+| Editorial defaults | API contributions include prompts, ticker defaults and a recap definition (default prompt, model and delivery labels). Reader contributions include ticker defaults and newsletter catalog and prompt metadata. |
 
 ## Register trusted code
 

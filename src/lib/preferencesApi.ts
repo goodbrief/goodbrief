@@ -1,4 +1,3 @@
-import { legacyRecaps } from "@/adapters/registry";
 import { http, ApiError } from "@/lib/http";
 import { getIdToken } from "@/lib/firebase-auth";
 import { fetchProfile, invalidateProfileReads } from "@/lib/profileApi";
@@ -233,7 +232,6 @@ Rules:
     contextDescription: "The original PDF is split only when needed, and every page range is sent as binary document input to the selected Gemini-native or OpenRouter model. The model receives the visual page layer—not only extracted text—and is explicitly required to inspect tables, charts, infographics, diagrams, captions, and images. GoodBrief separately extracts the full text without AI for global search, stores the original PDF, and synthesizes page-referenced range notes into one structured issue view. Choose a model with strong PDF and vision support.",
     customizable: true,
   },
-  ...legacyRecaps.map(r => r.feature(DEFAULT_AI_MODEL)),
   {
     id: "article_ai_chat",
     requiresWebSearch: true,

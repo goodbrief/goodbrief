@@ -1,10 +1,7 @@
 import type { UserPreferences } from "../../lib/userPreferences.js";
 import type { Context, Next } from "hono";
 // Exercise prompt routing independently of the installation's editorial defaults.
-vi.mock("../../adapters/registered.js", () => ({
-  adapters: [{ suppliedPhotos: { section: "sample_gallery", fallbackTitle: "Photo" }, recapRules: [{ heading: "VISUAL SOURCES", prompt: "Include the referenced image.",
-    matches: (a: { recap_section?: string }) => a.recap_section === "sample_gallery" }] }],
-}));
+vi.mock("../../adapters/registered.js", () => ({ adapters: [] }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ prefs: {} as UserPreferences, cron: false, historyError: false }));
 vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, next: Next) => {

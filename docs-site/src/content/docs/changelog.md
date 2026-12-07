@@ -5,6 +5,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- New accounts receive the default morning and evening recap editions automatically; the legacy recap import endpoint, migration command, and build-time adapter `recapRules`, `suppliedPhotos`, and UI `legacyRecap` hooks are removed. [Recap customization](/personalization/recap-customization/) · [Adapter reference](/adapters/reference/)
 - Self-hosters can verify and migrate saved provider credentials with `dist/scripts/migrateProviderKeys.js` before enabling `REQUIRE_ENCRYPTED_PROVIDER_KEYS=true`. [Installation settings](/self-host/install-config/)
 - Reviewed security updates in the root and API lockfiles include react-router 7.18.5 and fast-xml-parser 5.12.1. [Security](/security/)
 

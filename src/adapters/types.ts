@@ -1,4 +1,3 @@
-import type { AIFeatureConfig } from "@/lib/preferencesApi";
 import type { ComponentType, ReactNode } from "react";
 import type { Article, Tag } from "@/types/rss";
 
@@ -28,9 +27,4 @@ export interface NewsletterView {
 export interface UiAdapter {
   newsletter?: NewsletterView;
   tickers?: Array<{ symbol: string; label: string; type: string }>;
-  legacyRecap?: {
-    id: string; title: string; fallbackTitle: string; label: string;
-    days: number[]; Icon: ComponentType<{ className?: string }>;
-    feature(defaultModel: string): AIFeatureConfig;
-  };
 }

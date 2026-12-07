@@ -11,40 +11,39 @@ vi.mock("../lib/db.js",()=>({
   queryOne:async(sql:string,params:unknown[])=>(await state.db.query(sql,params)).rows[0]??null,
 }));
 vi.mock("../lib/llm.js",()=>({callLLM:state.call}));
-vi.mock("../lib/gemini.js",()=>({getUserPrefs:async()=>({time_zone:"UTC",recaps:{morning:{customPrompt:"Legacy body"}}})}));
+vi.mock("../lib/gemini.js",()=>({getUserPrefs:async()=>({time_zone:"UTC"})}));
 vi.mock("../lib/processingFailures.js",()=>({reportProcessingFailure:vi.fn(),resolveProcessingFailure:vi.fn(),flushProcessingFailureEmails:vi.fn()}));
 import {digestsRoutes} from "../routes/digests.js";
 import {recapModulesRoutes} from "../routes/recapModules.js";
 
 const post=(path:string,data:unknown)=>recapModulesRoutes.request(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
-describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("HTTP editing through preview, import and generation",()=>{
+describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("HTTP editing through preview and generation",()=>{
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL,db=>{state.db=db;});
   afterAll(() => vi.useRealTimers());
   beforeAll(async()=>{
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-11T08:00:00Z") });
-    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ('fixture-owner',$1)",[{
-      recaps:{morning:{enabled:true,customPrompt:"Legacy body"}},
-      recap_extras:{morning:{stocks:{enabled:true,tickers:"all"}}},
-      market_tickers:[{symbol:"SMP",label:"Sample"}],
-    }]);
+    await state.db.query("INSERT INTO profiles(user_id,preferences) VALUES ('fixture-owner','{}')");
     await state.db.query("INSERT INTO feeds(user_id,feed_type,title,url) VALUES('fixture-owner','rss','Sample','https://example.test/sample')");
     await state.db.query(`INSERT INTO articles(user_id,feed_id,title,url,created_at,published_at,excerpt)
       SELECT user_id,id,'Sample update','https://example.test/story',$1,$1,'A finding' FROM feeds`, ["2026-11-11T06:00:00Z"]);
   });
-  it("dry-runs, imports idempotently, previews without side effects and publishes an atomic snapshot",async()=>{
-    const dryRun = await post("/import-legacy",{dry_run:true});
-    expect(dryRun.status).toBe(200);
-    expect((await dryRun.json()).modules).toContainEqual(expect.objectContaining({
-      edition_key:"morning", key:"markets", enabled:false,
-      widget_config:expect.objectContaining({tickers:[{symbol:"SMP",label:"Sample"}]}),
-    }));
+  it("provisions default editions idempotently, previews without side effects and publishes an atomic snapshot",async()=>{
+    expect((await post("/import-legacy",{dry_run:true})).status).toBe(404);
     const count=async(table:"recap_editions"|"recap_module_revisions"|"digests")=>(await state.db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
     expect(await count("recap_editions")).toBe(0);
-    expect((await post("/import-legacy",{dry_run:false})).status).toBe(200);
+    const firstList=await recapModulesRoutes.request("/editions");
+    expect(firstList.status).toBe(200);
+    const editions=await firstList.json();
+    expect(editions.map((e:{key:string})=>e.key)).toEqual(["evening","morning"]);
     const auditor=await count("recap_module_revisions");
-    expect((await post("/import-legacy",{dry_run:false})).status).toBe(200);
+    expect((await recapModulesRoutes.request("/editions")).status).toBe(200);
     expect(await count("recap_module_revisions")).toBe(auditor);
-    const edition=(await state.db.query("SELECT id FROM recap_editions WHERE key='morning'")).rows[0];
+    const edition=editions.find((e:{key:string})=>e.key==="morning");
+    const addDisabledMarkets=await post("/editions/"+edition.id+"/modules",{
+      key:"markets",title:"Markets",kind:"data_widget",renderer:"markets",placement:"after_body",enabled:false,
+      widget_config:{selection:"explicit",tickers:[{symbol:"SMP",label:"Sample"}]},
+    });
+    expect(addDisabledMarkets.status).toBe(201);
     const module=(await state.db.query("SELECT id,version FROM recap_modules WHERE edition_id=$1 AND key='main'",[edition.id])).rows[0];
     const patch=await recapModulesRoutes.request("/modules/"+module.id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({expected_version:module.version,prompt_snippet:"Edition body"})});
     expect(patch.status).toBe(200);

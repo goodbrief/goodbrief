@@ -7,7 +7,7 @@ import ImageLightbox from "./ImageLightbox";
 import { getSourceIcon, getSourceLabel } from "@/lib/sourceIcons";
 import { http } from "@/lib/http";
 // recharts-heavy views load on demand (they dominated the main bundle)
-import { newsletterFor, legacyRecapFor } from "@/adapters/registry";
+import { newsletterFor } from "@/adapters/registry";
 import NoteEditor from "./NoteEditor";
 import { deleteNote, moveNote, getNoteFolders } from "@/lib/notesApi";
 import { toast } from "sonner";
@@ -162,20 +162,17 @@ export default function ArticleList({ articles, emptyState, tags, loading, selec
   const digestType = latestDigest?.digestType;
   const isYoutube = digestType === "youtube_episode";
   const isPodcast = digestType === "podcast_episode";
-  const legacy = legacyRecapFor(digestType);
   const isMorning = digestType === "morning";
 
   const bannerLabel = isYoutube
     ? "New YouTube Episode Brief"
     : isPodcast
     ? "New Podcast Episode Brief"
-    : legacy
-    ? legacy.title
     : isMorning
     ? "Morning Briefing"
     : "Evening Recap";
 
-  const BannerIcon = isYoutube ? Youtube : isPodcast ? Headphones : legacy ? legacy.Icon : isMorning ? Sunrise : Sunset;
+  const BannerIcon = isYoutube ? Youtube : isPodcast ? Headphones : isMorning ? Sunrise : Sunset;
 
   // Only show banner in "All Articles" (no specific feed selected)
   const showBanner = latestDigest && !bannerDismissed && !currentFeed;

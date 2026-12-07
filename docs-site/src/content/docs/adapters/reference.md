@@ -38,28 +38,12 @@ export interface FeatureAdapter {
   tickers?: Array<{ symbol: string; label: string; type: string }>;
   recap?: { id: string; title: string; emoji: string; prompt(episodeRules: string): string };
   recapModules?: CustomRecapModule[];
-  /** @deprecated Legacy recap compatibility and import only. */
-  suppliedPhotos?: { section: string; fallbackTitle: string };
-  /** @deprecated Legacy recap compatibility and import only. */
-  recapRules?: RecapRule[];
   newsletter?: { subtype: string; icon: string; sourceLabel: string; libraryLabel: string; toolHelp: string };
   prompts?: Record<string, string>;
   crawler?: CrawlerHandler;
   library?: Array<{ resource: LibraryResource; searchColumns: string[] }>;
   contentRoutes?(router: Hono, guards: RouteGuards): void;
   storyRoutes?(router: Hono, guards: RouteGuards): void;
-}
-
-interface RecapArticle {
-  image_url?: string;
-  recap_section?: string;
-}
-
-export interface RecapRule {
-  heading: string;
-  prompt: string;
-  matches(article: RecapArticle): boolean;
-  matchesEvaluation?(article: RecapArticle): boolean;
 }
 ```
 
@@ -69,18 +53,17 @@ export interface RecapRule {
 - `crawler.read` receives the URL and previous snapshot (or `null`). Return the new structured data and a function that renders its change report. Escape text before including it in HTML.
 - `library` takes fixed `LibraryResource` projections from `api/src/lib/mcpLibraryResources.ts`. Scope the record and each joined parent to the token owner. Choose explicit fields, title, parent IDs and required scopes. For searchable records, supply `searchColumns` matching the database index. A list/fetch-only resource sets `searchable: false` and supplies an empty list of columns.
 - `contentRoutes` and `storyRoutes` receive a Hono router and the two middleware functions shown above. Apply the appropriate guard to every route.
-- `prompts`, `tickers` and `recap` supply installation defaults. `recapRules` select instructions for matching articles, with an optional evaluation predicate. `suppliedPhotos` identifies the recap section that can contribute validated photos from Agent News reports.
+- `prompts`, `tickers` and `recap` supply installation defaults.
 
 ## Reader contract
 
-`src/adapters/registered.ts` exports `adapters: readonly UiAdapter[]`. Use the API’s newsletter subtype and a distinct sidebar key. Keep identifiers stable across builds so saved feeds, preferences and recap schedules continue to resolve.
+`src/adapters/registered.ts` exports `adapters: readonly UiAdapter[]`. Use the API’s newsletter subtype and a distinct sidebar key. Keep identifiers stable across builds so saved feeds and preferences continue to resolve.
 
 <!-- source: src/adapters/types.ts -->
 
 `src/adapters/types.ts`
 
 ```ts
-import type { AIFeatureConfig } from "@/lib/preferencesApi";
 import type { ComponentType, ReactNode } from "react";
 import type { Article, Tag } from "@/types/rss";
 
@@ -110,11 +93,6 @@ export interface NewsletterView {
 export interface UiAdapter {
   newsletter?: NewsletterView;
   tickers?: Array<{ symbol: string; label: string; type: string }>;
-  legacyRecap?: {
-    id: string; title: string; fallbackTitle: string; label: string;
-    days: number[]; Icon: ComponentType<{ className?: string }>;
-    feature(defaultModel: string): AIFeatureConfig;
-  };
 }
 ```
 
@@ -122,6 +100,6 @@ export interface UiAdapter {
 
 - `newsletter.nav`, `Icon` and `emptyText` describe the sidebar and empty state. `Add` creates a feed and notifies the parent. `View` receives the selected feed’s article list, loading state and callbacks for selection, starring and pagination.
 - `prompt` supplies the preference key, label, description, fallback text and help for Settings → Models & advanced → Feature prompts.
-- `tickers` supplies initial watchlist entries. `legacyRecap` supplies the identity, labels, icon, days and default feature configuration for a legacy edition. Align corresponding API and reader defaults.
+- `tickers` supplies initial watchlist entries.
 
 [Build a classifieds adapter](/adapters/classifieds/) · [MCP tool discovery](/mcp/tools/)

@@ -59,10 +59,9 @@ continues to list ordinary feeds and saved feeds whose extension has been remove
 
 ## Installation defaults
 
-Optional `tickers` provide an initial watchlist. A legacy recap registration supplies a prompt
-and presentation defaults for an existing recap ID. An adapter can add a recap instruction
-for matching source articles. The optional `suppliedPhotos` setting selects a recap section
-whose Agent News articles contribute validated photographs already present in their reports. Per-user preferences and schedules take precedence over defaults.
+Optional `tickers` provide an initial watchlist. An API `recap` registration supplies a default
+prompt, model entry, and delivery labels for a recap ID. Per-user preferences and recap editions
+take precedence over defaults.
 Keep API and client registrations aligned where both surfaces expose the same preference.
 
 ## Declarative definitions
@@ -352,9 +351,10 @@ Dates fall back through the configured fallback field to creation time.
 Fresh installations load `tools/dev/schema.sql` and the standard runtime grants.
 The baseline already includes these migrations. For an existing database with
 the ingestion, records and authoring migrations (including the baseline at
-`6835587`), first apply the [recap module migration](recap-modules-migration.md#up)
-if it is missing. Then apply the missing listing steps once, in the order below,
-before starting the combined API or operator copy helper. Run `psql -X -v
+`6835587`), first apply the additive recap module tables from
+[`tools/dev/schema.sql`](../tools/dev/schema.sql) if they are missing. Then
+apply the missing listing steps once, in the order below, before starting the
+combined API or operator copy helper. Run `psql -X -v
 ON_ERROR_STOP=1` as the schema owner in `tools/db/migrations/`. Supply
 `-v runtime_role="$GOODBRIEF_RUNTIME_ROLE"` for privileges files.
 
@@ -376,10 +376,10 @@ For a full reversal, roll back binding copies with `copyAdapterRecords`, stop
 writers and restore the earlier application. Apply the corresponding
 `.down.sql` files in reverse order, using a transaction for each copy
 migration. The copy down scripts refuse to discard active lineage or displaced
-live heads. To return to the pre-recap baseline, finish with the
-[recap downgrade](recap-modules-migration.md#compatibility-and-down) after
-exporting any required edition and revision history. An installation retaining
-the copy schema can stop after reversing steps 5 through 3.
+live heads. To return to the pre-recap baseline, drop `digests.modules_snapshot`,
+`recap_module_revisions`, `recap_modules` and `recap_editions` after exporting
+any required edition and revision history. An installation retaining the copy
+schema can stop after reversing steps 5 through 3.
 
 A re-pin selects new cache keys for pages and statistics. A binding revision advances
 in the same transaction as an issue-copy link, record or observation

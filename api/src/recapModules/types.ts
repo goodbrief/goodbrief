@@ -43,10 +43,6 @@ export interface EditionDraft { edition:EditionInput; modules:ModuleInput[] }
 export type Actor = "ui"|"migration"|"rollback"|`mcp:${string}`;
 export interface Revision { id:string; edition_id:string; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
 export type RecapItem = RecapArticle & { record_type?: "article"|"attachment"|"adapter_record"; record?:Record<string,unknown> };
-export interface LegacySeed {
-  sectionSnippets?:Record<string,{title:string;emoji?:string;placement?:Placement;snippet:string;mode?:"gallery"|"thumbnails"}>;
-  tickers?:TickerItem[]; editions?:Record<string,{label?:string;emoji?:string;schedule?:EditionInput["schedule"];defaultPrompt?:string}>;
-}
 export interface PreviewOptions { window?:{start:string;end:string}; draft?:EditionDraft }
 export type RecapErrorCode = "validation"|"not_found"|"conflict"|"limit";
 export class RecapModuleError extends Error {

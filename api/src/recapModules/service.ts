@@ -1,4 +1,4 @@
-import {ensureEditions} from "./preview.js";
+import { defaultEditions } from "./defaults.js";
 import type { Pool } from "pg";
 import { widgetSelectionForEdit } from "./widgetSelection.js";
 import { moduleTypeCatalog } from "./registry.js";
@@ -6,6 +6,15 @@ import { RecapStore, write, editionInput, moduleInput, conflict } from "./store.
 import { invalid, type Actor, type EditionInput, type ModuleInput, type RecapEdition, type RecapModule, type InputBinding, type WidgetConfig, type ImageSelector } from "./types.js";
 
 export const listModuleTypes=moduleTypeCatalog;
+async function ensureEditions(store: RecapStore) {
+  const existing = await store.editions();
+  if (existing.length) return existing;
+  for (const plan of defaultEditions()) {
+    const edition = await insertEdition(store, plan.edition, "migration");
+    for (const m of plan.modules) await insertModule(store, edition.id, m, "migration");
+  }
+  return store.editions();
+}
 export async function listEditions(uid: string) {
   const editions = await new RecapStore(uid).editions();
   if (editions.length) return editions;
@@ -140,4 +149,4 @@ export function rollback(uid:string,revisionId:string,actor:Actor){
     return s.audit(r.edition_id,r.module_id,"rollback_"+action,before,after,actor);
   });
 }
-export { previewEdition, importLegacy } from "./preview.js";
+export { previewEdition } from "./preview.js";

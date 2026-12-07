@@ -4,7 +4,6 @@ import { civilClock } from "../../api/src/lib/civilTime";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import type { DigestRunResponse } from "@/lib/api";
 import { errorMessage } from "@/lib/errorMessage";
-import { legacyRecapFor } from "@/adapters/registry";
 import CustomRecapDialog, { type CustomRecapRequest } from "./CustomRecapDialog";
 import { recapTitle, recapLabel, recapPreview } from "@/lib/recapPresentation";
 import { assertDigestRunSucceeded,digestRunIsPending } from "@/lib/api";
@@ -698,9 +697,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
             <h2 className="border-b border-border bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground sm:px-7">
               {formatDate(dayDigests[0].createdAt)}
             </h2>
-            {dayDigests.map((digest) => {
-              const LegacyIcon = legacyRecapFor(digest.digestType)?.Icon;
-              return (
+            {dayDigests.map((digest) => (
               <div
                 key={digest.id}
                 data-digest-id={digest.id}
@@ -713,8 +710,6 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                     <Headphones className="w-5 h-5 text-chart-2" />
                   ) : digest.customPrompt || digest.digestType.startsWith("custom") ? (
                     <MessageSquareText className="w-5 h-5 text-primary" />
-                  ) : LegacyIcon ? (
-                    <LegacyIcon className="w-5 h-5 text-chart-4" />
                   ) : digest.digestType === "morning" ? (
                     <Sunrise className="w-5 h-5 text-primary" />
                   ) : (
@@ -892,8 +887,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
                   )}
                 </div>
               </div>
-              );
-            })}
+            ))}
           </div>
         ))
       )}

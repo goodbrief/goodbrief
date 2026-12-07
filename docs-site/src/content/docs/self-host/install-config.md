@@ -164,8 +164,6 @@ Before setting `REQUIRE_ENCRYPTED_PROVIDER_KEYS=true` on an existing installatio
 | `X_CLIENT_ID_SECRET_REF` | — | api |
 | `X_CLIENT_SECRET_REF` | — | api |
 
-Before deploying the edition-only API and recap worker, run the migration job from the candidate API image. Review its dry run, apply the reviewed plan digest, then confirm that a fresh dry run reports zero profiles awaiting import. [Migration instructions](https://github.com/goodbrief/goodbrief/blob/main/docs/recap-modules-migration.md)
-
 ### Reader build
 
 Existing configurations can remove `VITE_SHARED_DOMAIN`. It had no effect on the reader.

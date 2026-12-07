@@ -21,7 +21,3 @@ export function crawlerUsesFirecrawl(config: Record<string, unknown>, feedType: 
 
 export const defaultTickers = adapters.flatMap(a => a.tickers ?? []);
 export const adapterRecaps = adapters.flatMap(a => a.recap ? [a.recap] : []);
-export const recapRules = adapters.flatMap(a => a.recapRules ?? []);
-
-const suppliedPhotoSources = adapters.flatMap(a => a.suppliedPhotos ? [a.suppliedPhotos] : []);
-export const suppliedPhotosFor = (section?: string) => suppliedPhotoSources.find(s => s.section === section);

@@ -27,17 +27,22 @@ import { digestsRoutes } from "../digests.js";
 import { callLLM } from "../../lib/llm.js";
 import { fetchRecapCandidates } from "../../lib/recapCandidates.js";
 import { resolveProcessingFailure } from "../../lib/processingFailures.js";
+import { listEditions, updateEdition } from "../../recapModules/service.js";
 
 describe.skipIf(!url)("test versus scheduled recap isolation with real PostgreSQL", () => {
   useBaselineDatabase(url, db => { state.pool = db; });
   beforeEach(async () => {
     vi.clearAllMocks(); state.cron=false;
-    state.prefs={recaps:{morning:{enabled:true,schedule:{hour:6,days:[]},deduplicate:true,emailEnabled:true},
-      evening:{enabled:true,schedule:{hour:17,days:[1,2,3,4,5]},deduplicate:true,emailEnabled:true}}};
+    state.prefs={};
     vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(new Date("2026-11-11T12:15:00Z"));
     state.sent.mockImplementation(async () => new Response('{"id":"mail"}',{status:200}));
     vi.stubGlobal("fetch",state.sent);
     await state.pool.query("TRUNCATE profiles,digests CASCADE; INSERT INTO profiles(user_id) VALUES('alice'),('bob')");
+    const editions=await listEditions("alice");
+    const morning=editions.find(e=>e.key==="morning")!;
+    const evening=editions.find(e=>e.key==="evening")!;
+    await updateEdition("alice",morning.id,{enabled:true,schedule:{hour:6,days:[]},deduplicate:true,email_enabled:true},morning.version,"ui");
+    await updateEdition("alice",evening.id,{enabled:true,schedule:{hour:17,days:[1,2,3,4,5]},deduplicate:true,email_enabled:true},evening.version,"ui");
     await state.pool.query(`INSERT INTO digests(user_id,digest_type,content,period_start,period_end,article_count,created_at)
       VALUES('alice','morning','{"text":"Real morning coverage"}','2026-11-10T16:00Z','2026-11-11T05:00Z',1,'2026-11-11T05:07Z')`);
   });
@@ -80,7 +85,7 @@ describe.skipIf(!url)("test versus scheduled recap isolation with real PostgreSQ
     ["Asia/Tokyo", "2026-11-11T08:00Z", "12 Nov 2026"],
   ])("publishes and mails the owner's due edition once with time_zone=%s", async (zone, cutoff, subjectDate) => {
     state.prefs.time_zone = zone;
-    state.prefs.recaps.morning.enabled = false;
+    await state.pool.query("UPDATE recap_editions SET enabled=false WHERE user_id='alice' AND key='morning'");
     vi.setSystemTime(new Date("2026-11-12T02:00Z"));
     state.cron = true;
     const result = await run({userId:"alice"});

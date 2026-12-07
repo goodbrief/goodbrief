@@ -13,6 +13,7 @@ import { feedsRoutes } from "../../routes/feeds.js";
 import { authRoutes } from "../../routes/auth.js";
 import { digestsRoutes } from "../../routes/digests.js";
 import { fetchStockData } from "../weather-stocks.js";
+import { createModule, listEditions } from "../../recapModules/service.js";
 
 const state = vi.hoisted(() => ({db:null as Pool|null}));
 vi.mock("../db.js",()=>({
@@ -182,8 +183,13 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
       const legacyTicker = {symbol: ticker.symbol, label: ticker.label};
       await seed(owner, {
         market_tickers: [{symbol: "OLD", label: "Old index"}],
-        recap_extras: {morning: {stocks: {enabled: true, tickers: "all", timeframe: "1w"}}},
       });
+      const morning = (await listEditions(owner)).find(e => e.key === "morning")!;
+      await createModule(owner, morning.id, {
+        key: "markets", title: "Markets", kind: "data_widget", renderer: "markets", placement: "after_body",
+        inputs: {sources: {}, claim: "shared", require_summary: false},
+        widget_config: {selection: "shared", tickers: [], timeframe: "1w", timeframe2: null},
+      }, "ui");
       const {version} = await call(owner, "recap_get_watchlist") as {version: string};
       const settings = tool === "recap_update_watchlist"
         ? {market_watchlist: {tickers: [ticker]}}

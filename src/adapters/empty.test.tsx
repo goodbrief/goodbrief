@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { AppRouteProvider } from "@/hooks/useAppRoute";
 import FeedSidebar from "@/components/FeedSidebar";
 import { DEFAULT_ORDER } from "@/components/NavCustomizer";
-import { defaultTickers, legacyRecaps, newsletterFor } from "./registry";
+import { defaultTickers, newsletterFor } from "./registry";
 
 vi.mock("./registered", () => ({ adapters: [] }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ signOut: vi.fn() }) }));
@@ -32,5 +32,4 @@ it("renders an unknown subtype as a normal newsletter and ignores stale sidebar 
   expect(DEFAULT_ORDER).toContain("newsletters");
   expect(newsletterFor(feed.feedSubtype)).toBeUndefined();
   expect(defaultTickers).toEqual([]);
-  expect(legacyRecaps).toEqual([]);
 });

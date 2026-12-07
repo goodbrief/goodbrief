@@ -1,4 +1,4 @@
-vi.mock("../../adapters/registered.js", () => ({ adapters: [{ suppliedPhotos: { section: "sample_gallery", fallbackTitle: "Photo" } }] }));
+vi.mock("../../adapters/registered.js", () => ({ adapters: [] }));
 import { describe, it, expect, vi } from "vitest";
 import {
   normalizeCitations,

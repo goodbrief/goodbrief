@@ -4,7 +4,7 @@ import { storiesRoutes } from "../routes/stories.js";
 import { controlOperations } from "../lib/mcpControlTools.js";
 import { libraryKinds } from "../lib/mcpLibraryResources.js";
 import { chronologicalSearchSql } from "../lib/articleSearch.js";
-import { adapterPrompts, adapterRecaps, articleFeedPredicate, crawlerFor, crawlerUsesFirecrawl, defaultTickers, newsletterFor, suppliedPhotosFor } from "./registry.js";
+import { adapterPrompts, adapterRecaps, articleFeedPredicate, crawlerFor, crawlerUsesFirecrawl, defaultTickers, newsletterFor } from "./registry.js";
 
 vi.mock("./registered.js", () => ({ adapters: [] }));
 describe("empty installation", () => {
@@ -26,7 +26,6 @@ describe("empty installation", () => {
     expect(newsletterFor("unknown")).toBeUndefined();
     expect(articleFeedPredicate).toBe("TRUE");
     expect(chronologicalSearchSql).toContain("a.user_id=$1 AND f.user_id=$1");
-    expect(suppliedPhotosFor("sample_gallery")).toBeUndefined();
     expect(defaultTickers).toEqual([]);
     expect(adapterPrompts).toEqual({});
     expect(adapterRecaps).toEqual([]);

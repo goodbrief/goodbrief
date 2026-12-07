@@ -1,14 +1,60 @@
 import type { Pool } from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PROMPTS } from "../lib/prompts.js";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
 const db=vi.hoisted(()=>({pool:null as Pool|null}));
 vi.mock("../lib/db.js",async importOriginal=>({...await importOriginal<typeof import("../lib/db.js")>(),getPool:()=>db.pool}));
+import { defaultEditions } from "./defaults.js";
 import * as svc from "./service.js";
+import { editionInput, moduleInput } from "./store.js";
 import { validateModule } from "./validate.js";
 
 const owner="fixture-owner",other="fixture-other";
 const prose={key:"sample",title:"Sample",kind:"prose",renderer:"prose_block"} as const;
+const expectedDefaultModules=(prompt:string)=>[
+  {
+    key:"main",title:"Main",emoji:null,kind:"prose",renderer:"prose_sections",enabled:true,position:0,placement:"body",
+    inputs:{sources:{},record_types:["article"],claim:"shared",require_summary:false},
+    prompt_snippet:prompt,always_include:false,image_selector:null,widget_config:null,custom_ref:null,
+  },
+  {
+    key:"youtube",title:"YouTube Episodes",emoji:"🎬",kind:"prose",renderer:"prose_block",enabled:true,position:1,placement:"after_body",
+    inputs:{sources:{feed_types:["youtube"]},claim:"shared"},
+    prompt_snippet:null,always_include:false,image_selector:null,widget_config:null,custom_ref:null,
+  },
+  {
+    key:"podcasts",title:"Podcast Episodes",emoji:"🎙️",kind:"prose",renderer:"prose_block",enabled:true,position:2,placement:"after_body",
+    inputs:{sources:{feed_types:["podcast"]},claim:"shared"},
+    prompt_snippet:null,always_include:false,image_selector:null,widget_config:null,custom_ref:null,
+  },
+  {
+    key:"predictions",title:"Prediction Markets",emoji:"📊",kind:"prose",renderer:"prose_block",enabled:true,position:3,placement:"after_body",
+    inputs:{sources:{feed_types:["polymarket"]},claim:"shared"},
+    prompt_snippet:null,always_include:false,image_selector:null,widget_config:null,custom_ref:null,
+  },
+  {
+    key:"cited_images",title:"Cited images",emoji:null,kind:"images",renderer:"image_gallery",enabled:true,position:4,placement:"body",
+    inputs:{sources:{},claim:"shared",record_types:["article"],require_summary:false},
+    prompt_snippet:null,always_include:false,
+    image_selector:{from:["article_image","content_images"],mode:"gallery",max_per_item:4,max_total:48,dedupe:"url",
+      filter:{field:"url",op:"contains",value:"/api/storage/cached-image/"}},
+    widget_config:null,custom_ref:null,
+  },
+];
+const expectedDefaultSnapshot={
+  evening:{
+    edition:{key:"evening",label:"Evening recap",enabled:true,schedule:{hour:17,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    modules:expectedDefaultModules(DEFAULT_PROMPTS.evening),
+  },
+  morning:{
+    edition:{key:"morning",label:"Morning briefing",enabled:true,schedule:{hour:7,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    modules:expectedDefaultModules(DEFAULT_PROMPTS.morning),
+  },
+};
 describe("configuration limits",()=>{
+  it("builds the default morning and evening edition plans",()=>{
+    expect(defaultEditions()).toEqual([expectedDefaultSnapshot.morning,expectedDefaultSnapshot.evening]);
+  });
   it("rejects oversized snippets and unknown properties",()=>{
     expect(()=>validateModule({...prose,prompt_snippet:"a".repeat(20001)})).toThrow();
     expect(()=>validateModule({...prose,user_id:other})).toThrow();
@@ -21,6 +67,60 @@ describe("configuration limits",()=>{
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner-bound recap service",()=>{
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL,pool=>{db.pool=pool;});
   beforeAll(async()=>{await db.pool.query("INSERT INTO profiles(user_id) VALUES($1),($2)",[owner,other]);});
+  it("provisions default morning and evening editions for a new account",async()=>{
+    const fresh="fixture-fresh";
+    await db.pool.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,'{}')",[fresh]);
+    const editions=await svc.listEditions(fresh);
+    expect(editions.map(e=>e.key)).toEqual(["evening","morning"]);
+    for(const edition of editions){
+      const modules=await svc.listModules(fresh,edition.id);
+      const expected=expectedDefaultSnapshot[edition.key as keyof typeof expectedDefaultSnapshot];
+      expect(editionInput(edition)).toEqual(expected.edition);
+      expect(modules.map(moduleInput)).toEqual(expected.modules);
+    }
+  });
+  it("leaves existing editions untouched including customized prompts, added modules and deleted editions",async()=>{
+    const existing="fixture-existing";
+    await db.pool.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,'{}')",[existing]);
+    const initial=await svc.listEditions(existing);
+    const morning=initial.find(e=>e.key==="morning")!;
+    const evening=initial.find(e=>e.key==="evening")!;
+    const [main]=await svc.listModules(existing,morning.id);
+    await svc.setPromptSnippet(existing,main.id,"Custom saved editorial prompt.","ui");
+    const extra=await svc.createModule(existing,morning.id,prose,"ui");
+    await svc.deleteEdition(existing,evening.id,"ui");
+    const revisionsBefore=(await db.pool.query("SELECT count(*)::int AS n FROM recap_module_revisions WHERE user_id=$1",[existing])).rows[0].n;
+    const listedAgain=await svc.listEditions(existing);
+    const listedThird=await svc.listEditions(existing);
+    expect(listedAgain.map(e=>e.key)).toEqual(["morning"]);
+    expect(listedThird).toEqual(listedAgain);
+    const modulesAfter=await svc.listModules(existing,morning.id);
+    expect(modulesAfter.find(m=>m.key==="main")?.prompt_snippet).toBe("Custom saved editorial prompt.");
+    expect(modulesAfter.some(m=>m.id===extra.id)).toBe(true);
+    const revisionsAfter=(await db.pool.query("SELECT count(*)::int AS n FROM recap_module_revisions WHERE user_id=$1",[existing])).rows[0].n;
+    expect(revisionsAfter).toBe(revisionsBefore);
+
+    const customOnly="fixture-custom-only";
+    await db.pool.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,'{}')",[customOnly]);
+    await db.pool.query("INSERT INTO recap_editions(user_id,key,label,enabled,email_enabled,deduplicate,period_mode) VALUES ($1,'weekly','Weekly',true,false,false,'default')",[customOnly]);
+    expect((await svc.listEditions(customOnly)).map(e=>e.key)).toEqual(["weekly"]);
+  });
+  it("does not create duplicates under concurrent or repeated listEditions calls",async()=>{
+    const concurrent="fixture-concurrent";
+    await db.pool.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,'{}')",[concurrent]);
+    const calls=await Promise.all([svc.listEditions(concurrent),svc.listEditions(concurrent),svc.listEditions(concurrent)]);
+    const again=await svc.listEditions(concurrent);
+    for(const editions of [...calls,again]){
+      expect(editions.map(e=>e.key)).toEqual(["evening","morning"]);
+      expect(editions.map(e=>e.id)).toEqual(again.map(e=>e.id));
+    }
+    const editionCount=(await db.pool.query("SELECT count(*)::int AS n FROM recap_editions WHERE user_id=$1",[concurrent])).rows[0].n;
+    const moduleCount=(await db.pool.query("SELECT count(*)::int AS n FROM recap_modules WHERE user_id=$1",[concurrent])).rows[0].n;
+    const revisionCount=(await db.pool.query("SELECT count(*)::int AS n FROM recap_module_revisions WHERE user_id=$1",[concurrent])).rows[0].n;
+    expect(editionCount).toBe(2);
+    expect(moduleCount).toBe(10);
+    expect(revisionCount).toBe(12);
+  });
   it("rejects foreign feed bindings, cross-owner reads and a stale edit",async()=>{
     const ed=await svc.createEdition(owner,{key:"owner",label:"Sample"},"ui");
     const mod=await svc.createModule(owner,ed.id,prose,"ui");

@@ -51,8 +51,3 @@ routes.delete("/modules/:id",async c=>c.json(await service.deleteModule(uid(c),c
 routes.get("/revisions",async c=>c.json(await service.listRevisions(uid(c),{editionId:c.req.query("edition_id"),moduleId:c.req.query("module_id"),cursor:c.req.query("cursor")})));
 routes.post("/revisions/:id/rollback",async c=>c.json(await service.rollback(uid(c),c.req.param("id"),"ui")));
 routes.post("/editions/:id/preview",async c=>c.json(await service.previewEdition(uid(c),c.req.param("id"),await body(c))));
-routes.post("/import-legacy",async c=>{
-  const {dry_run,seed}=await body(c);
-  if(typeof dry_run!=="boolean")invalid("dry_run is required");
-  return c.json(await service.importLegacy(uid(c),{dryRun:dry_run,seed}));
-});
