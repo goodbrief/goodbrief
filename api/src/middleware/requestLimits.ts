@@ -7,6 +7,7 @@ export function requestBodyLimit(path: string): number {
   // Apply the telemetry cap before the global middleware buffers a chunked
   // request; the route also enforces it when mounted alone in tests.
   if (path === "/api/security-reports/csp") return 16 * 1024;
+  if (path === "/api/public/enterprise-interest") return 8 * 1024;
   // Large modern uploads bypass the API via signed PUT. These are legacy
   // multipart exceptions, not permission to buffer unbounded JSON elsewhere.
   if (path === "/api/storage/upload") return 25 * 1024 * 1024 + 65536;

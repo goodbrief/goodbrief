@@ -291,6 +291,39 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
     }
+    .enterprise { border-top: 1px solid var(--rule); padding-block: clamp(2rem, 3.6vw, 3.4rem); }
+    .enterprise-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.25rem 2rem; padding: clamp(1.35rem, 2.5vw, 2rem); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); }
+    .enterprise-copy h2 { font-size: clamp(1.55rem, 2.3vw, 2.05rem); line-height: 1.15; letter-spacing: -.035em; }
+    .enterprise-copy p { color: var(--muted); margin-top: .45rem; font-size: .96rem; max-width: 52ch; }
+    .enterprise-card .button { min-height: 2.75rem; flex: none; }
+    .enterprise-noscript { color: var(--muted); font-size: .88rem; }
+    .ei-dialog { width: min(32rem, calc(100vw - 1.5rem)); max-width: 100%; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); box-shadow: 0 18px 42px -18px #0f121880; }
+    .ei-dialog::backdrop { background: rgb(15 18 24 / .58); }
+    .ei-box { position: relative; padding: 1.25rem 1.35rem 1.35rem; }
+    .ei-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: .9rem; }
+    .ei-head h2 { font-size: clamp(1.35rem, 2.2vw, 1.65rem); line-height: 1.18; letter-spacing: -.03em; }
+    .ei-close { display: grid; place-items: center; flex: none; min-width: 2.75rem; min-height: 2.75rem; margin: -.35rem -.45rem 0 0; border: 1px solid transparent; border-radius: .45rem; background: transparent; color: var(--muted); font-size: 1.35rem; line-height: 1; }
+    .ei-close:hover { color: var(--ink); border-color: var(--rule); background: var(--side); }
+    .ei-form { display: grid; gap: .8rem; }
+    .ei-field { display: grid; gap: .3rem; }
+    .ei-field label { font-size: .86rem; font-weight: 600; }
+    .ei-field input, .ei-field textarea { width: 100%; min-height: 2.75rem; padding: .55rem .72rem; border: 1px solid var(--rule); border-radius: .45rem; background: var(--paper); color: var(--ink); font: inherit; }
+    .ei-field textarea { min-height: 6.5rem; resize: vertical; }
+    .ei-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .ei-consent { font-size: .8rem; color: var(--muted); }
+    .ei-error { padding: .6rem .75rem; border: 1px solid var(--rust); border-radius: .45rem; background: var(--wash); color: var(--rust); font-size: .86rem; }
+    .ei-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-top: .2rem; }
+    .ei-actions .button { min-height: 2.75rem; justify-content: center; }
+    .ei-actions .button:disabled { opacity: .65; cursor: progress; }
+    .ei-success { display: grid; gap: .75rem; padding-top: .25rem; }
+    .ei-success p { color: var(--muted); }
+    .ei-success p:first-child { color: var(--ink); font-weight: 600; }
+    .ei-success .button { justify-self: start; min-height: 2.75rem; }
+    @media (max-width: 759px) {
+      .enterprise-card { align-items: stretch; }
+      .enterprise-card .button, .ei-actions .button { width: 100%; justify-content: center; }
+      .ei-box { padding: 1.05rem; }
+    }
   </style>
   <script src="/open-source/landing.js" defer></script>
 </head>
@@ -540,6 +573,56 @@
       <section><h2>Why it exists</h2><p>Following hundreds of feeds, reading newsletters and listening to hours of podcasts can take more time than acting on what you learn. GoodBrief reads and listens for you, then puts the findings in one brief. Each claim links to its source, so you can open the original when a detail matters.</p></section>
       <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. GoodBrief runs on Google Cloud, and a step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a> is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
     </div>
+    <section class="enterprise" aria-labelledby="enterprise-title">
+      <div class="enterprise-card">
+        <div class="enterprise-copy">
+          <h2 id="enterprise-title">Your own news signal pipeline, built for your team.</h2>
+          <p>We set GoodBrief up on your sources, rules and channels.</p>
+        </div>
+        <button type="button" class="button primary" id="enterprise-open" hidden>Talk to us</button>
+        <noscript><p class="enterprise-noscript">Enable JavaScript to open the enterprise inquiry form.</p></noscript>
+      </div>
+    </section>
+    <dialog class="ei-dialog" id="enterprise-dialog" aria-labelledby="enterprise-dialog-title">
+      <div class="ei-box">
+        <div class="ei-head">
+          <h2 id="enterprise-dialog-title">Your own news signal pipeline, built for your team.</h2>
+          <button type="button" class="ei-close" id="enterprise-close" aria-label="Close dialog">×</button>
+        </div>
+        <form class="ei-form" id="enterprise-form" data-endpoint="https://api-app.goodbrief.co/api/public/enterprise-interest" novalidate>
+          <div class="ei-field">
+            <label for="ei-name">Name</label>
+            <input id="ei-name" name="name" type="text" required maxlength="100" autocomplete="name">
+          </div>
+          <div class="ei-field">
+            <label for="ei-email">Work email</label>
+            <input id="ei-email" name="email" type="email" required maxlength="254" autocomplete="email">
+          </div>
+          <div class="ei-field">
+            <label for="ei-company">Company</label>
+            <input id="ei-company" name="company" type="text" required maxlength="150" autocomplete="organization">
+          </div>
+          <div class="ei-field">
+            <label for="ei-message">Describe your use case</label>
+            <textarea id="ei-message" name="message" rows="4" required maxlength="2000"></textarea>
+          </div>
+          <div class="ei-hp" aria-hidden="true">
+            <label for="ei-website">Website</label>
+            <input id="ei-website" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+          <p class="ei-consent">Your details are used only to reply to this request.</p>
+          <p class="ei-error" id="ei-error" role="alert" hidden></p>
+          <div class="ei-actions">
+            <button type="submit" class="button primary" id="ei-submit">Send message</button>
+          </div>
+        </form>
+        <div class="ei-success" id="enterprise-success" tabindex="-1" role="status" hidden>
+          <p>Thanks, we will reply by email.</p>
+          <p>We received your message and will follow up shortly.</p>
+          <button type="button" class="button" id="enterprise-done">Close</button>
+        </div>
+      </div>
+    </dialog>
     <section class="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Frequently asked questions</h2>
       <div>

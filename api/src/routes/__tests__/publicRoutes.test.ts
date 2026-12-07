@@ -17,6 +17,7 @@ const publicRoutes = new Set([
   "POST /api/auth/deny/:token",
   "POST /api/content/newsletter",
   "POST /api/security-reports/csp",
+  "POST /api/public/enterprise-interest",
   "POST /api/auth/security/passkeys/authenticate/options",
   "POST /api/auth/security/passkeys/authenticate/verify",
   "GET /.well-known/oauth-authorization-server",

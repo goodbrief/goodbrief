@@ -11,6 +11,14 @@ describe("request safety budgets", () => {
   it("retains explicit multipart limits but never allows 100 MB through API JSON", () => {
     expect(requestBodyLimit("/api/storage/upload")).toBeGreaterThan(25 * 1024 * 1024);
     expect(requestBodyLimit("/api/articles/x/attachments/upload-url")).toBe(4 * 1024 * 1024);
+    expect(requestBodyLimit("/api/public/enterprise-interest")).toBe(8 * 1024);
+  });
+  it("rejects oversized chunked enterprise interest bodies at the global boundary", async () => {
+    const app = new Hono(); app.use("*", requestLimits);
+    app.post("/api/public/enterprise-interest", c => c.json({ ok: true }));
+    const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(8 * 1024 + 1)); c.close(); } });
+    const response = await app.fetch(new Request("http://test/api/public/enterprise-interest", { method: "POST", body, duplex: "half" } as RequestInit));
+    expect(response.status).toBe(413);
   });
   it("rejects oversized chunked authentication bodies at the global boundary", async () => {
     const app = new Hono(); app.use("*", requestLimits);

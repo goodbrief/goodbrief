@@ -167,3 +167,147 @@
   controls.hidden = false;
   demo.classList.add('enhanced');
 })();
+
+(function () {
+  'use strict';
+
+  const openBtn = document.getElementById('enterprise-open');
+  const dialog = document.getElementById('enterprise-dialog');
+  const closeBtn = document.getElementById('enterprise-close');
+  const form = document.getElementById('enterprise-form');
+  const errorEl = document.getElementById('ei-error');
+  const submitBtn = document.getElementById('ei-submit');
+  const successEl = document.getElementById('enterprise-success');
+  const doneBtn = document.getElementById('enterprise-done');
+  if (!openBtn || !dialog || !closeBtn || !form || !errorEl || !submitBtn || !successEl || !doneBtn) return;
+  if (typeof dialog.showModal !== 'function') return;
+
+  const nameInput = form.elements.namedItem('name');
+  const emailInput = form.elements.namedItem('email');
+  const companyInput = form.elements.namedItem('company');
+  const messageInput = form.elements.namedItem('message');
+  const websiteInput = form.elements.namedItem('website');
+  const submitLabel = submitBtn.textContent;
+  let openedAt = 0;
+
+  function showError(message) {
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+
+  function clearError() {
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+  }
+
+  openBtn.hidden = false;
+
+  openBtn.addEventListener('click', () => {
+    clearError();
+    form.hidden = false;
+    successEl.hidden = true;
+    submitBtn.disabled = false;
+    submitBtn.textContent = submitLabel;
+    openedAt = Date.now();
+    dialog.showModal();
+    if (nameInput) nameInput.focus();
+  });
+
+  closeBtn.addEventListener('click', () => dialog.close());
+  doneBtn.addEventListener('click', () => dialog.close());
+
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(
+      dialog.querySelectorAll('button:not([disabled]):not([hidden]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled])')
+    ).filter(el => el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+
+  dialog.addEventListener('close', () => {
+    openBtn.focus();
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    clearError();
+
+    const name = nameInput ? nameInput.value.trim() : '';
+    const email = emailInput ? emailInput.value.trim() : '';
+    const company = companyInput ? companyInput.value.trim() : '';
+    const message = messageInput ? messageInput.value.trim() : '';
+    const website = websiteInput ? websiteInput.value : '';
+
+    if (!name) {
+      showError('Please enter your name.');
+      if (nameInput) nameInput.focus();
+      return;
+    }
+    if (!email || (emailInput && !emailInput.checkValidity())) {
+      showError('Please enter a valid work email address.');
+      if (emailInput) emailInput.focus();
+      return;
+    }
+    if (!company) {
+      showError('Please enter your company.');
+      if (companyInput) companyInput.focus();
+      return;
+    }
+    if (!message) {
+      showError('Please describe your use case.');
+      if (messageInput) messageInput.focus();
+      return;
+    }
+
+    const endpoint = form.dataset.endpoint;
+    if (!endpoint) {
+      showError('This form is not available right now.');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending…';
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ name, email, company, message, website, openedAt }),
+      });
+      if (response.ok) {
+        form.reset();
+        form.hidden = true;
+        successEl.hidden = false;
+        doneBtn.focus();
+        return;
+      }
+      let messageText = 'Could not send your message right now. Please try again later.';
+      try {
+        const data = await response.json();
+        if (data && typeof data.error === 'string' && data.error.trim()) {
+          messageText = data.error;
+        }
+      } catch {
+        // Keep the generic error message when the response body is not JSON.
+      }
+      showError(messageText);
+    } catch {
+      showError('Could not reach the server. Please check your connection and try again.');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = submitLabel;
+    }
+  });
+})();

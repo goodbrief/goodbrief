@@ -8,6 +8,7 @@ export const CORS_POLICY = {
 };
 
 export const DEFAULT_PUBLIC_API_ORIGIN = "https://api-app.goodbrief.co";
+export const DEFAULT_MARKETING_ORIGIN = "https://goodbrief.co";
 const dnsLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const dnsHost = new RegExp(`^(?:${dnsLabel}\\.)*${dnsLabel}$`, "i");
 const loopbacks = ["localhost", "127.0.0.1", "[::1]"];
@@ -67,6 +68,10 @@ export function readerOrigins(): string[] {
   const extra = process.env.ADDITIONAL_READER_ORIGINS;
   return [readerOrigin(), ...(extra ? extra.split(",").map(value =>
     validateOrigin("ADDITIONAL_READER_ORIGINS", value.trim())) : [])];
+}
+
+export function marketingOrigin(): string {
+  return setting("MARKETING_ORIGIN", DEFAULT_MARKETING_ORIGIN);
 }
 
 export function webauthnConfig() {

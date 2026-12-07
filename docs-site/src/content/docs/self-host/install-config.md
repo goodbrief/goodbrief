@@ -101,6 +101,7 @@ These are the installation settings recognized by the renderer. Rows marked “E
 | `API_BASE_URL` | — | api, recap-job |
 | `PUBLIC_API_BASE` | `API_BASE_URL`, else the delivery fallback | api, recap-job |
 | `CLOUD_RUN_API_URL` | — | api |
+| `MARKETING_ORIGIN` | Hosted marketing origin | api |
 
 ### Mail
 
@@ -110,6 +111,7 @@ These are the installation settings recognized by the renderer. Rows marked “E
 | `INBOUND_EMAIL_DOMAIN` | `DEFAULT_NEWSLETTER_DOMAIN` | api |
 | `ADMIN_ALERT_EMAIL` | — | api, recap-job |
 | `SIGNUP_APPROVAL_EMAIL` | — | api |
+| `ENTERPRISE_INTEREST_EMAIL` | — | api |
 | `SIGNUP_DECISION_KEY_SECRET_REF` | — | api |
 | `RESEND_API_KEY_SECRET_REF` | — | api, recap-job |
 | `RESEND_WEBHOOK_SECRET_REF` | — | api |

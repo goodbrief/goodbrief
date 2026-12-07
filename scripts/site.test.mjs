@@ -10,10 +10,13 @@ import { promisify } from "node:util";
 const SITE = new URL("../site/", import.meta.url).pathname;
 const read = (p) => readFileSync(join(SITE, p), "utf8");
 const DOCS = "https://docs.goodbrief.co";
+// The enterprise form's one network call goes to the API origin (and the CSP allows only that).
+const API = "https://api-app.goodbrief.co";
 const ALLOWED_ORIGINS = new Set([
   "https://goodbrief.co",
   DOCS,
   "https://github.com",
+  API,
 ]);
 // Vocabulary identifiers that browsers never fetch.
 const VOCABULARY = new Set(["https://schema.org", "http://www.w3.org"]);
@@ -21,7 +24,7 @@ const EXPECTED_FILES = [
   "README.md", "_headers", "_redirects", "home.html", "llms.txt", "og.png",
   "open-source/landing.js", "robots.txt", "sitemap.xml",
 ];
-const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src ${API}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 function files(dir = SITE) {
   return readdirSync(dir).flatMap((name) => {
@@ -106,7 +109,8 @@ test("security headers are strict and leak nothing", () => {
   assert.equal(headers["content-security-policy"], CSP);
   assert.equal(headers["x-content-type-options"], "nosniff");
   assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin");
-  assert.doesNotMatch(text, /https?:|report-uri|report-to|@/i);
+  assert.deepEqual([...text.matchAll(/https?:[^\s;]*/g)].map((m) => m[0]), [API]);
+  assert.doesNotMatch(text, /report-uri|report-to|@/i);
 });
 
 test("page and script reference only allowed origins and make no network calls", () => {
@@ -116,7 +120,10 @@ test("page and script reference only allowed origins and make no network calls",
       const origin = new URL(m[0]).origin;
       assert.ok(ALLOWED_ORIGINS.has(origin) || VOCABULARY.has(origin), `${file}: unexpected origin ${origin}`);
     }
-    assert.doesNotMatch(text, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|gtag|googletagmanager|analytics/i, file);
+    assert.doesNotMatch(text, /XMLHttpRequest|sendBeacon|WebSocket|gtag|googletagmanager|analytics/i, file);
+    // The only network call is the enterprise form's POST to the API endpoint.
+    const calls = text.match(/\bfetch\s*\(/g) || [];
+    assert.equal(calls.length, file === "open-source/landing.js" ? 1 : 0, file);
     assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, `${file}: no email addresses`);
   }
   assert.match(read("home.html"), /<script src="\/open-source\/landing\.js"/);
@@ -147,7 +154,7 @@ test("llms.txt links to the docs index", () => {
 
 test("site files omit hosted app references", () => {
   for (const file of files().filter((f) => !f.endsWith(".png"))) {
-    assert.doesNotMatch(read(file), /app\.goodbrief\.co|hosted\s+app|invite[-\s]only/i, file);
+    assert.doesNotMatch(read(file), /(?<![\w-])app\.goodbrief\.co|hosted\s+app|invite[-\s]only/i, file);
   }
 });
 
@@ -170,4 +177,16 @@ test("share image is a 1200 by 630 PNG", () => {
   assert.equal(png.toString("ascii", 12, 16), "IHDR");
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
+});
+
+test("enterprise form is labelled, capped and carries no recipient", () => {
+  const html = read("home.html");
+  assert.match(html, /<dialog[^>]*aria-labelledby=/);
+  assert.ok(html.includes(`data-endpoint="${API}/api/public/enterprise-interest"`));
+  for (const field of ["name", "email", "company", "message"]) {
+    assert.match(html, new RegExp(`<label[^>]*for="ei-${field}"`), field);
+  }
+  assert.match(html, /<textarea[^>]*maxlength="2000"/);
+  assert.match(html, /name="website"[^>]*tabindex="-1"/);
+  assert.match(html, /used only to reply/i);
 });

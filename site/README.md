@@ -11,7 +11,7 @@ this README, plus `public/favicon.ico`:
 | File | Purpose |
 | --- | --- |
 | `home.html` | The page, served at `/` |
-| `open-source/landing.js` | The interactive demo, the only script |
+| `open-source/landing.js` | The interactive demo and the enterprise form, the only script |
 | `og.png` | Share image (1200 × 630) |
 | `_headers` | Security headers, including the Content Security Policy |
 | `_redirects` | A 200 rule per served file, legacy paths and docs redirects |
@@ -19,8 +19,11 @@ this README, plus `public/favicon.ico`:
 
 ## Rules
 
-- Keep static, dependency-free files with no analytics, third-party origins or
-  network calls. A new served file needs a 200 rule in `_redirects` and an entry
+- Keep static, dependency-free files with no analytics or third-party origins.
+  The only network call is the enterprise form's POST to the API
+  (`data-endpoint`), which the CSP `connect-src` allows and nothing else. The
+  recipient address and mail key are API settings and never appear here; see
+  [docs/enterprise-interest.md](../docs/enterprise-interest.md). A new served file needs a 200 rule in `_redirects` and an entry
   in `scripts/site.test.mjs`. Run `node --test scripts/site.test.mjs`.
 - Update this page in the same PR as any user-visible feature change (see
   [AGENTS.md](../AGENTS.md)). Demo labels must match the app's current labels,

@@ -1,16 +1,20 @@
 # Handoff
 
-Branch docs/ruleset-merge-method starts at 501699b2 (main after site/ became
-the complete and only source of the marketing page).
+Branch feat/enterprise-interest starts at 28261f1b (main after the ruleset note).
+It adds an enterprise-interest card and a native dialog inquiry form to
+site/home.html and site/open-source/landing.js, and the public endpoint
+POST /api/public/enterprise-interest that mails each submission through Resend.
+Details are in docs/enterprise-interest.md.
 
-docs/github-settings.md now records the default-branch ruleset as applied:
-rebase is the only allowed merge method, which is how GitHub evaluates an
-approved fast-forward of the exact PR head, and admins can bypass only
-through a pull request. Web merge buttons stay unused.
+The route accepts text/plain or JSON up to 8 KiB, allows only the marketing origin
+(and its www host) or a reader origin, validates and length-caps every field, and
+ignores honeypot or too-fast submissions without mailing. Rate limits are in-process,
+per hashed caller and global. Without RESEND_API_KEY or ENTERPRISE_INTEREST_EMAIL it
+returns 503. It sends one email with reply_to and no auto-reply, stores nothing and
+logs no submitter data. Global CORS and the edge preflight policy are unchanged.
 
-Main state: AGENTS.md holds the docs ownership map and upkeep rules, the
-Markdown link check and scripts/site.test.mjs run in Application checks, and
-site/ is deployed by the operator's release from the pinned public commit.
+site/_headers now allows connect-src to the API origin only, and scripts/site.test.mjs
+pins that single call. The recipient comes from the private hosting layer, which also
+maps the sender placeholder for the new route file.
 
-Verification for this branch is in its pull request. Next: review, CI and
-fast-forward landing.
+Next: CI, fast-forward landing, then the private pin and release.

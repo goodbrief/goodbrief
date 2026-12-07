@@ -79,6 +79,7 @@ function assertRuntime(raw, profile) {
     assert.equal(origins.podcastApiOrigin(), destinations.deliveryApiOrigin);
     assert.deepEqual(origins.readerOrigins(), [settings.APP_ORIGIN, ...(settings.ADDITIONAL_READER_ORIGINS
       ? settings.ADDITIONAL_READER_ORIGINS.split(',').map(x => x.trim()) : [])]);
+    assert.equal(origins.marketingOrigin(), settings.MARKETING_ORIGIN);
     assert.equal(origins.webauthnConfig().rpID, settings.WEBAUTHN_RP_ID);
     assert.equal(corsOrigin(settings.APP_ORIGIN), settings.APP_ORIGIN);
     assert.equal(corsOrigin(settings.APP_ORIGIN + '.example.com'), null);
@@ -96,7 +97,7 @@ test('schema defaults match runtime defaults with an empty environment', () => {
     assert.equal(origins.publicApiOrigin(), 'http://localhost:8080');
     assert.equal(origins.publicAppOrigin(), 'http://localhost:8080');
     assert.equal(settings.API_BASE_URL, undefined);
-    for (const name of ['GCP_PROJECT', 'CLOUD_RUN_API_URL', 'AUTH_RECOVERY_KMS_KEY', 'ADMIN_ALERT_EMAIL', 'SIGNUP_APPROVAL_EMAIL']) {
+    for (const name of ['GCP_PROJECT', 'CLOUD_RUN_API_URL', 'AUTH_RECOVERY_KMS_KEY', 'ADMIN_ALERT_EMAIL', 'SIGNUP_APPROVAL_EMAIL', 'ENTERPRISE_INTEREST_EMAIL']) {
       assert.equal(settings[name], undefined);
       assert.throws(() => requiredEnv(name), new RegExp(name));
     }

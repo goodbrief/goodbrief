@@ -30,3 +30,9 @@ Firebase handles email verification independently of Resend. A verified signup s
 For signup review mail, mount an independent secret with at least 32 random bytes through `SIGNUP_DECISION_KEY_SECRET_REF`. Use the same version across API instances. Keep that version until all pending mail attempts finish or expire so retried messages retain their original links.
 
 In production the API reads the optional Resend key from its Secret Manager mount. A failed read of a configured mount requires operator attention. See the [Google Cloud architecture](/self-host/architecture/) and the [self-host setup tracker](https://github.com/goodbrief/goodbrief/issues/39).
+
+## Enterprise interest mail
+
+The marketing page's enterprise inquiry form posts to `POST /api/public/enterprise-interest`. To deliver submissions, configure both `RESEND_API_KEY` (via `RESEND_API_KEY_SECRET_REF` in production) and `ENTERPRISE_INTEREST_EMAIL` on the API service. Set `MARKETING_ORIGIN` if your marketing site runs on a different HTTPS origin than the default.
+
+If either the Resend key or `ENTERPRISE_INTEREST_EMAIL` is unset, the endpoint returns HTTP `503` without storing or logging the submitted fields and emits one bounded operator notice. Submissions are forwarded directly to `ENTERPRISE_INTEREST_EMAIL` with `reply_to` set to the submitter's address; no auto-reply is sent and no database records are written.
