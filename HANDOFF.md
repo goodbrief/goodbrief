@@ -1,26 +1,27 @@
 # Handoff
 
-Main is at fcaa283a. That tip includes #162, which retired the finished
-one-off migration tools and unused verifiers and added a documented
-public operator command at dist/scripts/migrateProviderKeys.js for
-leftover provider-key migration.
+Main is at 2de87bf. It removes the legacy recap import: a new account
+gets the default morning and evening editions from
+api/src/recapModules/defaults.ts, and the converter, the import-legacy
+endpoint, migrateLegacyRecaps, prompt-diff and the migration doc are
+gone. It also removes the dead adapter hooks recapRules,
+suppliedPhotos and the frontend legacyRecap, so adapters no longer
+accept them. The API adapter field recap (adapterRecaps) has no
+implementer here but still feeds default prompts, models, the TTS
+intro and two labels, so it stays.
 
-The settings-cleanup tool, the adapter-copy CLI and rehearsal script,
-and the unused verifier scripts were removed. The live recap import
-path, the provider-key helper, the copy engine, and every database
-down migration remain. HANDOFF was not rewritten in #162.
+Kept on purpose: the guards in api/src/lib/preferenceFields.ts and
+keySettings.ts that reject or strip the stale recaps and recap_extras
+preference keys, and their types, until a data migration clears the
+stored keys. Then remove the guards in the same PR.
 
-Carried state: reviewed security updates from #159; set-based listing
-re-pin with operator migration
+Carried state: set-based listing re-pin with operator migration
 tools/db/migrations/adapter-listing-repin-fast.up.sql; site/ is the
-only marketing-page source, with a hashed landing.js URL and
-revalidate Cache-Control; the enterprise-interest form and Markdown
-link checks are in tree.
+only marketing-page source with a hashed landing.js URL; the
+enterprise-interest form and Markdown link checks are in tree.
 
-This tip is not pinned and not released. It goes out with the next
-release.
-
-Open work in this repo: issue #39 (self-host install on a separate
-Google Cloud project).
+No public issues are open. #152 closed as completed; #39 (self-host
+install on a separate project) was closed as not planned on
+7 December 2026.
 
 This checkpoint describes main. It is not a release instruction.
