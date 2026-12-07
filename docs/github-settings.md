@@ -16,7 +16,9 @@ Intended settings for `goodbrief/goodbrief`:
   non-fast-forward pushes, requires linear history, requires a pull request
   before changes reach `main`, and requires the `application` check from
   **Application checks** (which itself requires the **Privacy checks** job to
-  succeed).
+  succeed). The only allowed merge method is rebase, which is how GitHub
+  evaluates a fast-forward of the exact PR head. Admins can bypass the ruleset
+  only through a pull request, never with a direct push.
 - **Landing.** Land changes on `main` only via an approved fast-forward of the
   exact green PR head (see [session-workflow.md](session-workflow.md)). Do not
   use GitHub's web squash, merge or rebase buttons.

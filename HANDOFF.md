@@ -1,21 +1,16 @@
 # Handoff
 
-Branch site/single-landing-source starts at 0aadad8e (main after the
-repository hygiene and doc ownership change).
+Branch docs/ruleset-merge-method starts at 501699b2 (main after site/ became
+the complete and only source of the marketing page).
 
-site/ is now the complete and only source of the marketing page. It holds
-home.html (renamed from index.html), the demo script, the share image,
-_headers, _redirects, robots.txt, sitemap.xml and llms.txt. The deployed tree
-is site/ without its README plus public/favicon.ico. The operator's release
-deploys it from the pinned public commit, in the same release as the reader.
+docs/github-settings.md now records the default-branch ruleset as applied:
+rebase is the only allowed merge method, which is how GitHub evaluates an
+approved fast-forward of the exact PR head, and admins can bypass only
+through a pull request. Web merge buttons stay unused.
 
-scripts/site.test.mjs checks the served file set, a 200 rule per file, the
-legacy and docs redirects, strict security headers, allowed origins with no
-network calls, robots, sitemap, llms.txt and the share image. It runs in
-Application checks next to the Markdown link check.
+Main state: AGENTS.md holds the docs ownership map and upkeep rules, the
+Markdown link check and scripts/site.test.mjs run in Application checks, and
+site/ is deployed by the operator's release from the pinned public commit.
 
-AGENTS.md names site/ as the only landing source. Every user-visible feature
-change updates site/ in the same PR.
-
-Verification for this branch is in its pull request. Next: review, CI on the
-reconciled head, then fast-forward landing and the operator release.
+Verification for this branch is in its pull request. Next: review, CI and
+fast-forward landing.
