@@ -37,7 +37,7 @@ export default function McpSettings({ open, onClose, onBack }: Props) {
   const load = async () => {
     setLoading(true);
     try { setStatus(await fetchMcpStatus()); }
-    catch (err: unknown) { toast({ title: "Could not load AI Connections", description: errorMessage(err), variant: "destructive" }); }
+    catch (err: unknown) { toast({ title: "Could not load AI assistants", description: errorMessage(err), variant: "destructive" }); }
     finally { setLoading(false); }
   };
   useEffect(() => { if (open) void load(); }, [open]);

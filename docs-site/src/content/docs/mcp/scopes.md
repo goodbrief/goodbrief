@@ -1,7 +1,7 @@
 ---
 title: "What can my MCP client read or change?"
 description: "Understand all five OAuth read scopes, seven editing categories and combined grants."
-answer: "MCP connections start read-only and act on the signed-in user’s records. You can authorize editing categories per client, grant settings reads separately and revoke the connection in AI Connections."
+answer: "MCP connections start read-only and act on the signed-in user’s records. You can authorize editing categories per client, grant settings reads separately and revoke the connection in Settings → Connections → AI assistants."
 ---
 
 | Read scope | Visible records |

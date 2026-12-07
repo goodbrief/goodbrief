@@ -3,7 +3,7 @@ title: "Connect Codex CLI"
 description: "Use the remote MCP server entry in Codex and complete PKCE login."
 ---
 
-Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
+Replace the example URL below with the server URL shown in [AI assistants](/mcp/connect/).
 
 In `~/.codex/config.toml`, add the HTTP server:
 

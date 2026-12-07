@@ -1,19 +1,22 @@
-# Repository setup at launch
+# Repository settings
 
-- Enable issues and the issue templates. Disable the wiki and projects.
-- Enable private vulnerability reporting and confirm the form opens. Confirm
-  the fallback security mailbox and maintainers team in CODEOWNERS are reachable.
-- Enable secret scanning, push protection, the dependency graph, Dependabot
-  alerts and security updates. Review dependency changes before merging.
-- Protect the default branch with a ruleset. Restrict pushes and merges to
-  maintainers, block force pushes and deletions, and require reviewed checks.
-- Give Actions a read-only default token and require approval for all outside
-  collaborators’ fork workflow runs. Keep secrets out of fork jobs.
-- Restrict pull requests to collaborators where supported. In the interim,
-  maintainers close external pull requests and direct contributors to Issues.
+Intended settings for `goodbrief/goodbrief`:
 
-Require the **Privacy checks** job from **Application checks** in the default
-branch ruleset. It scans the checkout and the full PR base-to-head commit
-range, including commit identities. Pushes to the default branch use the
-before-to-after range. The job runs with read-only access and uses the public
-rules. Keep optional local deny files outside GitHub.
+- **Features.** Issues on with issue templates; blank issues off. Wiki, projects
+  and discussions off. External pull requests are closed and redirected to
+  Issues.
+- **Security.** Private vulnerability reporting on. Secret scanning and push
+  protection on. Dependabot alerts and security updates on, grouped by
+  `.github/dependabot.yml`; Dependabot version updates off.
+- **Branches.** Automatic deletion of head branches on.
+- **Actions.** Default workflow token read-only. Full-length commit SHA pinning
+  required for all actions. Fork pull request workflows require maintainer
+  approval.
+- **Default-branch ruleset (`main`).** Blocks branch deletion and
+  non-fast-forward pushes, requires linear history, requires a pull request
+  before changes reach `main`, and requires the `application` check from
+  **Application checks** (which itself requires the **Privacy checks** job to
+  succeed).
+- **Landing.** Land changes on `main` only via an approved fast-forward of the
+  exact green PR head (see [session-workflow.md](session-workflow.md)). Do not
+  use GitHub's web squash, merge or rebase buttons.

@@ -10,7 +10,12 @@
   <meta property="og:title" content="GoodBrief – the signals that matter to you, from every source you follow">
   <meta property="og:description" content="A cited brief of the signals that matter to you, from the sources you follow. Check the evidence, or give an agent access to the same library.">
   <meta property="og:url" content="https://goodbrief.co/">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://goodbrief.co/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://goodbrief.co/og.png">
   <meta name="twitter:title" content="GoodBrief – the signals that matter to you, from every source you follow">
   <link rel="icon" href="/favicon.ico">
   <script type="application/ld+json">
@@ -80,7 +85,7 @@
           "name": "Can I run GoodBrief myself?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "GoodBrief runs on Google Cloud, and a guided Google Cloud setup is being documented. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license."
+            "text": "GoodBrief runs on Google Cloud, and a step-by-step Google Cloud install guide is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license."
           }
         }
       ]
@@ -423,7 +428,7 @@
               </div>
               <div class="panel" id="panel-recap" hidden>
                 <div class="workspace-content">
-                  <span class="kicker">Settings / Recurring briefings</span><h3>Veyrill financing review</h3><span class="tag">Weekly edition</span>
+                  <span class="kicker">Settings / Recaps</span><h3>Veyrill financing review</h3><span class="tag">Weekly edition</span>
                   <div class="field"><strong>Editorial prompt</strong>What changed this week in Veyrill’s grid connection or its ability to secure financing by June 30?</div>
                   <label>Publish every <select id="weekday"><option>Friday</option><option>Monday</option><option>Wednesday</option></select> at 08:00</label>
                   <hr><p id="schedule-preview" class="meta" aria-live="polite">Delivery every Friday at 08:00 in your local time.</p>
@@ -471,7 +476,7 @@
               </div>
               <div class="panel" id="panel-grants" hidden>
                 <div class="workspace-content">
-                  <span class="kicker">AI Connections / Browser consent</span><h3>Quillbay research desk</h3><span class="meta">Choose how this MCP client can use the project library.</span>
+                  <span class="kicker">AI assistants / Browser consent</span><h3>Quillbay research desk</h3><span class="meta">Choose how this MCP client can use the project library.</span>
                   <div class="field"><strong>Requested read scope</strong>Read articles and feeds</div>
                   <label class="record"><input type="checkbox" id="delivery-grant"> Allow delivery to Agent News</label>
                   <hr><p class="meta" id="grant-preview" aria-live="polite">This client can read the library.</p>
@@ -512,7 +517,7 @@
         <div class="feature" id="feature-tracker"><h3>A page change becomes a record</h3><p>Choose fields to extract from a webpage and capture a baseline. Later checks show which values moved and when.</p><div class="links"><a href="https://docs.goodbrief.co/sources/change-trackers/">Change tracker guide</a><a href="#demo" data-demo="panel-tracker">View tracker ↑</a></div></div>
         <div class="feature" id="feature-media"><h3>Episodes become readable briefs</h3><p>Transcribe a podcast or analyze a video with a compatible model. Request narration for a saved edition to hear it in your private podcast feed.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/media-to-player/">Episode delivery guide</a><a href="#demo" data-demo="panel-media">View episode ↑</a></div></div>
         <div class="feature" id="feature-search"><h3>Search reaches back through history</h3><p>Find a term across retained articles, transcripts, chats and indexed documents. Open the matching passage to check a quotation in context.</p><div class="links"><a href="https://docs.goodbrief.co/processing/search/">Passage search guide</a><a href="#demo" data-demo="panel-search">View results ↑</a></div></div>
-        <div class="feature" id="feature-grants"><h3>Each agent gets its own permissions</h3><p>Connect a client through the Model Context Protocol (MCP). Review its grants in the browser and revoke the connection later in AI Connections.</p><div class="links"><a href="https://docs.goodbrief.co/mcp/scopes/">Connection grants guide</a><a href="#demo" data-demo="panel-grants">View grants ↑</a></div></div>
+        <div class="feature" id="feature-grants"><h3>Each agent gets its own permissions</h3><p>Connect a client through the Model Context Protocol (MCP). Review its grants in the browser and revoke the connection later in Settings → Connections.</p><div class="links"><a href="https://docs.goodbrief.co/mcp/scopes/">Connection grants guide</a><a href="#demo" data-demo="panel-grants">View grants ↑</a></div></div>
         <div class="feature" id="feature-report"><h3>Agent research comes back to the reader</h3><p>An external agent can read a collection and send its cited report to an Agent News channel. Include that channel in a later edition for reader or email delivery.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/agent-roundtrip/">Report delivery guide</a><a href="#demo" data-demo="panel-report">View report ↑</a></div></div>
       </div>
     </section>
@@ -533,7 +538,7 @@
 
     <div class="about">
       <section><h2>Why it exists</h2><p>Following hundreds of feeds, reading newsletters and listening to hours of podcasts can take more time than acting on what you learn. GoodBrief reads and listens for you, then puts the findings in one brief. Each claim links to its source, so you can open the original when a detail matters.</p></section>
-      <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. GoodBrief runs on Google Cloud, and a guided Google Cloud setup is being documented. It targets Google Cloud only; to use another cloud, fork it and port it yourself.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
+      <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. GoodBrief runs on Google Cloud, and a step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a> is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
     </div>
     <section class="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Frequently asked questions</h2>
@@ -542,7 +547,7 @@
         <details><summary>Can I choose which sources enter a brief?</summary><p>Yes. Set recap participation on each source and choose the prompt and schedule for a recurring edition.</p></details>
         <details><summary>What happens when a story stays quiet?</summary><p>The check stays in the story’s run history. When the evidence meets your publication rule, GoodBrief saves a sourced update.</p></details>
         <details><summary>Can an agent send a report without managing feeds?</summary><p>Yes. A delivery grant lets a client append a report to an existing Agent News channel. Creating a channel requires a separate sources grant.</p></details>
-        <details><summary>Can I run GoodBrief myself?</summary><p>GoodBrief runs on Google Cloud, and a guided Google Cloud setup is being documented. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license.</p></details>
+        <details><summary>Can I run GoodBrief myself?</summary><p>GoodBrief runs on Google Cloud, and a step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a> is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license.</p></details>
       </div>
     </section>
   </main>

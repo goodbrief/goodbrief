@@ -36,10 +36,34 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
    notes are evidence, not proof of current state.
 3. Stay in scope. Distinguish implementation, green PR CI, merge, release and
    live verification. Operators release from their own deployment configuration.
-4. At closeout, **rewrite** HANDOFF.md (never append), under 40 lines and about
-   1,500 characters, plain sentences: branch/commit, verified state, decisions,
-   remaining work. Land it in the same PR or a follow-up PR. It describes code and
-   CI state only, never production state, accounts, people or credentials.
+4. At closeout, **rewrite** HANDOFF.md (never append) with every merge, in the
+   landing PR or an immediate follow-up PR in the same session: under 40 lines
+   and about 1,500 characters, plain sentences (branch/commit, verified state,
+   decisions, remaining work). Put test counts and lines added/removed in the PR
+   body, not in HANDOFF.md. It describes code and CI state only, never
+   production state, accounts, people or credentials.
+
+## Docs ownership and upkeep
+
+- Owner map: `README.md` = project overview and entry links; `AGENTS.md` =
+  mandatory rules for anyone changing code; `docs/session-workflow.md` =
+  branches, PRs, landing and handoffs; `docs/*.md` = maintainer and operator
+  implementation notes (dated notes are evidence); `docs-site/` = user, MCP and
+  self-host documentation published as the docs site, including `changelog.md`;
+  `site/` = marketing landing page copy (see `site/README.md`);
+  `CONTRIBUTING.md` and `SECURITY.md` = the issues-only stance and private
+  vulnerability reporting; `HANDOFF.md` = current code/CI checkpoint only. One
+  topic has one owner; other files link to it instead of repeating it.
+- Update the docs a change affects in the same PR (owner doc, `docs-site/` page,
+  `changelog.md` entry for user-facing changes). Search `README.md`, `docs/`,
+  `docs-site/` and `site/` with `rg` for renamed or removed screens, settings
+  paths, commands and file paths, and fix them in the same PR.
+- Update the landing page copy in `site/` in the same PR as any user-visible
+  feature change (added, renamed or removed) so it ships in the same release.
+  The landing page must not claim features, screens or labels the app does not
+  have.
+- Run `node scripts/check-markdown-links.mjs` before opening a PR that touches
+  Markdown.
 
 ## Public hygiene (mandatory)
 

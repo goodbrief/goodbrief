@@ -3,7 +3,7 @@ title: "Connect Claude web, Desktop or Claude Code"
 description: "Add a remote connector on the web or Desktop, or register an HTTP server with Claude Code."
 ---
 
-Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
+Replace the example URL below with the server URL shown in [AI assistants](/mcp/connect/).
 
 ## Web and Desktop
 

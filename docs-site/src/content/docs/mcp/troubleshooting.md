@@ -6,7 +6,7 @@ description: "Diagnose discovery, OAuth callback, consent, stale schemas, pagina
 | What you see | What to check |
 | --- | --- |
 | Browser sign-in never starts | Use the API’s remote HTTP `/mcp` URL. Hosted clients must reach it from their own service. A GET in a browser is not a tool call. |
-| Unauthorized request | A first unauthenticated POST returns a bearer challenge pointing to resource metadata. Let the client discover the issuer, then check account approval, AI Connections and revocation. |
+| Unauthorized request | A first unauthenticated POST returns a bearer challenge pointing to resource metadata. Let the client discover the issuer, then check account approval, Settings → Connections → AI assistants and revocation. |
 | Registration rejected | Use public-client dynamic registration with token authentication method `none`. Every supplied redirect must be accepted. Loopback port changes are supported for the same literal host and suffix. |
 | Callback or issuer mismatch | Use the same API origin throughout discovery, authorization and exchange. The authorization response includes `iss`. Check the client build and its actual redirect shape. |
 | Invalid scope | Request supported read scopes. GoodBrief issues refresh tokens through its supported flow. `offline_access` is not in the scope list. |

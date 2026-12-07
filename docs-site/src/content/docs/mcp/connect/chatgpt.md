@@ -3,7 +3,7 @@ title: "Connect a custom MCP server in ChatGPT"
 description: "Register GoodBrief in an eligible workspace and inspect the tools available to a conversation."
 ---
 
-Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
+Replace the example URL below with the server URL shown in [AI assistants](/mcp/connect/).
 
 In **Plugins**, use the plus button and select **Add custom MCP server**. Enter GoodBrief as the name and `https://api.example.com/mcp` as the public endpoint. Select OAuth with dynamic registration and complete the consent prompt.
 

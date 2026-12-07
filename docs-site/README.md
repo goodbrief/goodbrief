@@ -24,13 +24,13 @@ The adapter tutorial and reference include source regions from the tested exampl
 
 ## Writing a page
 
-Give each page a descriptive `title` and `description`. For a canonical question, use the question as the title and add a two- or three-sentence `answer` in frontmatter. The shared page-title component prints the answer directly under the H1. Put worked details, relevant implementation paths and related links in the body. The build generates `robots.txt`, `llms.txt` and `llms-full.txt` against the same origin as the sitemap and canonical links.
+Give each page a descriptive `title` and `description`. For a canonical question, use the question as the title and add a two- or three-sentence `answer` in frontmatter. The shared page-title component prints the answer directly under the H1. Put worked details, relevant implementation paths and related links in the body. The build generates `robots.txt`, `llms.txt` and `llms-full.txt` against the same origin as the sitemap and canonical links. Every PR that changes user-visible behavior updates the affected page and adds a changelog.md entry.
 
 The downloadable release-notes RSS file is a fictional CC0 example. Its article links are placeholders. [CC0 dedication](https://creativecommons.org/publicdomain/zero/1.0/)
 
-## Future Cloudflare Pages configuration
+## Cloudflare Pages configuration
 
-Use this repository as the source of a separate Pages project when publication is authorized. The build serves static files and needs no application secrets.
+The published docs site is a separate Pages project built from a reviewed public commit. The build serves static files and needs no application secrets.
 
 | Setting | Value |
 | --- | --- |
@@ -43,4 +43,4 @@ Use this repository as the source of a separate Pages project when publication i
 
 The MCP drift check belongs in PR CI, where API development dependencies are available. [Pages build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/)
 
-After approval, associate the chosen documentation hostname in **Pages → Custom domains → Set up a custom domain**. Confirm the DNS record Pages proposes or create the required subdomain CNAME at the DNS provider. Wait for the hostname and certificate to activate. Check the homepage canonical, sitemap, robots and both text indexes against the chosen origin. [Pages custom-domain setup](https://developers.cloudflare.com/pages/configuration/custom-domains/)
+Associate the chosen documentation hostname in **Pages → Custom domains → Set up a custom domain**. Confirm the DNS record Pages proposes or create the required subdomain CNAME at the DNS provider. Wait for the hostname and certificate to activate. Check the homepage canonical, sitemap, robots and both text indexes against the chosen origin. [Pages custom-domain setup](https://developers.cloudflare.com/pages/configuration/custom-domains/)

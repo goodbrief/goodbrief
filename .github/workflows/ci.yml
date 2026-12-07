@@ -65,6 +65,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - run: node scripts/check-toolchain.mjs
+      - run: node scripts/check-markdown-links.mjs
       - run: |
           node scripts/dependency-policy.mjs .
           node scripts/dependency-policy.mjs api
@@ -77,7 +78,7 @@ jobs:
       - run: node --test scripts/npm-attestation.test.mjs
       - run: node --import tsx --test ../scripts/install-config.test.mjs
         working-directory: api
-      - run: node --test scripts/patch-braces.test.mjs scripts/edge-worker.test.mjs scripts/security-audit.test.mjs
+      - run: node --test scripts/patch-braces.test.mjs scripts/edge-worker.test.mjs scripts/security-audit.test.mjs scripts/check-markdown-links.test.mjs
       - run: node --test scripts/storage-stream-regression.test.mjs
         working-directory: api
       - run: npm run typecheck && npm run lint && npm test && npm run build

@@ -53,7 +53,9 @@ The hook scans commits reachable from the new tip and outside the old tip,
 including intermediate changes and merge resolutions. A new branch or tag
 scans its full ancestry. For a branch based on existing public history, you
 can create the remote branch at the exact public main SHA first, then push
-your commits with the hook installed. The hook then checks the update from
+your commits with the hook installed. Create that ref on GitHub (for example
+`gh api repos/goodbrief/goodbrief/git/refs -f ref=refs/heads/<branch> -f sha=<main SHA>`),
+because a `git push` of a new ref scans its full ancestry again. The hook then checks the update from
 that public base. Annotated tags include their names, messages and
 taggers. Deleting a ref sends no new objects. Use a full clone and fetch the
 remote branch before retrying an update whose old tip is missing. Tags must

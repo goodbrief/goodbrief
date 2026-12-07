@@ -3,7 +3,7 @@ title: "Connect Gemini CLI"
 description: "Select Streamable HTTP with httpUrl and authorize the native loopback callback."
 ---
 
-Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
+Replace the example URL below with the server URL shown in [AI assistants](/mcp/connect/).
 
 Merge this entry into `~/.gemini/settings.json`:
 

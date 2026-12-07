@@ -3,7 +3,7 @@ title: "Connect VS Code with GitHub Copilot"
 description: "Configure a remote HTTP server and select its tools in Copilot agent chat."
 ---
 
-Replace the example URL below with the server URL shown in [AI Connections](/mcp/connect/).
+Replace the example URL below with the server URL shown in [AI assistants](/mcp/connect/).
 
 Merge this entry into `.vscode/mcp.json`, or use **MCP: Open User Configuration** for your profile.
 

@@ -37,8 +37,19 @@ calling the project up to date.
 ## Pull requests and CI
 
 - Open a PR from a branch of this repo for every change and wait for required
-  checks. The PR text says what changed, why, how it was verified (commands and
-  counts) and what is not done. Keep it free of private data.
+  checks. Keep all PR text free of private data.
+- The PR body lists findings or changes, verification commands with test counts,
+  lines added versus removed, docs/landing updates made (or "none needed" with
+  reason), and what is not done.
+- **Public authorship.** The author of every PR, issue and comment is public.
+  The maintainer's own GitHub account may open PRs and issues and comment.
+  Commits always use the neutral GoodBrief identity.
+- **Branch cleanup.** The repository deletes a PR's head branch automatically
+  when GitHub marks it merged, which includes an approved fast-forward of the
+  exact PR head. When a PR is abandoned or superseded, close it with a one-line
+  reason and delete its branch in the same step. Check
+  `git ls-remote --heads origin` at closeout and delete no branch that has an
+  open PR or another writer.
 - Before a public merge, verify the exact PR head and the merge actor. Do not
   use a server-generated squash commit from a personal profile: the resulting
   author or committer can differ from the neutral identities checked on the
@@ -78,11 +89,13 @@ calling the project up to date.
 
 - Inspect the whole diff and the untracked files. Stage exact paths. Never stage
   `.env*`, auth caches, local databases, logs, dumps or unrelated work.
-- **Rewrite** `HANDOFF.md` (never append): under 40 lines, about 1,500
-  characters, plain sentences: branch and source checkpoint, what changed,
-  validation that actually ran, open issues, next step and blockers. Land it in
-  the same PR or a follow-up. It never contains production state, accounts,
-  people, credentials or hostnames of a real deployment.
+- **Rewrite** `HANDOFF.md` (never append) with every merge, in the landing PR or
+  an immediate follow-up PR in the same session: under 40 lines, about 1,500
+  characters, plain sentences (branch and source checkpoint, what changed,
+  verified state, decisions, open issues, next step and blockers). Put test
+  counts and lines added/removed in the PR body, not in `HANDOFF.md`. It never
+  contains production state, accounts, people, credentials or hostnames of a
+  real deployment.
 - State whether work is committed, pushed, merged. A merged change is not
   deployed. If blocked before pushing, report the local checkpoint and the exact
   failure.
