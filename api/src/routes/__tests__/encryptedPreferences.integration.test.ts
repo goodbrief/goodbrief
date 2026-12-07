@@ -67,6 +67,7 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     const bob = await stored("bob");
     expect((await patch({ api_keys: { gemini: "rotated-test-key", openrouter: "or-test" }, user_id: "bob" })).status).toBe(200);
     const saved = await stored(); expect(saved.api_keys.gemini).toMatch(/^gbkey:v1:/);
+    expect(saved.user_id).toBeUndefined();
     expect(await stored("bob")).toEqual(bob);
     const response = await authRoutes.request("/api-keys", { headers: { Authorization: "alice" } });
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -155,14 +156,14 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
       expect(await stored("bob")).toEqual(other);
     }
   });
-  it("rejects retired recap settings without changing either profile", async () => {
+  it("drops unknown and retired recap settings without changing either profile", async () => {
     const bob = await stored("bob");
     const original = await stored();
     const recaps = { morning: { enabled: true, deduplicate: true, periodMode: "since_last_run" }, evening: { enabled: true, deduplicate: false } };
-    expect((await patch({ recaps, user_id: "bob" })).status).toBe(400);
+    expect((await patch({ recaps, user_id: "bob", zzz_unknown_key: "ignored" })).status).toBe(200);
     expect(await stored()).toEqual(original);
     expect(await stored("bob")).toEqual(bob);
-    expect((await patch({ recaps: { morning: { deduplicate: "true" } } })).status).toBe(400);
+    expect((await patch({ recaps: { morning: { deduplicate: "true" } }, recap_extras: { morning: {} } })).status).toBe(200);
     expect(await stored()).toEqual(original);
   });
   it.each(["", null])("encrypts newsletter replacements and removes only the key on %j without KMS", async clear => {
@@ -188,7 +189,7 @@ describe.skipIf(!url)("encrypted profile API and migration with real PostgreSQL"
     const after = await stored();
     expect(after.market_watchlist).toEqual(market_watchlist);
     expect(after.api_keys).toEqual(before.api_keys);
-    expect(after.recaps).toEqual(before.recaps);
+    expect(after.user_id).toBeUndefined();
     expect(after.theme).toEqual(before.theme);
     expect(await stored("bob")).toEqual(bob);
     expect((await patch({ market_watchlist: { ...market_watchlist, tickers: [{ ...market_watchlist.tickers[0], futuresSymbol: "https://internal/" }] } })).status).toBe(400);

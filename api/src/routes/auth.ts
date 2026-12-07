@@ -18,7 +18,7 @@ import { rejectSignup } from "../lib/rejectedSignup.js";
 import { getAuth } from "../lib/firebase.js";
 import { escapeHtml } from "../lib/html.js";
 import { prepareGeneralPreferencePatch, normalizePreferenceValues, patchPreferenceFields, readPreferenceFields, writePreferenceFields, PreferenceError } from "../lib/preferenceFields.js";
-import { settingsGroups, type SettingsGroup } from "../lib/settingsFields.js";
+import { generalPreferenceKeys, ignoredGeneralPreferenceKeys, settingsGroups, type SettingsGroup } from "../lib/settingsFields.js";
 import { SAVED_KEY, keySettingsView, validateKeySettings, redactProfilePreferences, keySettingsMergeSql } from "../lib/keySettings.js";
 import { encryptKeySettings, encryptProviderKey } from "../lib/providerKeyEncryption.js";
 import { isRecentSecurityLogin } from "../lib/accountSecurity.js";
@@ -602,11 +602,15 @@ authRoutes.on(["GET","PATCH"], "/preferences/fields/:group", requireAuth, async 
 
 authRoutes.patch("/preferences", requireAuth, async (c) => {
   const userId = c.get("userId");
-  const partial = await c.req.json();
-  if (!partial || typeof partial !== "object" || Array.isArray(partial)) return c.json({ error: "Invalid preferences" }, 400);
-  delete partial.last_seen_digest_id;
-  delete partial.byok_only;
-  if (partial.model_preferences && typeof partial.model_preferences === "object") delete partial.model_preferences.recap_signal_filter;
+  const raw = await c.req.json().catch(() => null);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return c.json({ error: "Invalid preferences" }, 400);
+  const partial: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (generalPreferenceKeys.has(key) && !ignoredGeneralPreferenceKeys.has(key)) partial[key] = value;
+  }
+  if (partial.model_preferences && typeof partial.model_preferences === "object" && !Array.isArray(partial.model_preferences)) {
+    delete (partial.model_preferences as Record<string, unknown>).recap_signal_filter;
+  }
   let version: string | undefined;
   try { version = await prepareGeneralPreferencePatch(userId, partial); }
   catch (error) {
@@ -628,9 +632,10 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
   let paramIdx = 3; // $1 and $2 hold the owner and top-level patch.
 
   if (Object.hasOwn(partial, "api_keys")) {
-    if (Object.keys(partial.api_keys).length) {
+    const apiKeys = partial.api_keys as Record<string, unknown>;
+    if (Object.keys(apiKeys).length) {
       deepParts.push(`'api_keys', ${keySettingsMergeSql(paramIdx)}`);
-      deepValues.push(JSON.stringify(await encryptKeySettings(userId, partial.api_keys)));
+      deepValues.push(JSON.stringify(await encryptKeySettings(userId, apiKeys)));
       paramIdx++;
     }
     delete partial.api_keys;
@@ -638,15 +643,16 @@ authRoutes.patch("/preferences", requireAuth, async (c) => {
   // The legacy newsletter editor also receives no stored secret. Merge its
   // non-secret fields rather than deleting a saved key on unrelated edits.
   if (partial.newsletter_config && typeof partial.newsletter_config === "object") {
-    if (partial.newsletter_config.resend_api_key === SAVED_KEY) delete partial.newsletter_config.resend_api_key;
-    const replacement = partial.newsletter_config.resend_api_key;
+    const newsletter = partial.newsletter_config as Record<string, unknown>;
+    if (newsletter.resend_api_key === SAVED_KEY) delete newsletter.resend_api_key;
+    const replacement = newsletter.resend_api_key;
     const clear = replacement === null || replacement === "";
     if (replacement != null && (typeof replacement !== "string" || replacement.length > 16000 || replacement.startsWith("gbkey:")))
       return c.json({ error: "Invalid newsletter API key" }, 400);
-    if (replacement) partial.newsletter_config.resend_api_key = await encryptProviderKey(userId, "newsletter_config.resend_api_key", replacement);
+    if (typeof replacement === "string" && replacement) newsletter.resend_api_key = await encryptProviderKey(userId, "newsletter_config.resend_api_key", replacement);
     const merged = `COALESCE(preferences->'newsletter_config','{}'::jsonb) || $${paramIdx}::jsonb`;
     deepParts.push(`'newsletter_config', (${merged})${clear ? " - 'resend_api_key'" : ""}`);
-    deepValues.push(JSON.stringify(partial.newsletter_config)); paramIdx++; delete partial.newsletter_config;
+    deepValues.push(JSON.stringify(newsletter)); paramIdx++; delete partial.newsletter_config;
   }
 
   for (const key of deepMergeKeys) {

@@ -40,8 +40,6 @@ async function rejectEditionPreferenceWrites(owner: string, patch: Fields) {
 
 export function normalizePreferenceValues(partial: Fields) {
   if (Object.hasOwn(partial, "time_zone")) partial.time_zone = storedTimeZone(partial.time_zone);
-  if (Object.hasOwn(partial, "recaps") || Object.hasOwn(partial, "recap_extras"))
-    throw new PreferenceError("Edit recap editions and their modules to change recap settings.");
   if (Object.hasOwn(partial, "tts")) validateTtsSettings(partial.tts);
   if (Object.hasOwn(partial, "recap_output_language")) partial.recap_output_language = normalizeRecapOutputLanguage(partial.recap_output_language);
   const youtube = isObject(partial.model_preferences) && partial.model_preferences.youtube_summary;

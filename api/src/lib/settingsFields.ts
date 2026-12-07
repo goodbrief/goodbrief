@@ -39,6 +39,15 @@ export const settingsGroups = {
   history: object({dismissed_digests:record({type:"boolean",enum:[true]})}),
 } satisfies Record<string,Schema>;
 export type SettingsGroup = keyof typeof settingsGroups;
+/** Retired top-level keys accepted and ignored by PATCH /api/auth/preferences. */
+export const ignoredGeneralPreferenceKeys: ReadonlySet<string> = new Set(["last_seen_digest_id", "byok_only"]);
+/** Single allow-list of known top-level keys for PATCH /api/auth/preferences. */
+export const generalPreferenceKeys: ReadonlySet<string> = new Set([
+  ...Object.values(settingsGroups).flatMap(schema => Object.keys(schema.properties!)),
+  "api_keys",
+  "expected_version",
+  ...ignoredGeneralPreferenceKeys,
+]);
 export const revisionSchema = {...string(10),pattern:"^[0-9]{1,10}$"};
 export function settingsPatchSchema(group: SettingsGroup) {
   return object({settings:settingsGroups[group], expected_version:revisionSchema}, ["settings",...(group === "legacy" ? [] : ["expected_version"])]);

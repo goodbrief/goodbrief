@@ -14,6 +14,8 @@ import { authRoutes } from "../../routes/auth.js";
 import { digestsRoutes } from "../../routes/digests.js";
 import { fetchStockData } from "../weather-stocks.js";
 import { createModule, listEditions } from "../../recapModules/service.js";
+import { generalPreferenceKeys, ignoredGeneralPreferenceKeys } from "../settingsFields.js";
+import { SAVED_KEY } from "../keySettings.js";
 
 const state = vi.hoisted(() => ({db:null as Pool|null}));
 vi.mock("../db.js",()=>({
@@ -68,8 +70,8 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
     await once(server, "listening");
     onTestFinished(() => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/auth/preferences`;
-    return async (body: object) => {
-      const response = await fetch(url, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    return async (body: unknown, rawBody?: string) => {
+      const response = await fetch(url, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: rawBody ?? JSON.stringify(body)});
       return {status: response.status, body: await response.json()};
     };
   }
@@ -109,14 +111,114 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
     expect(await stored(owner)).toEqual({market_watchlist: {tickers: [], timeframe: "1w", showMinMax: false}});
   });
 
-  it("rejects retired edition fields atomically on general HTTP patches", async () => {
-    const owner = "fixture-general-extras";
+  it("drops unknown, retired and prototype top-level keys on general HTTP patches while saving known keys", async () => {
+    const owner = "fixture-general-unknown";
     await seed(owner);
     const patch = await generalPatch(owner);
-    for (const key of ["recaps", "recap_extras"]) {
-      expect((await patch({[key]: {morning: {enabled: true}}, theme: "apple"})).status).toBe(400);
-      expect(await stored(owner)).toEqual({});
+    expect(await patch({
+      recaps: {morning: {enabled: true}},
+      recap_extras: {morning: {weather: {enabled: true}}},
+      zzz_unknown_key: {nested: [1, 2]},
+      theme: "apple",
+    })).toEqual({status: 200, body: {success: true}});
+    expect(await stored(owner)).toEqual({theme: "apple"});
+
+    expect(await patch({recaps: [1], recap_extras: null, zzz_unknown_key: "ignored"})).toEqual({status: 200, body: {success: true}});
+    expect(await stored(owner)).toEqual({theme: "apple"});
+
+    const protoPayload = '{"__proto__":{"polluted":true},"constructor":{"polluted":true},"prototype":{"polluted":true},"colorMode":"dark"}';
+    expect(await patch(undefined, protoPayload)).toEqual({status: 200, body: {success: true}});
+    expect(await stored(owner)).toEqual({theme: "apple", colorMode: "dark"});
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    for (const invalid of ["[]", "null", '"text"', "42", "{bad"]) {
+      expect((await patch(undefined, invalid)).status).toBe(400);
     }
+    expect(await stored(owner)).toEqual({theme: "apple", colorMode: "dark"});
+  });
+
+  it("accepts and handles every key in the general preference allow-list", async () => {
+    const samples: Record<string, unknown> = {
+      theme: "apple",
+      colorMode: "dark",
+      model_preferences: {digest: "gemini-3.8-flash"},
+      custom_prompts: {crawler_diff: "Sample prompt"},
+      time_zone: "UTC",
+      recap_output_language: "en",
+      recap_source_filters: {include_rss: true, include_x: "all"},
+      youtube_episode_recap: {enabled: true, emailEnabled: false},
+      podcast_episode_recap: {enabled: true, emailEnabled: true},
+      podcast_stt: {provider: "gemini", model: "gemini-3.8-flash"},
+      tts: {provider: "xai", voice: "ara"},
+      ai_fallback: {gemini_paid_on_429: true, openrouter_on_429: false},
+      llm_caps: {own_gemini_daily_calls: 25},
+      top_stories_enabled: true,
+      weather: {locations: [{id: "loc1", city: "Sample", lat: 10, lon: 20}]},
+      market_tickers: [{symbol: "ONE", label: "One"}],
+      market_watchlist: {tickers: [{symbol: "TWO", label: "Two", type: "index"}], timeframe: "1w", showMinMax: true},
+      sidebar_sections: {feeds: true, navOrder: ["feeds"], navHidden: []},
+      newsletter_config: {inbound_email_domain: "news.example.com"},
+      dismissed_digests: {"00000000-0000-4000-8000-000000000001": true},
+      api_keys: {gemini_free_tier: true},
+      expected_version: "dynamic",
+      last_seen_digest_id: "00000000-0000-4000-8000-000000000002",
+      byok_only: true,
+    };
+    expect(Object.keys(samples).sort()).toEqual([...generalPreferenceKeys].sort());
+
+    for (const [key, value] of Object.entries(samples)) {
+      const owner = `fixture-allow-${key}`;
+      await seed(owner);
+      const patch = await generalPatch(owner);
+      if (key === "expected_version") {
+        const version = (await state.db.query("SELECT xmin::text AS version FROM profiles WHERE user_id=$1", [owner])).rows[0].version;
+        expect(await patch({expected_version: version, theme: "swiss"})).toEqual({status: 200, body: {success: true}});
+        expect(await stored(owner)).toEqual({theme: "swiss"});
+        expect((await patch({expected_version: "1", theme: "apple"})).status).toBe(409);
+        expect(await stored(owner)).toEqual({theme: "swiss"});
+      } else if (ignoredGeneralPreferenceKeys.has(key)) {
+        expect(await patch({[key]: value})).toEqual({status: 200, body: {success: true}});
+        expect(await stored(owner)).toEqual({});
+      } else if (key === "market_tickers") {
+        expect(await patch({[key]: value})).toEqual({status: 200, body: {success: true}});
+        expect(await stored(owner)).toEqual({market_watchlist: {tickers: [{symbol: "ONE", label: "One", type: "index"}]}});
+      } else {
+        expect(await patch({[key]: value})).toEqual({status: 200, body: {success: true}});
+        expect(await stored(owner)).toEqual({[key]: value});
+      }
+    }
+  });
+
+  it("still rejects invalid weather and watchlist payloads on general HTTP patches", async () => {
+    const owner = "fixture-general-widget-invalid";
+    await seed(owner);
+    const patch = await generalPatch(owner);
+    expect((await patch({weather: {locations: [{id: "x", city: "Sample", lat: 91, lon: 0}]}, theme: "apple", zzz_unknown_key: 1})).status).toBe(400);
+    expect((await patch({market_watchlist: {tickers: [{symbol: "ONE", label: "One"}, {symbol: "ONE", label: "Dup"}]}, theme: "apple"})).status).toBe(400);
+    expect((await patch({market_watchlist: {unexpected: true}, theme: "apple"})).status).toBe(400);
+    expect(await stored(owner)).toEqual({});
+  });
+
+  it("redacts secrets on GET /auth/profile while returning saved preferences", async () => {
+    const owner = "fixture-profile-read";
+    await seed(owner, {
+      theme: "swiss",
+      api_keys: {gemini: "fixture-secret"},
+      newsletter_config: {resend_api_key: "fixture-mail", inbound_email_domain: "news.example.com"},
+      market_watchlist: {tickers: [{symbol: "ONE", label: "One", type: "index"}], timeframe: "1w", showMinMax: true},
+    });
+    const request = new Request("https://internal.invalid/profile");
+    const response = await withInternalUserRequest(owner, request, async () => authRoutes.fetch(request));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      display_name: null,
+      preferences: {
+        theme: "swiss",
+        newsletter_config: {resend_api_key: SAVED_KEY, inbound_email_domain: "news.example.com"},
+        market_watchlist: {tickers: [{symbol: "ONE", label: "One", type: "index"}], timeframe: "1w", showMinMax: true},
+        market_tickers: [{symbol: "ONE", label: "One"}],
+      },
+    });
   });
 
   it("routes per-edition models and prompts away from aggregate settings", async () => {

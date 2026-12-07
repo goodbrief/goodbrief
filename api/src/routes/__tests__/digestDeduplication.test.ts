@@ -1,9 +1,9 @@
-import type { UserPreferences } from "../../lib/userPreferences.js";
+import type { RecapSettings, UserPreferences } from "../../lib/userPreferences.js";
 import type { Context, Next } from "hono";
 // Exercise prompt routing independently of the installation's editorial defaults.
 vi.mock("../../adapters/registered.js", () => ({ adapters: [] }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ prefs: {} as UserPreferences, cron: false, historyError: false }));
+const state = vi.hoisted(() => ({ prefs: {} as UserPreferences, editions: {} as Record<string, RecapSettings>, cron: false, historyError: false }));
 vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, next: Next) => {
   c.set("userId", "alice"); c.set("userEmail", "alice@example.test"); c.set("isCron", state.cron); await next();
 } }));
@@ -16,13 +16,13 @@ vi.mock("../../lib/adminAlerts.js", () => ({ evaluateAdminAlerts: vi.fn() }));
 vi.mock("../../lib/imageCache.js", async importOriginal => ({ ...await importOriginal<typeof import("../../lib/imageCache.js")>(), cacheImageViaDirectFetch: vi.fn(async () => "https://api-app.goodbrief.co/api/storage/cached-image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg") }));
 vi.mock("../../lib/secrets.js", () => ({ getSecret: vi.fn(async () => "fixture-mail-key") }));
 vi.mock("../../recapModules/service.js", () => ({
-  listEditions: async () => Object.entries(state.prefs.recaps).map(([key, cfg]) => ({
+  listEditions: async () => Object.entries(state.editions).map(([key, cfg]) => ({
     key, id: key, label: key, enabled: true, schedule: {hour: 7, days: []},
     deduplicate: cfg.deduplicate, email_enabled: cfg.emailEnabled,
   })),
   listModules: async (_owner: string, key: string) => [
     {key: "main", kind: "prose", renderer: "prose_sections", enabled: true, always_include: true,
-      prompt_snippet: state.prefs.recaps[key].customPrompt, inputs: {sources: {}, require_summary: false}},
+      prompt_snippet: state.editions[key].customPrompt, inputs: {sources: {}, require_summary: false}},
     {key: "photos", title: "Photos", enabled: true, kind: "images", renderer: "image_gallery", prompt_snippet: "VISUAL SOURCES",
       inputs: {sources: {feed_types: ["agent_news"]}}, image_selector: {from: ["supplied_photo_urls"], mode: "gallery", max_per_item: 1, max_total: 4, dedupe: "url"}},
   ],
@@ -35,7 +35,8 @@ import { reportProcessingFailure } from "../../lib/processingFailures.js";
 const article = { id: "article", title: "Decision takes effect", feed_type: "rss", feed_id: "feed", feed_title: "News", content: "The previously announced decision is now in force.", url: "https://news.test/new", published_at: "2026-10-29T05:00:00Z" };
 beforeEach(() => {
   vi.clearAllMocks(); state.cron = false; state.historyError = false;
-  state.prefs = { recaps: { morning: { enabled: true, deduplicate: true, customPrompt: "Custom news format", emailEnabled: false }, evening: { enabled: true, deduplicate: false } } };
+  state.prefs = {};
+  state.editions = { morning: { enabled: true, deduplicate: true, customPrompt: "Custom news format", emailEnabled: false }, evening: { enabled: true, deduplicate: false } };
   vi.mocked(queryRows).mockImplementation(async (sql, args) => {
     if (sql.includes("FROM articles a")) return args?.[3] === false ? [article] : [];
     if (state.historyError) throw new Error("history database timeout");
@@ -131,7 +132,7 @@ describe("cross-recap comparison uses the shared generation path", () => {
     expect(release[0]).toContain("->>'token'=$3");expect(release[1]?.[0]).toBe('alice');
   });
   it.each([false, undefined])("leaves disabled/unset preferences unchanged (%s)", async deduplicate => {
-    state.prefs.recaps.morning.deduplicate = deduplicate;
+    state.editions.morning.deduplicate = deduplicate;
     await run();
     expect(vi.mocked(queryRows).mock.calls.every(([sql]) => !sql.includes("FROM digests"))).toBe(true);
     expect(vi.mocked(callLLM).mock.calls[0][0].system).not.toContain("CROSS-RECAP NOVELTY CHECK");
@@ -167,14 +168,14 @@ describe("cross-recap comparison uses the shared generation path", () => {
   it("uses one stable per-published-recap idempotency key for email", async () => {
     const send = vi.fn(async (_url: string, _options: { body?: string }) => new Response('{"id":"mail"}', { status: 200 }));
     vi.stubGlobal("fetch", send);
-    state.prefs.recaps.morning.emailEnabled = true;
+    state.editions.morning.emailEnabled = true;
     expect(await (await run()).json()).toMatchObject({ results: [{ status: "ok" }] });
     expect(send).toHaveBeenCalledWith("https://api.resend.com/emails", expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": "goodbrief-recap:new-recap" }) }));
     expect(JSON.parse(send.mock.calls[0][1]!.body as string).subject).toMatch(/^\[Test\]/);
   });
   it("cannot email after a stale worker loses its publication fence", async () => {
     const send = vi.fn(); vi.stubGlobal("fetch", send);
-    state.prefs.recaps.morning.emailEnabled = true;
+    state.editions.morning.emailEnabled = true;
     vi.mocked(queryOne).mockImplementation(async sql => sql.includes("SET recap_generation_state") ? { user_id: "alice" } : null);
     expect(await (await run()).json()).toMatchObject({ results: [{ status: "error" }] });
     expect(send).not.toHaveBeenCalled();

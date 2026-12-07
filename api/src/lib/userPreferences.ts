@@ -1,4 +1,4 @@
-import type { TickerItem, WeatherLocation, WeatherMetric } from "./weather-stocks.js";
+import type { TickerItem, WeatherLocation } from "./weather-stocks.js";
 
 export interface RecapSettings {
   enabled?: boolean;
@@ -44,14 +44,9 @@ export interface UserPreferences extends Record<string, unknown> {
   podcast_stt?: { provider?: string; model?: string };
   podcast_episode_recap?: RecapSettings;
   youtube_episode_recap?: RecapSettings;
-  recaps?: Record<string, RecapSettings>;
   time_zone?: string | null;
   recap_output_language?: string;
   recap_source_filters?: RecapSourceFilters;
-  recap_extras?: Record<string, {
-    weather?: { enabled?: boolean; locations?: "all" | string[]; forecastDays?: number; metrics?: WeatherMetric[] };
-    stocks?: { enabled?: boolean; tickers?: "all" | string[]; timeframe?: string; timeframe2?: string };
-  }>;
   weather?: { locations?: WeatherLocation[] };
   market_watchlist?: { tickers?: TickerItem[] };
   market_tickers?: TickerItem[];
