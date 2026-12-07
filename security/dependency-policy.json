@@ -1,10 +1,10 @@
 {
-  "reviewed_on": "2026-12-04",
-  "notes": "API review: pinned Hono and its Node adapter to patched versions; verified npm tarball digests and no new transitive dependencies. Other lockfiles are unchanged.",
+  "reviewed_on": "2026-12-07",
+  "notes": "Security update for root and api lockfiles: bumped dompurify (^3.5.1 -> 3.5.1 for GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q) and transitive ws (8.22.0 -> 8.23.1 for GHSA-37g9-w4hg-h9qr); verified registry tarballs, sha512 digests, signatures, and zero new transitive dependencies. Other lockfiles are unchanged.",
   "locks": {
     "docs-site": "80ee2d8666b7dc70e9a34183b7e27e4aa9d7d04dc866d75eb1dfaacddb66098b",
-    ".": "5d9f2c9f813aa23be1f575a7a672fa8a0a5abd09a47f71e0c3693cbef5ade1c7",
-    "api": "149563364f34c17aa453f21e0b10b89f01c701ed95915c2fd97a27b53673beb7",
+    ".": "b0ff6264ea0a2d91e24a51308bfe95b1868154c1a81cbf70853e76ebf0ec0685",
+    "api": "88fefe35a0e23cf7646b9ced1937a5575ad5d58b06aa4d9932fb27884df330cb",
     "tools/pages-deploy": "2b6da10e55a978bc3b69fec510712ae37d878300edb85c5d3f9986b3e8561c0c"
   }
 }

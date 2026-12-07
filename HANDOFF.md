@@ -1,20 +1,17 @@
 # Handoff
 
-Main includes the enterprise-interest card and native dialog inquiry form in
-site/home.html and site/open-source/landing.js, and the public endpoint
-POST /api/public/enterprise-interest that mails each submission through Resend.
-Details are in docs/enterprise-interest.md.
+Branch deps/ws-dompurify-security starts from main at db2922f6 (enterprise-interest
+form and sender-shape check).
 
-The route accepts text/plain or JSON up to 8 KiB, allows only the marketing origin
-(and its www host) or a reader origin, validates and length-caps every field, and
-ignores honeypot or too-fast submissions without mailing. Rate limits are in-process,
-per hashed caller and global. Without RESEND_API_KEY or ENTERPRISE_INTEREST_EMAIL it
-returns 503. It sends one email with reply_to and no auto-reply, stores nothing and
-logs no submitter data. Global CORS and the edge preflight policy are unchanged.
+Root and api declare dompurify ^3.5.1 and resolve 3.5.1 (GHSA-hrxw-jjj6-2g2j,
+GHSA-qm7q-q8h9-jg8q) and transitive ws 8.23.1 under jsdom (GHSA-37g9-w4hg-h9qr).
+Lockfiles were updated minimally, without overrides or a direct ws dependency,
+and the optional esbuild 0.28.2 tree in the root lockfile is unchanged.
+security/dependency-policy.json records the new root and api digests, reviewed
+on 2026-12-07. docs-site and tools/pages-deploy are untouched.
 
-site/_headers allows connect-src to the API origin only, and scripts/site.test.mjs
-pins that single call. The route file carries the mail sender placeholder, so a
-hosted layer must list it for substitution. Its test checks the sender's shape, not
-the literal, so it passes in a composed tree.
+The enterprise-interest card, form, public mail route and connect-src policy
+on this main are unchanged by this branch.
 
-Next: pin this commit in a private release.
+Next: fast-forward land this branch, then the listing re-pin change and the
+landing-script cache fix, then pin the resulting public commit for release.
