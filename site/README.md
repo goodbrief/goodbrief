@@ -13,12 +13,13 @@ this README, plus `public/favicon.ico`:
 | `home.html` | The page, served at `/` |
 | `open-source/landing.js` | The interactive demo and the enterprise form, the only script |
 | `og.png` | Share image (1200 × 630) |
-| `_headers` | Security headers, including the Content Security Policy |
+| `_headers` | Security headers, including the Content Security Policy, and Cache-Control so the page and landing script revalidate on each visit |
 | `_redirects` | A 200 rule per served file, legacy paths and docs redirects |
 | `robots.txt`, `sitemap.xml`, `llms.txt` | Crawler and index files |
 
 ## Rules
 
+- The homepage script tag includes `?v=` plus the first 12 hex characters of the SHA-256 of `open-source/landing.js`, so a changed script is a new URL. After editing the script, run `node scripts/sync-landing-script-query.mjs`. `scripts/site.test.mjs` checks the hash and the Cache-Control headers (`public, max-age=0, must-revalidate` on `/`, `/home.html` and the script).
 - Keep static, dependency-free files with no analytics or third-party origins.
   The only network call is the enterprise form's POST to the API
   (`data-endpoint`), which the CSP `connect-src` allows and nothing else. The

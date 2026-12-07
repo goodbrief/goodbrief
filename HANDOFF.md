@@ -1,23 +1,22 @@
 # Handoff
 
-Branch fix/listing-repin-set-based starts from main at 4a34897a (dompurify
-3.5.1 and ws 8.23.1 in the root and api lockfiles).
+Main is at 8a6ecf89 plus this landing-script cache fix.
 
-Listing re-pin now reads the target definition once, materializes a search
-projection per origin in the binding history, and applies one guarded set-based
-update to changed records. Ordinary record writes keep the binding lock, origin
-validation, and created-at immutability checks. Populated bindings whose
-projections are already up to date still advance the listing cache revision.
+Root and api resolve dompurify 3.5.1 and transitive ws 8.23.1 (lockfiles
+reviewed on 2026-12-07). Listing re-pin uses a set-based refresh; the operator
+migration tools/db/migrations/adapter-listing-repin-fast.up.sql follows
+adapter-listing-history, has no backfill, and rolls back with the matching
+down script. Apply it as the schema owner before deploying the API.
 
-The operator migration tools/db/migrations/adapter-listing-repin-fast.up.sql
-follows adapter-listing-history, replaces trigger definitions with no backfill,
-and keeps existing grants. It is reversible with adapter-listing-repin-fast.down.sql,
-which restores the previous function and triggers. tools/dev/schema.sql mirrors
-the upgrade. Fresh databases get the new function from the baseline. Apply the
-up script as the schema owner before starting the API that includes this
-commit. Changed-search speedup is about 1.3x; the 10-second statement budget
-is unchanged.
+The marketing page script URL carries a content hash of
+site/open-source/landing.js, and site/_headers sets Cache-Control
+public, max-age=0, must-revalidate on /, /home.html and the script so
+returning browsers revalidate instead of keeping a four-hour cached copy.
+After editing the script, run node scripts/sync-landing-script-query.mjs.
+scripts/site.test.mjs checks the hash and those headers.
 
-Next: land this branch, then the landing-script cache fix, then pin the
-resulting public commit. Apply the operator migration before that release
-deploys the API.
+The enterprise-interest card, form and public mail route are unchanged.
+
+Next: pin this public commit in a private release-prep PR. Apply the
+operator migration before that release deploys the API. Do not approve or
+dispatch the release from this checkpoint.

@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -24,6 +25,23 @@ const EXPECTED_FILES = [
   "README.md", "_headers", "_redirects", "home.html", "llms.txt", "og.png",
   "open-source/landing.js", "robots.txt", "sitemap.xml",
 ];
+
+const landingVersion = createHash("sha256").update(readFileSync(join(SITE, "open-source/landing.js"))).digest("hex").slice(0, 12);
+
+function headerBlocks() {
+  const blocks = [];
+  let path, headers = {};
+  const flush = () => { if (path) blocks.push({ path, headers }); path = undefined; headers = {}; };
+  for (const line of read("_headers").split("\n")) {
+    if (!line.trim() || line.trim().startsWith("#")) { flush(); continue; }
+    if (!/^\s/.test(line)) { flush(); path = line.trim(); continue; }
+    const i = line.indexOf(":");
+    headers[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
+  }
+  flush();
+  return blocks;
+}
+
 const CSP = `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src ${API}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 function files(dir = SITE) {
@@ -99,18 +117,23 @@ test("redirect targets are same-site paths or use the docs origin", () => {
 
 test("security headers are strict and leak nothing", () => {
   const text = read("_headers");
-  const lines = text.split("\n").filter((l) => l.trim());
-  assert.equal(lines[0], "/*");
-  const headers = Object.fromEntries(lines.slice(1).map((l) => {
-    const i = l.indexOf(":"); return [l.slice(0, i).trim().toLowerCase(), l.slice(i + 1).trim()];
-  }));
-  assert.deepEqual(Object.keys(headers).sort(),
+  const global = headerBlocks().find((b) => b.path === "/*");
+  assert.ok(global);
+  assert.deepEqual(Object.keys(global.headers).sort(),
     ["content-security-policy", "referrer-policy", "strict-transport-security", "x-content-type-options"]);
-  assert.equal(headers["content-security-policy"], CSP);
-  assert.equal(headers["x-content-type-options"], "nosniff");
-  assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin");
+  assert.equal(global.headers["content-security-policy"], CSP);
+  assert.equal(global.headers["x-content-type-options"], "nosniff");
+  assert.equal(global.headers["referrer-policy"], "strict-origin-when-cross-origin");
   assert.deepEqual([...text.matchAll(/https?:[^\s;]*/g)].map((m) => m[0]), [API]);
   assert.doesNotMatch(text, /report-uri|report-to|@/i);
+});
+
+test("HTML and the landing script revalidate on each visit", () => {
+  const revalidate = "public, max-age=0, must-revalidate";
+  const blocks = Object.fromEntries(headerBlocks().map((b) => [b.path, b.headers]));
+  for (const path of ["/", "/home.html", "/open-source/landing.js"]) {
+    assert.equal(blocks[path]?.["cache-control"], revalidate, path);
+  }
 });
 
 test("page and script reference only allowed origins and make no network calls", () => {
@@ -126,7 +149,7 @@ test("page and script reference only allowed origins and make no network calls",
     assert.equal(calls.length, file === "open-source/landing.js" ? 1 : 0, file);
     assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i, `${file}: no email addresses`);
   }
-  assert.match(read("home.html"), /<script src="\/open-source\/landing\.js"/);
+  assert.match(read("home.html"), new RegExp(`<script src="/open-source/landing\\.js\\?v=${landingVersion}" defer></script>`));
 });
 
 test("robots policy allows crawling and identifies the sitemap", () => {
