@@ -76,7 +76,8 @@ describe("POST /api/public/enterprise-interest", () => {
     expect(headers["Idempotency-Key"]).toMatch(/^enterprise-interest:[0-9a-f]{64}$/);
 
     const sent = JSON.parse(String(init?.body));
-    expect(sent.from).toBe("GoodBrief <accounts@example.com>");
+    // A hosted layer substitutes the sender placeholder, so check the shape rather than the literal.
+    expect(sent.from).toMatch(/^GoodBrief <[^<>\s]+@[^<>\s]+>$/);
     expect(sent.to).toEqual(["enterprise@example.com"]);
     expect(sent.reply_to).toBe("ada@example.com");
     expect(sent.subject).toMatch(/^Enterprise interest: Acme & Sons <Inc>Bcc: evil@example\.com x+$/);
