@@ -1,0 +1,14 @@
+/              /home         200
+/robots.txt    /robots.txt   200
+/sitemap.xml   /sitemap.xml  200
+/llms.txt      /llms.txt     200
+/og.png        /og.png       200
+/favicon.ico   /favicon.ico  200
+/open-source/landing.js  /open-source/landing.js  200
+/index.html    /  301
+/home          /  301
+/open-source   /  301
+/open-source/  /  301
+/docs          https://docs.goodbrief.co/         301
+/docs/         https://docs.goodbrief.co/         301
+/docs/*        https://docs.goodbrief.co/:splat   301

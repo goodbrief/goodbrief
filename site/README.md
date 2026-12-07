@@ -1,26 +1,29 @@
 # Marketing landing page
 
-`site/` holds the marketing landing page copy for the `goodbrief.co` apex. It is
-excluded from the application build.
+`site/` is the only source of the `goodbrief.co` marketing page. It is excluded
+from the application build and has no build step.
 
-## Served files
+## Deployed tree
 
-The operator uploads these files from a reviewed public commit. Headers,
-redirects, `robots.txt`, sitemap and `llms.txt` are maintained with the
-operator's deployment.
+The operator's release deploys `site/` from the pinned public commit, without
+this README, plus `public/favicon.ico`:
 
-| Repository file | Upload destination | Notes |
-| --- | --- | --- |
-| `site/index.html` | `home.html` | Served at `/` |
-| `site/open-source/landing.js` | `open-source/landing.js` | Interactive demo script |
-| `site/og.png` | `og.png` | Share image |
-| `public/favicon.ico` | `favicon.ico` | Site icon |
+| File | Purpose |
+| --- | --- |
+| `home.html` | The page, served at `/` |
+| `open-source/landing.js` | The interactive demo, the only script |
+| `og.png` | Share image (1200 × 630) |
+| `_headers` | Security headers, including the Content Security Policy |
+| `_redirects` | A 200 rule per served file, legacy paths and docs redirects |
+| `robots.txt`, `sitemap.xml`, `llms.txt` | Crawler and index files |
 
 ## Rules
 
-- Keep `site/` dependency-free static files with no analytics or third-party
-  origins.
-- Update this copy in the same PR as any user-visible feature change (see
-  [AGENTS.md](../AGENTS.md)).
-- Labels in the demo must match the app's current labels.
-- Links must point to existing docs pages.
+- Keep static, dependency-free files with no analytics, third-party origins or
+  network calls. A new served file needs a 200 rule in `_redirects` and an entry
+  in `scripts/site.test.mjs`. Run `node --test scripts/site.test.mjs`.
+- Update this page in the same PR as any user-visible feature change (see
+  [AGENTS.md](../AGENTS.md)). Demo labels must match the app's current labels,
+  and links must point to existing docs pages.
+- A change reaches `goodbrief.co` only through a release that pins a public
+  commit containing it.

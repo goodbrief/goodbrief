@@ -50,7 +50,7 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
   branches, PRs, landing and handoffs; `docs/*.md` = maintainer and operator
   implementation notes (dated notes are evidence); `docs-site/` = user, MCP and
   self-host documentation published as the docs site, including `changelog.md`;
-  `site/` = marketing landing page copy (see `site/README.md`);
+  `site/` = the only source of the marketing landing page (see `site/README.md`);
   `CONTRIBUTING.md` and `SECURITY.md` = the issues-only stance and private
   vulnerability reporting; `HANDOFF.md` = current code/CI checkpoint only. One
   topic has one owner; other files link to it instead of repeating it.

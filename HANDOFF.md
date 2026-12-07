@@ -1,23 +1,21 @@
 # Handoff
 
-Branch docs/repo-hygiene-and-doc-rules starts at 6e876822 (main after the
-listing label and fallback dedup change).
+Branch site/single-landing-source starts at 0aadad8e (main after the
+repository hygiene and doc ownership change).
 
-AGENTS.md now has a docs ownership map and upkeep rules: every PR updates the
-docs it affects, user-visible changes update docs-site and the landing copy in
-site/ in the same PR, and HANDOFF.md is rewritten with every merge while test
-counts go in the PR body. docs/session-workflow.md adds PR body contents,
-public authorship and branch cleanup. The PR template has a maintainer
-checklist. docs/github-settings.md describes the current repository settings.
+site/ is now the complete and only source of the marketing page. It holds
+home.html (renamed from index.html), the demo script, the share image,
+_headers, _redirects, robots.txt, sitemap.xml and llms.txt. The deployed tree
+is site/ without its README plus public/favicon.ico. The operator's release
+deploys it from the pinned public commit, in the same release as the reader.
 
-scripts/check-markdown-links.mjs checks relative links in repository Markdown
-outside docs-site/src and runs in Application checks with its unit test.
-.github/dependabot.yml groups security updates per ecosystem and keeps
-version updates off.
+scripts/site.test.mjs checks the served file set, a 200 rule per file, the
+legacy and docs redirects, strict security headers, allowed origins with no
+network calls, robots, sitemap, llms.txt and the share image. It runs in
+Application checks next to the Markdown link check.
 
-The landing copy in site/ gains the share image and its meta tags, uses the
-current Recaps and AI assistants labels and links the install guide. Docs and
-one toast use Settings, Connections, AI assistants instead of AI Connections.
+AGENTS.md names site/ as the only landing source. Every user-visible feature
+change updates site/ in the same PR.
 
 Verification for this branch is in its pull request. Next: review, CI on the
-reconciled head, then the maintainer's landing and upload steps.
+reconciled head, then fast-forward landing and the operator release.

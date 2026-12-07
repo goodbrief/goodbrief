@@ -1,0 +1,8 @@
+# GoodBrief
+
+> GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, then writes a cited brief of the signals that matter to you.
+
+- [GoodBrief](https://goodbrief.co/)
+- [Read the docs](https://docs.goodbrief.co/)
+- [llms.txt](https://docs.goodbrief.co/llms.txt)
+- [Source on GitHub](https://github.com/goodbrief/goodbrief)
