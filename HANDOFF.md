@@ -1,18 +1,15 @@
 # Handoff
 
-Branch feat/remove-legacy-recap-path is stacked on current main at b5ace87.
+Main is at the edition-only recap change (#130) and is deployed.
 Recap editions own scheduling, prompt composition, email delivery and widget
-placement. Historical digests still display their saved weather and market
-snapshots. Episode briefs retain their own settings.
+placement. Imported Weather and Markets widgets render after the recap text.
+Historical digests still display their saved weather and market snapshots.
+Episode briefs retain their own settings.
+
+Every account has editions. The operator migration command
+(api/src/scripts/migrateLegacyRecaps.ts) previews profiles with zero editions
+and applies only a reviewed plan digest. New accounts and a first edition read
+provision default editions through the same importer. Disabling the last
+edition pauses delivery. The widget repair script remains available.
 
 The reader keeps the Settings tabs, Manage Stories and main-pane classifieds.
-Schedules list the saved editions. Test generation uses the selected edition.
-
-Local typechecks, builds, API and reader suites, documentation and install
-configuration checks passed. Lint passed with warnings. Desktop and mobile
-browser checks covered edition edits, schedules, historical digests and the
-Listings dashboard. Hosted CI and merge are pending.
-
-Run the candidate migration job before deploying the edition-only API or
-recap worker. Pause profile creation and legacy settings edits for the final
-review and cutover. Apply the reviewed plan and require a fresh empty dry run.
