@@ -5,12 +5,13 @@ import {queryRows} from './boundedReadDb.js';
 import {callLLM} from './llm.js';
 import {storyModelCall} from './storyExecution.js';
 import {storyPolicy} from './storyPolicy.js';
+import {directStorySources} from './storyEvidence.js';
 import {validateMetricPoint,type GroundedMetricSource} from './metricStory.js';
 import {finalOnly,observationEligibility,saveMetricObservation} from './metricObservations.js';
 
 /** One grounded lookup + one structured extraction per chart, not per company.
  * A missing series is an explicit gap; it never becomes a zero or no-change. */
-export async function collectMetricBatch(model:string,story:MetricStory,dimensions:string[],resolve:(url:string)=>Promise<string|null>): Promise<Record<string,MetricSeriesResult>> {
+export async function collectMetricBatch(model:string,story:MetricStory,dimensions:string[]): Promise<Record<string,MetricSeriesResult>> {
   const cfg=story.metric_config,policy=storyPolicy(story.research_config);
   const stored=await queryRows(`SELECT * FROM (SELECT value,recorded_at,dimension,source_label,source_url,observation_status,
     row_number() OVER(PARTITION BY dimension ORDER BY recorded_at DESC) AS rank
@@ -36,12 +37,8 @@ export async function collectMetricBatch(model:string,story:MetricStory,dimensio
     if(policy.sources==='both')answer={...answer,text:answer.text+'\n'+JSON.stringify(library),sources:[...(answer.sources||[]),...localSources]};
   }
   if(/^(MAX_TOKENS|length)$/i.test(answer.finishReason||''))return Object.fromEntries(dimensions.map(d=>[d,{storyId:story.id,name:story.name,storyType:'data',dimension:d,added:0,reason:'search output limit reached'}]));
-  const normalized=await Promise.all((answer.sources||[]).slice(0,40).map(async source=>{
-    if(!source.url)return null;
-    const url=source.url.includes('vertexaisearch.cloud.google.com')?await resolve(source.url):source.url;
-    return url?{url,title:source.title,...(source.supportText!==undefined?{supportText:source.supportText}:{})}:null;
-  }));
-  const sources:GroundedMetricSource[]=[...new Map(normalized.flatMap(s=>s?[[s.url,s] as const]:[])).values()];
+  const resolved=await directStorySources((answer.sources||[]).filter((source): source is GroundedMetricSource => Boolean(source?.url)),story.signal,40);
+  const sources:GroundedMetricSource[]=[...new Map(resolved.map(s=>[s.url,s] as const)).values()];
   const resultBase=(dimension:string)=>({storyId:story.id,name:story.name,storyType:'data',dimension,added:0});
   if(!answer.text||!sources.length)return Object.fromEntries(dimensions.map(d=>[d,{...resultBase(d),reason:'no cited search results'}]));
   story.on_metric_call?.(false);

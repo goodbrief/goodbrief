@@ -1,5 +1,15 @@
 import { nonTextControls } from "./controlCharacters.js";
 
+export const MAX_TTS_CHARS = 120_000;
+export const MAX_TTS_CHUNKS = 40;
+
+export class TtsInputBudgetError extends Error {
+  constructor(detail: string) {
+    super(`Audio narration could not be prepared safely: ${detail}`);
+    this.name = "TtsInputBudgetError";
+  }
+}
+
 const invalidSpeechChars = new RegExp(String.raw`[${nonTextControls}]`, "g");
 /** Keep every character, including an unpunctuated tail and long sentences. */
 export function chunkText(text: string, maxChars: number): string[] {
@@ -15,6 +25,27 @@ export function chunkText(text: string, maxChars: number): string[] {
     chunks.push(text.slice(0, cut)); text = text.slice(cut);
   }
   if (text) chunks.push(text);
+  return chunks;
+}
+
+/** Bound total narration length and provider chunk calls before any paid TTS call. */
+export function boundedSpeechChunks(
+  text: string,
+  maxCharsPerChunk: number,
+  maxTotalChars = MAX_TTS_CHARS,
+  maxChunks = MAX_TTS_CHUNKS,
+): string[] {
+  if (text.length > maxTotalChars) {
+    throw new TtsInputBudgetError(
+      `narration text (${text.length.toLocaleString("en-US")} characters) exceeds the ${maxTotalChars.toLocaleString("en-US")}-character limit; generate a shorter recap or narrate a narrower edition`,
+    );
+  }
+  const chunks = chunkText(text, maxCharsPerChunk);
+  if (chunks.length > maxChunks) {
+    throw new TtsInputBudgetError(
+      `narration requires ${chunks.length} speech chunks, exceeding the ${maxChunks}-chunk limit; generate a shorter recap or use a provider with a larger chunk size`,
+    );
+  }
   return chunks;
 }
 

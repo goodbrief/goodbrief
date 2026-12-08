@@ -1,7 +1,7 @@
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 const mock=vi.hoisted(()=>({fetch:vi.fn()}));
 vi.mock('../ssrf.js',()=>({safeFetch:mock.fetch}));
-import {directStorySources,storyFailureCode,repairableStoryResponse,retryableStoryFailure,materializeStoryCitations,storyEvidenceContext} from '../storyEvidence.js';
+import {directStorySources,isGroundingRedirect,canonicalEvidenceUrl,storyFailureCode,repairableStoryResponse,retryableStoryFailure,materializeStoryCitations,storyEvidenceContext} from '../storyEvidence.js';
 import {processingErrorDiagnostics,transportFailureCode} from '../processingDiagnostics.js';
 const redirect='https://vertexaisearch.cloud.google.com/grounding-api-redirect/test';
 describe('Story evidence and safe diagnostics',()=>{
@@ -78,8 +78,23 @@ describe('Story evidence and safe diagnostics',()=>{
   it('never reflects provider payloads into diagnostic codes',()=>{
     expect(storyFailureCode(new Error('secret-key-in-provider-response'))).toBe('research_failed');
     expect(storyFailureCode(new Error('Report contains an unverified source link'))).toBe('unverified_citation');
+    expect(storyFailureCode(new Error('Report contains disallowed HTML'))).toBe('disallowed_html');
+    expect(repairableStoryResponse(new Error('Report contains disallowed HTML'))).toBe(true);
+    expect(() => canonicalEvidenceUrl('not-a-url')).toThrow('Report contains an unverified source link');
     expect(storyFailureCode(new SyntaxError('private input'))).toBe('response_json');
     expect(storyFailureCode({code:'23503',message:'private row'})).toBe('database_23503');
     expect(repairableStoryResponse(new Error('Research incomplete; required checks could not be verified'))).toBe(false);
+  });
+  it('matches only exact HTTPS vertexaisearch grounding redirect URLs', () => {
+    expect(isGroundingRedirect(redirect)).toBe(true);
+    for (const bad of [
+      'http://vertexaisearch.cloud.google.com/grounding-api-redirect/test',
+      'https://vertexaisearch.cloud.google.com/other-path',
+      'https://vertexaisearch.cloud.google.com.attacker.example/grounding-api-redirect/test',
+      'https://attacker.example/?vertexaisearch.cloud.google.com/grounding-api-redirect/test',
+      'not-a-url',
+    ]) {
+      expect(isGroundingRedirect(bad)).toBe(false);
+    }
   });
 });

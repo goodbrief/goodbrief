@@ -4,7 +4,7 @@ description: "Understand transcription, native video analysis, reusable summarie
 answer: "Podcast processing saves a transcript before summarization. Video processing uses a compatible native video model. A completed summary has its own readiness time and can qualify for later delivery."
 ---
 
-For a podcast, intake finds a playable enclosure. Transcription retains text and available speaker or timing evidence. If a later summary fails, check for a saved transcript before paying for transcription again. Shows can override their summary instructions.
+For a podcast, intake finds a playable enclosure. Transcription retains text and available speaker or timing evidence; model-identified speaker labels are cleaned and capped at 80 characters (falling back to `Speaker N`), and long-transcript summarization is bounded to 20 chunks with a clear error if exceeded. If a later summary fails, check for a saved transcript before paying for transcription again. Shows can override their summary instructions.
 
 For a video, choose a route that supports native video analysis. A discovered video alone does not provide a completed analysis. Once a summary is ready, it can enter a news edition or a dedicated Episode Brief under the source’s processing and delivery settings.
 

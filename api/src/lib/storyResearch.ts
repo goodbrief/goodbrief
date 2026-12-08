@@ -76,6 +76,49 @@ function parsed<T = Record<string, unknown>>(text: string): T {
 function publicUrl(raw: string): string | null {
   try {const u=new URL(raw); return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password ? u.href : null;} catch{return null;}
 }
+function trimAutolinkUrl(raw: string): string {
+  let value = raw.replace(/[.,;:!?'"`]+$/, '');
+  while (value.endsWith(')') && (value.match(/\)/g)?.length || 0) > (value.match(/\(/g)?.length || 0)) value = value.slice(0, -1);
+  while (value.endsWith(']') && (value.match(/\]/g)?.length || 0) > (value.match(/\[/g)?.length || 0)) value = value.slice(0, -1);
+  return value.replace(/[.,;:!?'"`]+$/, '');
+}
+function validateResearchMarkdown(text: string, urls: Set<string>): void {
+  if (/evidence\s*:/i.test(text)) throw new Error('Report contains an unverified source link');
+  // 1. Validate every inline Markdown link/image destination and strip verified ones.
+  let remaining = text.replace(/\]\(([^)]*)\)/g, (_match, dest: string) => {
+    if (/\s/.test(dest) || !urls.has(canonicalEvidenceUrl(dest))) throw new Error('Report contains an unverified source link');
+    return ']()';
+  });
+  // 2. Validate every Markdown reference-style link definition (including lists/blockquotes/multiline).
+  remaining = remaining.replace(
+    /(?:^|[\r\n])(?:[ \t>*+-]|\d+[.)])*\[([^\]\r\n]+)\]:[ \t]*(?:\r?\n[ \t]*)?(<[^>\r\n]*>|[^\s]+)(?:[ \t]*(?=$|\r?\n)|[ \t]+["'(])/g,
+    (_match, _label: string, rawDest: string) => {
+      const dest = rawDest.startsWith('<') && rawDest.endsWith('>') ? rawDest.slice(1, -1) : rawDest;
+      if (!urls.has(canonicalEvidenceUrl(dest))) throw new Error('Report contains an unverified source link');
+      return '\n';
+    },
+  );
+  // 3. Validate every CommonMark angle-bracket autolink (URI or email) before HTML tag checks.
+  remaining = remaining.replace(/<([a-z][a-z0-9+.-]*:[^\s<>]*|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/gi, (_match, target: string) => {
+    if (!urls.has(canonicalEvidenceUrl(target))) throw new Error('Report contains an unverified source link');
+    return ' ';
+  });
+  // 4. Reject raw HTML tags, comments, declarations and processing instructions (including <a> and <img>).
+  if (/<(?:\/?[a-z][a-z0-9-]*(?:[\s/][^>]*)?>|!--[\s\S]*?(?:-->|$)|!\[CDATA\[|!doctype\b[^>]*>|\?[\s\S]*?(?:\?>|$))/i.test(remaining)) {
+    throw new Error('Report contains disallowed HTML');
+  }
+  // 5. Validate every bare HTTP(S) URL and GFM www. autolink in the remaining text.
+  for (const match of remaining.matchAll(/https?:\/\/[^\s<>]+/gi)) {
+    const candidate = trimAutolinkUrl(match[0]);
+    if (!urls.has(canonicalEvidenceUrl(candidate))) throw new Error('Report contains an unverified source link');
+  }
+  for (const match of remaining.matchAll(/(?<![\w@/:.-])www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s<>]*)?/gi)) {
+    const candidate = trimAutolinkUrl(match[0]);
+    if (!urls.has(canonicalEvidenceUrl(`https://${candidate}`)) && !urls.has(canonicalEvidenceUrl(`http://${candidate}`))) {
+      throw new Error('Report contains an unverified source link');
+    }
+  }
+}
 export function validateResearchResult(result: ResearchResult, evidence: Evidence[]) {
   if (!result || typeof result.material!=='boolean' || typeof result.complete!=='boolean'
       || ['title','report','understanding','reason'].some(k=>typeof result[k]!=='string')
@@ -88,12 +131,7 @@ export function validateResearchResult(result: ResearchResult, evidence: Evidenc
   if(result.complete&&(!result.report.trim()||!result.understanding.trim()))throw new Error('Empty research response');
   if(result.complete&&result.evidence_ids.length&&!/\]\(https?:\/\//.test(result.report))throw new Error('Research report needs inline source links');
   const urls = new Set(evidence.filter(e=>result.evidence_ids.includes(e.id)).map(e=>canonicalEvidenceUrl(e.url)));
-  for(const text of [result.report,result.understanding]) {
-    if(/evidence\s*:/i.test(text))throw new Error('Report contains an unverified source link');
-    for(const match of text.matchAll(/\]\(([^)]*)\)/g)) {
-      if(/\s/.test(match[1])||!urls.has(canonicalEvidenceUrl(match[1])))throw new Error('Report contains an unverified source link');
-    }
-  }
+  for(const text of [result.report,result.understanding]) validateResearchMarkdown(text, urls);
   return result;
 }
 
@@ -342,7 +380,7 @@ export async function executeStoryRun(userId:string,runId:string) {
       try {result=validateResearchResult(materializeStoryCitations(parsed<ResearchResult>(answer.text),evidence),evidence);break;}
       catch(error) {
         if(repair||!repairableStoryResponse(error))throw error;
-        reportRequest.messages=[...reportRequest.messages,{role:'user',content:`The report failed validation (${storyFailureCode(error)}). Regenerate the full JSON report. Select supplied evidence IDs and cite with [descriptive title](evidence:W1) or the actual supplied ID. Use evidence:ID links in both report and understanding, including for a no-change report. Do not generate raw URLs; the server inserts verified URLs.`}];
+        reportRequest.messages=[...reportRequest.messages,{role:'user',content:`The report failed validation (${storyFailureCode(error)}). Regenerate the full JSON report. Select supplied evidence IDs and cite with [descriptive title](evidence:W1) or the actual supplied ID. Use evidence:ID links in both report and understanding, including for a no-change report. Do not generate raw URLs, reference-style links, or HTML tags; the server inserts verified URLs.`}];
       }
     }
     if(!result.complete){

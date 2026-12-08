@@ -21,6 +21,10 @@ import { newsletterPreview } from "../lib/htmlPreview.js";
 import { normalizePreviewText, stripInvisibleUnicode, truncatePreview } from "../lib/previewText.js";
 import { escapeHtml } from "../lib/html.js";
 import { decryptProviderKey } from "../lib/providerKeyEncryption.js";
+import { readPrivateObject } from "../lib/boundedStorage.js";
+import { serializeNoteAttachments, stripNoteAttachmentComments, type NoteAttachment } from "../lib/noteAttachments.js";
+
+export const MAX_PDF_IMPORT_BYTES = 25 * 1024 * 1024;
 
 export const contentRoutes = new Hono();
 
@@ -498,11 +502,11 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
     const userId = c.get("userId");
     const { storagePath, feedId, folder } = await c.req.json();
 
-    if (!storagePath || !feedId) {
+    if (typeof storagePath !== "string" || typeof feedId !== "string" || !storagePath || !feedId) {
       return c.json({ error: "storagePath and feedId required" }, 400);
     }
 
-    if (!storagePath.startsWith(`${userId}/`)) {
+    if (!storagePath.startsWith(`${userId}/`) || /(^|\/)\.\.(\/|$)|\\|\0/.test(storagePath)) {
       return c.json({ error: "Unauthorized" }, 403);
     }
 
@@ -512,11 +516,21 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
     );
     if (!feedCheck) return c.json({ error: "Unauthorized" }, 403);
 
-    // Download PDF from GCS
+    // Download PDF from GCS with a hard byte bound before base64 encoding
     const { Storage } = await import("@google-cloud/storage");
     const storage = new Storage();
     const bucket = storage.bucket(storageBuckets.imports());
-    const [fileBuffer] = await bucket.file(storagePath).download();
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = await readPrivateObject(bucket.file(storagePath), MAX_PDF_IMPORT_BYTES);
+    } catch (e: unknown) {
+      if ((e as Error)?.message === "Private file exceeds its size limit") {
+        return c.json({
+          error: `PDF exceeds the ${MAX_PDF_IMPORT_BYTES / (1024 * 1024)} MB import limit. Use publication analysis or attach the PDF directly for larger files.`,
+        }, 413);
+      }
+      throw e;
+    }
 
     const base64 = fileBuffer.toString("base64");
     const rawFileName = storagePath.split("/").pop() || "document.pdf";
@@ -556,10 +570,12 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
       return c.json({ error: "The AI returned no content for this PDF." }, 500);
     }
 
+    const safeMarkdown = stripNoteAttachmentComments(markdown);
+
     // Save original PDF to attachments bucket
     const attachmentBucket = storage.bucket(storageBuckets.attachments());
     const attachmentPath = `${userId}/${noteId}/${cleanFileName}`;
-    const attachments: Record<string, unknown>[] = [];
+    const attachments: NoteAttachment[] = [];
 
     try {
       await attachmentBucket.file(attachmentPath).save(fileBuffer, {
@@ -575,17 +591,14 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
       console.warn("PDF attachment upload failed:", (e as Error).message);
     }
 
-    const attachmentBlock = attachments.length > 0
-      ? `\n<!--attachments:${JSON.stringify(attachments)}-->`
-      : "";
-    const fullContent = markdown + attachmentBlock;
+    const fullContent = serializeNoteAttachments(safeMarkdown, attachments);
 
     await query(
       `INSERT INTO articles (id, user_id, feed_id, title, content, excerpt, url, content_source, is_read, is_starred, note_folder)
        VALUES ($1, $2, $3, $4, $5, $6, $7, 'note', false, false, $8)`,
       [
         noteId, userId, feedId, noteTitle, fullContent,
-        truncatePreview(normalizePreviewText(markdown.replace(/[#*`>[\]]/g, ""))),
+        truncatePreview(normalizePreviewText(safeMarkdown.replace(/[#*`>[\]]/g, ""))),
         `note://${noteId}`, folder || null,
       ],
     );

@@ -162,7 +162,7 @@ describe("notification wiring regression guards", () => {
     expect(code).toContain('stage = "Episode summary"');
     expect(code).toContain('automatic: opts.executionMode === "automatic"');
     expect(code).toContain("Number(lock.attempts) < 4");
-    expect(code).toContain('outcome: error instanceof PodcastSttInputError ? "stopped"');
+    expect(code).toContain('outcome: error instanceof PodcastSttInputError || error instanceof PodcastSummaryBudgetError ? "stopped"');
     expect(code).toContain('CASE WHEN $5 THEN greatest(attempts, 4)');
     const route = readFileSync(new URL("../../routes/podcast.ts", import.meta.url), "utf8");
     expect(route).toContain("status === 500 ? publicProcessingError(error)");

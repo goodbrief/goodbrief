@@ -4,7 +4,7 @@ import type { MetricStory, MetricSeriesResult } from "./metricProgress.js";
 import {query,queryOne} from './db.js';
 import {queryRows} from './boundedReadDb.js';
 import {callLLM} from './llm.js';
-import {safeFetch} from './ssrf.js';
+import {directStorySources} from './storyEvidence.js';
 import {syncEpochMetric} from './epochMetricSync.js';
 import {normalizeMetricDimensions,validateMetricPoint,type GroundedMetricSource,type MetricFrequency} from './metricStory.js';
 import {metricDatasets} from './metricDatasets.js';
@@ -94,16 +94,14 @@ If no newer value is available, return found=false.`;
   });});
   let groundedText = groundedResult.text;
   if(policy.sources==='both') {groundedText+='\n'+JSON.stringify(library);groundedResult.sources=[...(groundedResult.sources||[]),...librarySources];}
-  const normalized = await Promise.all((groundedResult.sources || []).map(async (source) => {
-    if (!source.url) return null;
-    const url = source.url.includes("vertexaisearch.cloud.google.com")
-      ? await resolveRedirectUrl(source.url)
-      : source.url;
-    return url ? { url, title: source.title } : null;
-  }));
+  const resolved = await directStorySources(
+    (groundedResult.sources || []).filter((source): source is GroundedMetricSource => Boolean(source?.url)),
+    story.signal,
+    40,
+  );
   const seen = new Set<string>();
-  const groundedSources = normalized.filter((source) => {
-    if (!source || seen.has(source.url)) return false;
+  const groundedSources = resolved.filter((source) => {
+    if (!source?.url || seen.has(source.url)) return false;
     seen.add(source.url);
     return true;
   }) as GroundedMetricSource[];
@@ -212,7 +210,7 @@ async function processMetricStory(model: string, story: MetricStory) {
   const pending=dimensions.filter(d=>!story.metric_progress?.completed?.[JSON.stringify([story.dataset_key||'main',d])]);
   let batch:Promise<Record<string,MetricSeriesResult>>|undefined;
   for (const dimension of dimensions) results.push(await checkedMetricSeries(story, dimension, async()=>{
-    batch??=collectMetricBatch(model,story,pending,resolveRedirectUrl);
+    batch??=collectMetricBatch(model,story,pending);
     return (await batch)[dimension];
   }));
   const incomplete = results.some(result => !result.added && !result.updated && !["no new data", "period already captured"].includes(result.reason));
@@ -227,26 +225,6 @@ async function processMetricStory(model: string, story: MetricStory) {
     dimensions: results,
   };
 }
-
-/* ── Narrative story enrichment ──────────────────────────────────────────── */
-
-async function resolveRedirectUrl(redirectUrl: string): Promise<string | null> {
-  // safeFetch returns the final URL after our re-validated redirect chain.
-  try {
-    const res = await safeFetch(redirectUrl, { method: "HEAD", timeoutMs: 8_000 });
-    await res.body?.cancel();
-    if (res.url.includes("vertexaisearch.cloud.google.com")) return null;
-    return res.url;
-  } catch {
-    try {
-      const res = await safeFetch(redirectUrl, { timeoutMs: 8_000, maxBytes: 2 * 1024 * 1024 });
-      await res.body?.cancel();
-      if (res.url.includes("vertexaisearch.cloud.google.com")) return null;
-      return res.url;
-    } catch { return null; }
-  }
-}
-
 
 export async function syncStoryMetrics(model:string,story:MetricStory,manual:boolean,timeZone?:string) {
   const datasets=metricDatasets(story.metric_config), schedule=metricSchedule(story.auto_enrich_schedule);

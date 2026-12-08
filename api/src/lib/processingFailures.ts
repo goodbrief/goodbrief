@@ -63,6 +63,7 @@ export function processingFailureReason(error: unknown): string {
     : `This research attempt reached its ${STORY_RUN_MS/60000}-minute execution budget. Completed research steps are saved for retry; the check is incomplete, not a no-change result.`;
   // These errors contain only fixed application copy, never provider payloads.
   if (error instanceof PodcastSttInputError) return error.message;
+  if (error instanceof Error && (error.name === "PodcastSummaryBudgetError" || error.name === "PublicationInputBudgetError")) return error.message;
   if (error instanceof ReadBudgetError) return "GoodBrief's library search reached its database time limit or was busy. This is not a provider quota or API key problem.";
   const raw = String((error as { message?: string })?.message || error);
   // Fixed authored newsletter errors are stored safely and read again by
@@ -94,7 +95,7 @@ export function processingFailureReason(error: unknown): string {
   if (/transcript timestamps|timestamps outside|invalid.{0,20}timestamp/i.test(raw)) return "The transcription model returned invalid timestamps or times outside the episode. No invalid transcript was accepted; review the speech-to-text model before retrying.";
   if (/empty|no usable|no transcript turns/i.test(raw)) return "The model returned no usable transcript or summary. Try again or select another model.";
   if (/invalid structured|JSON|schema/i.test(raw)) return "The model returned an invalid structured result. Try again or select another model.";
-  if (/^(Invalid research response|Research cited unknown evidence|Material update has no evidence|Completed research has no selected evidence|Research report needs inline source links|Report contains an unverified source link)$/.test(raw)) return "The research report failed source-citation validation. No update was published. Try again or select another model.";
+  if (/^(Invalid research response|Research cited unknown evidence|Material update has no evidence|Completed research has no selected evidence|Research report needs inline source links|Report contains an unverified source link|Report contains disallowed HTML)$/.test(raw)) return "The research report failed source-citation validation. No update was published. Try again or select another model.";
   if (raw === 'Research generation reached its output limit') return "The research model exhausted its output allowance. No partial report was published; completed chart checks are retained. This is not a network, API-key or quota error.";
   if (/^(Research incomplete; required checks could not be verified|External research returned no cited evidence)$/.test(raw)) return "The research could not verify the required sources. This is an incomplete check, not confirmation that nothing changed.";
   const status = raw.match(/(?:error|failed|STT|transcription|upload)\s*\(?([45]\d\d)\b/i)?.[1];

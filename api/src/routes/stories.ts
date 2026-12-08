@@ -33,6 +33,12 @@ import { metricSchedule, metricDatasetDue, metricAutomaticResult } from "../lib/
 import { FirecrawlKeyRequiredError, resolveUserFirecrawlKey, scrapeFirecrawl } from "../lib/firecrawl.js";
 import { BrightDataKeyRequiredError, fetchTextViaBrightData, resolveUserBrightDataCredential } from "../lib/brightdata.js";
 import {
+  MAX_STORY_CHAT_CONTEXT_CHARS,
+  MAX_SUGGEST_ARTICLE_CHARS,
+  MAX_SUGGEST_STORIES,
+  validateChatMessages,
+} from "../lib/llmInputBounds.js";
+import {
   buildGuardedYouTubeSummaryPrompt,
   isUnavailableYouTubeMetadata,
   isUnavailableYouTubeResponse,
@@ -100,6 +106,9 @@ storiesRoutes.post("/generate-entry", requireAuth, async (c) => {
   try {
     const userId = c.get("userId");
     const { articleId } = await c.req.json();
+    if (typeof articleId !== "string" || !articleId.trim() || articleId.length > 100) {
+      return c.json({ error: "Article ID is required" }, 400);
+    }
 
     const suggestionModel = await getModelPref(userId, "dataset_suggestion");
 
@@ -109,15 +118,14 @@ storiesRoutes.post("/generate-entry", requireAuth, async (c) => {
     );
     if (!article) return c.json({ error: "Article not found" }, 404);
 
-    const articleText = htmlToTextForAI(article.content || "");
-    const articleContext = `Title: ${article.title}\nURL: ${article.url}\nExcerpt: ${article.excerpt || ""}\nContent: ${articleText}`;
-
+    const articleText = htmlToTextForAI(article.content || "").slice(0, MAX_SUGGEST_ARTICLE_CHARS);
+    const articleContext = `Title: ${String(article.title || "").slice(0, 500)}\nURL: ${String(article.url || "").slice(0, 2000)}\nExcerpt: ${String(article.excerpt || "").slice(0, 2000)}\nContent: ${articleText}`;
     const stories = await queryRows(
-      `SELECT id, name, description, icon FROM stories WHERE user_id = $1`,
-      [userId],
+      `SELECT id, name, description, icon FROM stories WHERE user_id = $1 ORDER BY updated_at DESC LIMIT $2`,
+      [userId, MAX_SUGGEST_STORIES],
     );
 
-    const storyList = (stories || []).map((d) => `- ID: ${d.id} | Name: ${d.name} | Description: ${d.description || "none"}`).join("\n");
+    const storyList = (stories || []).map((d) => `- ID: ${d.id} | Name: ${String(d.name || "").slice(0, 120)} | Description: ${String(d.description || "none").slice(0, 300)}`).join("\n");
 
     const suggestion = {
       name: article.title.slice(0, 80),
@@ -167,8 +175,8 @@ For the description, write a concise prompt that defines what to track.`,
 
     try {
       if (!args) throw new Error("no function call in response");
-      suggestion.name = args.name || suggestion.name;
-      suggestion.description = args.description || "";
+      if (typeof args.name === "string" && args.name.trim()) suggestion.name = args.name.trim().slice(0, 120);
+      if (typeof args.description === "string") suggestion.description = args.description.trim().slice(0, 4000);
 
       if (args.is_update && (args.existing_story_id || args.existing_dataset_id)) {
         const matchId = args.existing_story_id || args.existing_dataset_id;
@@ -761,13 +769,9 @@ storiesRoutes.post("/:id/chat/respond", requireAuth, async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const { messages, includeFullSources, includeYouTubeVideos } = body;
 
-    if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50) {
-      return c.json({ error: "Invalid messages" }, 400);
-    }
-    if (messages.some((m) =>
-      !m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string"
-    )) {
-      return c.json({ error: "Invalid message format" }, 400);
+    const validatedMessages = validateChatMessages(messages);
+    if (validatedMessages.error || !validatedMessages.messages) {
+      return c.json({ error: validatedMessages.error || "Invalid messages" }, validatedMessages.status || 400);
     }
 
     const story = await queryOne(
@@ -848,6 +852,14 @@ storiesRoutes.post("/:id/chat/respond", requireAuth, async (c) => {
       sources.length > 0 ? sourceSections.join("\n") : "No sources are linked yet.",
     ].filter(Boolean).join("\n");
 
+    if (storyContext.length > MAX_STORY_CHAT_CONTEXT_CHARS) {
+      return c.json({
+        error: includeFullSources === true
+          ? `Story context exceeds the ${MAX_STORY_CHAT_CONTEXT_CHARS.toLocaleString("en-US")}-character limit. Turn off full source text or unlink older sources before chatting.`
+          : `Story context exceeds the ${MAX_STORY_CHAT_CONTEXT_CHARS.toLocaleString("en-US")}-character limit. Unlink older sources before chatting.`,
+      }, 413);
+    }
+
     const nativeMedia = includeYouTubeVideos === true && youtubeSources.length > 0
       ? youtubeSources.map((source) => ({ mimeType: "video/*", fileUri: source.url }))
       : undefined;
@@ -875,7 +887,7 @@ ${storyContext}`;
           userId,
           feature: "story-chat",
           system,
-          messages,
+          messages: validatedMessages.messages,
           webSearch: policy.sources!=='library',
           nativeMedia,
         })) {

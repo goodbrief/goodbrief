@@ -10,6 +10,7 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
   c.set("userId", "alice"); await next();
 } }));
 import { digestsRoutes } from "../digests.js";
+import { TtsInputBudgetError } from "../../lib/ttsAudio.js";
 const app = new Hono().route("/api/digests", digestsRoutes);
 const headers = { Authorization: "Bearer user" };
 const digest = { id: "digest", user_id: "alice", digest_type: "evening", content: '{"text":"Recap"}', created_at: "2026-10-23", audio_url: null };
@@ -63,6 +64,12 @@ describe("recap audio generation lifecycle", () => {
     const result = await post();
     expect(result.status).toBe(500);
     expect(await result.json()).toMatchObject({ generation_failed: true });
+    expect(mocks.query.mock.calls.at(-1)[1]).toEqual(["digest", "alice", lease]);
+    mocks.one.mockResolvedValueOnce(digest).mockResolvedValueOnce({ lease });
+    mocks.generate.mockRejectedValueOnce(new TtsInputBudgetError("narration text exceeds the 120,000-character limit"));
+    const overBudget = await post();
+    expect(overBudget.status).toBe(400);
+    expect(await overBudget.json()).toMatchObject({ generation_failed: true, error: expect.stringContaining("120,000-character limit") });
     expect(mocks.query.mock.calls.at(-1)[1]).toEqual(["digest", "alice", lease]);
   });
   it("never reports saved success when a newer lease superseded this request", async () => {

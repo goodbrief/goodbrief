@@ -12,19 +12,7 @@ import { toast } from "sonner";
 import { getNoteFolders } from "@/lib/notesApi";
 import { plainExcerpt } from "@/lib/feedUtils";
 import { AttachmentViewer, type Attachment } from "@/components/AttachmentViewer";
-
-function parseAttachments(content: string): Attachment[] {
-  const match = content.match(/<!--attachments:(.*?)-->/s);
-  if (!match) return [];
-  try { return JSON.parse(match[1]); } catch { return []; }
-}
-
-function serializeAttachments(content: string, attachments: Attachment[]): string {
-  // Remove existing attachment block
-  const stripped = content.replace(/\s*<!--attachments:.*?-->/s, "").trimEnd();
-  if (attachments.length === 0) return stripped;
-  return `${stripped}\n<!--attachments:${JSON.stringify(attachments)}-->`;
-}
+import { parseNoteAttachments, serializeNoteAttachments, stripNoteAttachmentComments } from "../../api/src/lib/noteAttachments";
 
 function isImage(mimeType: string) {
   return mimeType.startsWith("image/");
@@ -56,9 +44,9 @@ export default function NoteEditor({ open, onOpenChange, notesFeedId, existingNo
     if (open) {
       const rawContent = existingNote?.content ?? "";
       setTitle(existingNote?.title ?? "");
-      setAttachments(parseAttachments(rawContent));
+      setAttachments(parseNoteAttachments(rawContent));
       // Show content without the attachment block
-      setContent(rawContent.replace(/\s*<!--attachments:.*?-->/s, "").trimEnd());
+      setContent(stripNoteAttachmentComments(rawContent).trimEnd());
       setFolder(existingNote?.noteFolder ?? defaultFolder ?? "");
       getNoteFolders(notesFeedId).then(setExistingFolders).catch(console.error);
     }
@@ -115,7 +103,7 @@ export default function NoteEditor({ open, onOpenChange, notesFeedId, existingNo
       if (!user) throw new Error("Not authenticated");
 
       const noteFolder = folder.trim() || null;
-      const fullContent = serializeAttachments(content, attachments);
+      const fullContent = serializeNoteAttachments(content, attachments);
 
       if (existingNote) {
         await http.patch(`/api/articles/${existingNote.id}`, {

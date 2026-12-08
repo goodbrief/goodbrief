@@ -48,6 +48,8 @@ import {
   renderEmailMarkdownLine,
   safeExternalUrl,
 } from "../lib/html.js";
+import { TtsInputBudgetError } from "../lib/ttsAudio.js";
+import { TtsValidationError } from "../lib/ttsConfig.js";
 import {
   weatherEmailHtml, stocksEmailHtml, stocksPlainText,
 } from "../lib/weather-stocks.js";
@@ -1323,6 +1325,9 @@ digestsRoutes.post("/:id/generate-audio", requireAuth, async (c) => {
     });
   } catch (e: unknown) {
     console.error("generate-audio error:", e);
+    if (e instanceof TtsInputBudgetError || e instanceof TtsValidationError) {
+      return c.json({ error: e.message, generation_failed: true }, 400);
+    }
     await logError("generate-audio", e);
     return c.json({ error: (e as Error).message || "Failed to generate podcast episode", generation_failed: true }, 500);
   } finally {

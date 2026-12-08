@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { publicationSummaryHtml, resolvePublicationAIConfig, type PublicationSummary } from "../publicationProcessing.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  MAX_PUBLICATION_CHUNKS,
+  PublicationInputBudgetError,
+  pdfChunks,
+  publicationSummaryHtml,
+  resolvePublicationAIConfig,
+  type PublicationSummary,
+} from "../publicationProcessing.js";
+import { PdfOutputTooLarge } from "../pdfWorker.js";
+import { processingFailureReason } from "../processingFailures.js";
 
 describe("publication issue fallback HTML", () => {
   it("keeps structured visual evidence and escapes untrusted model text", () => {
@@ -38,5 +50,24 @@ describe("publication AI configuration", () => {
     );
     expect(overridden.model).toBe("vendor/model");
     expect(overridden.sourcePrompt).toBe("My structure");
+  });
+});
+
+describe("publication PDF chunk bounds", () => {
+  it("stops cleanly with PublicationInputBudgetError when bisection exceeds the chunk cap", async () => {
+    const workDir = await mkdtemp(join(tmpdir(), "gb-pub-chunks-"));
+    try {
+      const binary = vi.fn(async (_op: "slice" | "render", first: number, last?: number) => {
+        if ((last ?? first) > first) throw new PdfOutputTooLarge("slice too large");
+        return Buffer.from("%PDF-1.4\npage");
+      });
+      await expect(
+        pdfChunks({ binary }, join(workDir, "issue.pdf"), 50 * 1024 * 1024, MAX_PUBLICATION_CHUNKS + 5, workDir),
+      ).rejects.toBeInstanceOf(PublicationInputBudgetError);
+      const err = new PublicationInputBudgetError("document exceeds the 30-chunk visual analysis limit");
+      expect(processingFailureReason(err)).toBe(err.message);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
   });
 });

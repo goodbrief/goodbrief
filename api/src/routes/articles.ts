@@ -17,6 +17,14 @@ import { fetchReadableArticle, evaluateReadable, htmlToText, type ExtractionConf
 import { escapeHtml, safeExternalUrl } from "../lib/html.js";
 import { htmlPreview } from "../lib/htmlPreview.js";
 import { XKeyRequiredError } from "../lib/xCredentials.js";
+import {
+  MAX_ARTICLE_CHAT_CONTEXT_CHARS,
+  MAX_FACT_CHECK_RAW_CHARS,
+  MAX_FACT_CHECK_TEXT_CHARS,
+  MAX_FACT_CHECK_TITLE_CHARS,
+  MAX_FACT_CHECK_URL_CHARS,
+  validateChatMessages,
+} from "../lib/llmInputBounds.js";
 
 type ArticleRepairResult = { id: string; host?: string; src?: string; outcome?: string; len?: number; old?: number; err?: string };
 
@@ -365,13 +373,9 @@ articlesRoutes.post("/chat", requireAuth, async (c) => {
     const { articleId, messages, includeSourceContext } = await c.req.json();
     const userId = c.get("userId");
 
-    if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50) {
-      return c.json({ error: "Invalid messages" }, 400);
-    }
-    if (messages.some((m) =>
-      !m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string"
-    )) {
-      return c.json({ error: "Invalid message format" }, 400);
+    const validatedMessages = validateChatMessages(messages);
+    if (validatedMessages.error || !validatedMessages.messages) {
+      return c.json({ error: validatedMessages.error || "Invalid messages" }, validatedMessages.status || 400);
     }
     if (!articleId || typeof articleId !== "string") return c.json({ error: "Article ID is required" }, 400);
 
@@ -435,6 +439,14 @@ articlesRoutes.post("/chat", requireAuth, async (c) => {
       fullSourceContext || null,
     ].filter(Boolean).join("\n");
 
+    if (articleContext.length > MAX_ARTICLE_CHAT_CONTEXT_CHARS) {
+      return c.json({
+        error: includeSourceContext === true
+          ? `Article context exceeds the ${MAX_ARTICLE_CHAT_CONTEXT_CHARS.toLocaleString("en-US")}-character limit. Disable full transcript context to chat about the summary.`
+          : `Article context exceeds the ${MAX_ARTICLE_CHAT_CONTEXT_CHARS.toLocaleString("en-US")}-character limit.`,
+      }, 413);
+    }
+
     const systemPrompt = `You are an AI assistant helping a reader understand and explore a specific article or episode using the context provided below. Answer questions, provide analysis, summarize sections, find connections, check facts, or discuss the topic in depth.
 
 Be concise but thorough. Use markdown formatting (bold, lists, headers) where appropriate.
@@ -455,7 +467,7 @@ ${articleContext}`;
           userId,
           feature: "article-chat",
           system: systemPrompt,
-          messages: messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
+          messages: validatedMessages.messages,
           webSearch: true,
           nativeMedia,
         })) {
@@ -501,8 +513,20 @@ articlesRoutes.post("/fact-check", requireAuth, async (c) => {
     const userId = c.get("userId");
     const { title, url, content } = await c.req.json();
 
-    if (!title || !content) {
+    if (typeof title !== "string" || typeof content !== "string" || !title.trim() || !content.trim()) {
       return c.json({ error: "Missing title or content" }, 400);
+    }
+    if (url !== undefined && url !== null && typeof url !== "string") {
+      return c.json({ error: "Invalid URL" }, 400);
+    }
+    if (title.length > MAX_FACT_CHECK_TITLE_CHARS) {
+      return c.json({ error: `Title exceeds the ${MAX_FACT_CHECK_TITLE_CHARS.toLocaleString("en-US")}-character limit.` }, 413);
+    }
+    if (typeof url === "string" && url.length > MAX_FACT_CHECK_URL_CHARS) {
+      return c.json({ error: `URL exceeds the ${MAX_FACT_CHECK_URL_CHARS.toLocaleString("en-US")}-character limit.` }, 413);
+    }
+    if (content.length > MAX_FACT_CHECK_RAW_CHARS) {
+      return c.json({ error: `Article content exceeds the ${MAX_FACT_CHECK_RAW_CHARS.toLocaleString("en-US")}-character fact-check limit.` }, 413);
     }
 
     // The visible Fact-check quick action is part of Article AI Chat. Keep the
@@ -510,6 +534,10 @@ articlesRoutes.post("/fact-check", requireAuth, async (c) => {
     const factCheckModel = await getModelPref(userId, "article_ai_chat");
 
     const plainText = htmlToText(String(content));
+
+    if (plainText.length > MAX_FACT_CHECK_TEXT_CHARS) {
+      return c.json({ error: `Article text exceeds the ${MAX_FACT_CHECK_TEXT_CHARS.toLocaleString("en-US")}-character fact-check limit.` }, 413);
+    }
 
     const analysis = (await callLLM({
       userId,

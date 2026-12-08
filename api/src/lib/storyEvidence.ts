@@ -32,7 +32,7 @@ export function storyEvidenceContext(evidence:Array<{id:string;title:string;url:
 }
 
 type Source={url:string;title?:string;supportText?:string};
-const isGroundingRedirect=(url:string)=>{
+export const isGroundingRedirect=(url:string)=>{
   try {const u=new URL(url);return u.protocol==='https:'&&u.hostname==='vertexaisearch.cloud.google.com'&&u.pathname.startsWith('/grounding-api-redirect/');}
   catch{return false;}
 };
@@ -40,23 +40,24 @@ const isGroundingRedirect=(url:string)=>{
 /** Resolve provider citations, not arbitrary model-supplied URLs. Every redirect
  * and DNS destination is checked by the shared SSRF-safe transport. No body is
  * retained. An unavailable publisher keeps its original grounded citation. */
-export async function directStorySources(sources:Source[],signal:AbortSignal):Promise<Source[]> {
-  return Promise.all(sources.slice(0,8).map(async source=>{
+export async function directStorySources(sources:Source[],signal?:AbortSignal,limit=8):Promise<Source[]> {
+  return Promise.all(sources.slice(0,limit).map(async source=>{
     if(!isGroundingRedirect(source.url))return source;
     for(const method of ['HEAD','GET']) {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       try {
         const response=await safeFetch(source.url,{method,signal,timeoutMs:4000,maxBytes:65536});
         await response.body?.cancel();
         if(response.ok&&!isGroundingRedirect(response.url))return {...source,url:response.url};
-      }catch {signal.throwIfAborted();}
+      }catch {signal?.throwIfAborted();}
     }
     return source;
   }));
 }
 
 export function canonicalEvidenceUrl(raw:string):string {
-  const url=new URL(raw);
+  let url:URL;
+  try {url=new URL(raw);} catch {throw new Error('Report contains an unverified source link');}
   if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Report contains an unverified source link');
   return url.href.replace(/\(/g,'%28').replace(/\)/g,'%29');
 }
@@ -93,6 +94,7 @@ const validationErrors:Record<string,string>={
   'Empty research response':'empty_response',
   'Research report needs inline source links':'missing_citation',
   'Report contains an unverified source link':'unverified_citation',
+  'Report contains disallowed HTML':'disallowed_html',
 };
 export function storyFailureCode(error:unknown):string {
   if(error instanceof Error&&error.name==='MetricIncompleteError')return 'tracker_incomplete';

@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { audioToPcm, chunkText, markdownToSpeechText, pcmToWav } from "../ttsAudio.js";
+import {
+  MAX_TTS_CHARS,
+  MAX_TTS_CHUNKS,
+  TtsInputBudgetError,
+  audioToPcm,
+  boundedSpeechChunks,
+  chunkText,
+  markdownToSpeechText,
+  pcmToWav,
+} from "../ttsAudio.js";
 import { TTS_DEFAULTS, validateTtsSettings } from "../ttsConfig.js";
 const mocks = vi.hoisted(() => ({ call: vi.fn(), resolve: vi.fn(), reserve: vi.fn(), record: vi.fn(), release: vi.fn() }));
 vi.mock("../llm.js", () => ({ callLLMWithRetry: mocks.call }));
@@ -79,5 +88,17 @@ describe("Gemini speech API and BYOK accounting", () => {
       const url=new URL(String(fetcher.mock.calls[0][0])); expect(url.searchParams.get("type")).toBe("prebuilt"); expect(url.searchParams.get("page_token")).toBe("page1");
       expect(mocks.resolve).toHaveBeenCalledWith(expect.objectContaining({userId:"alice"}));
     } finally {fetcher.mockRestore();}
+  });
+  it("rejects oversized narration inputs and excessive chunk counts before reserving budget or calling providers", async () => {
+    expect(() => boundedSpeechChunks("a".repeat(MAX_TTS_CHARS + 1), 4000)).toThrow(TtsInputBudgetError);
+    const forcedSmallChunks = `${"a".repeat(2005)}. `.repeat(MAX_TTS_CHUNKS + 2);
+    expect(forcedSmallChunks.length).toBeLessThanOrEqual(MAX_TTS_CHARS);
+    expect(() => boundedSpeechChunks(forcedSmallChunks, 4000)).toThrow(TtsInputBudgetError);
+
+    await expect(
+      synthesizeGeminiPcm("a".repeat(MAX_TTS_CHARS + 1), model, "Kore", "key", "alice", "custom", "own-gemini"),
+    ).rejects.toBeInstanceOf(TtsInputBudgetError);
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.call).not.toHaveBeenCalled();
   });
 });

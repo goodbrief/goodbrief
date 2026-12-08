@@ -1,7 +1,7 @@
 import { callLLMWithRetry } from "./llm.js";
 import { resolveLLMCredential, type CredentialKeyId, type KeySource } from "./llmCredentials.js";
 import { normalizeUsage, recordLLMUsage, releaseLLMBudget, reserveLLMBudget } from "./llmUsage.js";
-import { audioToPcm, chunkText, pcmToWav } from "./ttsAudio.js";
+import { audioToPcm, boundedSpeechChunks, pcmToWav } from "./ttsAudio.js";
 import { GEMINI_TTS_MODELS, isModernGeminiTts, TTS_DEFAULTS, TtsValidationError, validateTtsSettings, type TtsSettings } from "./ttsConfig.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/";
@@ -26,7 +26,7 @@ export function geminiTtsRequest(text: string, model: string, voice: string, sty
 
 export async function synthesizeGeminiPcm(text: string, model: string, voice: string, apiKey: string, userId: string, keySource: KeySource, keyId: CredentialKeyId, style = "", preview = false): Promise<Buffer> {
   const buffers: Buffer[] = [];
-  for (const chunk of chunkText(text, 4000)) {
+  for (const chunk of boundedSpeechChunks(text, 4000)) {
     const feature = preview ? "tts-preview" : "podcast-tts";
     const reservation = await reserveLLMBudget({ userId, keySource, keyId, provider: "gemini", model, feature, estimatedTokens: Math.ceil(chunk.length / 4) + (preview ? 4096 : 16384) });
     let settled = false;

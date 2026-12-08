@@ -24,6 +24,14 @@ export const PUBLICATION_STALE_AFTER_SQL = "30 minutes";
 // Keep the raw PDF below the common inline-request ceiling after base64 and
 // JSON overhead. Page count alone is not enough for image-heavy magazines.
 const MAX_CHUNK_BYTES = 12 * 1024 * 1024;
+export const MAX_PUBLICATION_CHUNKS = 30;
+
+export class PublicationInputBudgetError extends Error {
+  constructor(detail: string) {
+    super(`Publication analysis could not be prepared safely: ${detail}`);
+    this.name = "PublicationInputBudgetError";
+  }
+}
 
 export interface PublicationSummary {
   issue_title: string;
@@ -113,12 +121,20 @@ export function publicationSummaryHtml(summary: PublicationSummary): string {
   return `<h2>Issue overview</h2><p>${escapeHtml(summary.executive_summary)}</p>${metrics}${dossier}${sections}${companies}${visuals}<h2>Bottom line</h2><p>${escapeHtml(summary.bottom_line)}</p>`;
 }
 
-async function pdfChunks(processor: Awaited<ReturnType<typeof openPdf>>, sourcePath: string, sourceBytes: number, pageCount: number, workDir: string): Promise<Array<{ path: string; pages: string }>> {
+export async function pdfChunks(processor: Pick<Awaited<ReturnType<typeof openPdf>>, "binary">, sourcePath: string, sourceBytes: number, pageCount: number, workDir: string): Promise<Array<{ path: string; pages: string }>> {
   if (pageCount <= PAGES_PER_CHUNK && sourceBytes <= MAX_CHUNK_BYTES)
     return [{ path: sourcePath, pages: `1-${pageCount}` }];
   const chunks: Array<{ path: string; pages: string }> = [];
   let total = 0;
+  const assertChunkBudget = () => {
+    if (chunks.length >= MAX_PUBLICATION_CHUNKS) {
+      throw new PublicationInputBudgetError(
+        `document exceeds the ${MAX_PUBLICATION_CHUNKS}-chunk visual analysis limit; split the PDF or use native text indexing and OCR`,
+      );
+    }
+  };
   const append = async (first: number, last: number): Promise<void> => {
+    assertChunkBudget();
     let bytes: Buffer;
     try { bytes = await processor.binary("slice", first, last); }
     catch (error) {
@@ -126,6 +142,7 @@ async function pdfChunks(processor: Awaited<ReturnType<typeof openPdf>>, sourceP
       const middle = Math.floor((first + last) / 2);
       await append(first, middle); await append(middle + 1, last); return;
     }
+    assertChunkBudget();
     total += bytes.length;
     if (total > 200 * 1024 * 1024) throw new Error("Expanded publication exceeds the processing limit");
     const path = join(workDir, `chunk-${first}-${last}.pdf`);
@@ -252,7 +269,8 @@ export async function processPublicationIssue(articleId: string, userId: string,
     await logError({ source: opts?.interactive ? "api" : "cron", functionName: "publication-summary", userId, message: (error as Error)?.message || String(error), error, details: { article_id: articleId } });
     await reportProcessingFailure({ userId, job: `publication:${articleId}`, articleId,
       title: issue.article_title || issue.publication_title, stage: "PDF issue analysis and summary",
-      error, automatic: opts?.interactive === false, outcome: "retrying" });
+      error, automatic: opts?.interactive === false,
+      outcome: error instanceof PublicationInputBudgetError ? "stopped" : "retrying" });
     throw error;
   } finally {
     await processor?.close().catch(() => undefined);

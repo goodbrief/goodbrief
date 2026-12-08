@@ -17,7 +17,7 @@ import { adapterRecaps } from "../adapters/registry.js";
  */
 import { Storage } from "@google-cloud/storage";
 import { randomUUID } from "node:crypto";
-import { chunkText, markdownToSpeechText, pcmToWav } from "./ttsAudio.js";
+import { boundedSpeechChunks, markdownToSpeechText, pcmToWav } from "./ttsAudio.js";
 import { synthesizeGeminiPcm } from "./ttsGemini.js";
 import { TTS_DEFAULTS, type TtsProvider, validateTtsSettings } from "./ttsConfig.js";
 export type { TtsProvider } from "./ttsConfig.js";
@@ -100,7 +100,7 @@ async function synthesizeXai(
   keyId: CredentialKeyId,
 ): Promise<Buffer> {
   const buffers: Buffer[] = [];
-  for (const chunk of chunkText(text, MAX_CHARS_XAI)) {
+  for (const chunk of boundedSpeechChunks(text, MAX_CHARS_XAI)) {
     const reservation = await reserveLLMBudget({
       userId, keySource, keyId, provider: "xai", model,
       feature: "podcast-tts", estimatedTokens: 0,
@@ -138,7 +138,7 @@ async function synthesizeOpenRouterPcm(
   text: string, model: string, voice: string, apiKey: string, userId: string, keySource: KeySource, keyId: CredentialKeyId,
 ): Promise<Buffer> {
   const buffers: Buffer[] = [];
-  for (const chunk of chunkText(text, MAX_CHARS_PCM)) {
+  for (const chunk of boundedSpeechChunks(text, MAX_CHARS_PCM)) {
     const reservation = await reserveLLMBudget({
       userId, keySource, keyId, provider: "openrouter", model,
       feature: "podcast-tts", estimatedTokens: Math.ceil(chunk.length / 4) + 8192,
@@ -208,6 +208,8 @@ export async function generateDigestAudio(
   const intro = spokenIntro(digestType, createdAt, cfg.timeZone);
   const body = markdownToSpeechText(markdownText, cfg.provider);
   const fullText = cfg.provider === "xai" ? `${intro} [long-pause] ${body}` : `${intro}\n\n${body}`;
+  // Validate overall narration length and chunk cap before any paid provider call.
+  boundedSpeechChunks(fullText, cfg.provider === "xai" ? MAX_CHARS_XAI : MAX_CHARS_PCM);
 
   let audioBuffer: Buffer;
   let ext: "mp3" | "wav";

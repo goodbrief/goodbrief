@@ -22,16 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { Article, Tag } from "@/types/rss";
 import XPostView, { stripXComments } from "./XPostView";
 import PublicationIssueView from "./PublicationIssueView";
-
-
-
-
-function parseNoteAttachments(content: string | null | undefined): NoteAttachment[] {
-  if (!content) return [];
-  const match = content.match(/<!--attachments:(.*?)-->/s);
-  if (!match) return [];
-  try { return JSON.parse(match[1]); } catch { return []; }
-}
+import { parseNoteAttachments } from "../../api/src/lib/noteAttachments";
 
 function NoteAttachmentPanel({ attachments }: { attachments: NoteAttachment[] }) {
   const [previewAtt, setPreviewAtt] = useState<NoteAttachment | null>(null);

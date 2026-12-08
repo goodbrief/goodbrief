@@ -1,30 +1,31 @@
 # Handoff
 
-Branch fix/pi-visible-text-ingest starts from origin/main 3f3ff85.
-Server-side visible-text extraction now uses one shared inert DOM path
-in api/src/lib/previewText.ts and api/src/lib/htmlPreview.ts that drops
-hidden elements, non-content tags, comments, and invisible Unicode
-(via exported stripInvisibleUnicode) while keeping paragraph breaks and
-emoji ZWJ sequences. Replaced the regex HTML-to-text paths in xml.ts,
-articleExtract.ts, recapInputBudget.ts, articleImages.ts,
-youtubeAvailability.ts, and the article and story routes.
+Branch fix/pi-research-media-bounds starts from origin/main 3f3ff85.
+Story research validation in api/src/lib/storyResearch.ts now checks
+inline links, reference-style definitions, autolinks, and bare URLs
+against verified evidence and rejects raw HTML tags. Metric redirect
+resolution in storyMetrics.ts and metricBatch.ts now reuses
+directStorySources from storyEvidence.ts, removing the duplicate
+substring checks and resolveRedirectUrl.
 
-Hardened api/src/lib/emailHtml.ts (sanitizeEmailHtml and
-stripHiddenHtml) to strip hidden elements and invisible Unicode at
-newsletter, web, RSS, and podcast ingest, and sanitized newsletter
-archive HTML returned over MCP in api/src/lib/mcpReadTools.ts. Enforced
-http(s)-only feed item URLs via safeExternalUrl in xml.ts, rss.ts,
-feeds.ts, podcastRss.ts, publicationSources.ts, and POST /api/articles
-(reserving note:// for notes feeds and rejecting caller-supplied
-newsletter://). No schema changes or row rewrites; render-side
-hardening belongs to a separate PR.
+PDF-to-note import in api/src/routes/content.ts now bounds downloads to
+25 MB via readPrivateObject and strips model-emitted attachment control
+comments through the shared api/src/lib/noteAttachments.ts helper.
+ArticleView.tsx and NoteEditor.tsx now share that helper and treat only
+the trailing app-written attachment block as authoritative.
 
-Verified state: root lint, root and API typechecks, API build, root and
-non-integration API test suites, Markdown link check, and privacy range
-scan pass locally. Database integration tests were skipped without a
-local PostgreSQL service.
+Content-driven model and speech calls now enforce bounded caps with
+actionable errors: 20 summary chunks and cleaned 80-character speaker
+names in podcastProcessing.ts, 30 PDF chunks in
+publicationProcessing.ts, 120,000 characters and 40 chunks in TTS
+narration, and shared message/context/payload limits across chat,
+fact-check, and story-suggestion routes via api/src/lib/llmInputBounds.ts.
+Affected docs and changelog entries are updated.
 
-Remaining work: open the PR for fix/pi-visible-text-ingest, wait for
+Verified locally with root lint, root and API typecheck, root and API
+test suites, Markdown link checks, and the privacy range scan.
+
+Remaining work: open the PR for fix/pi-research-media-bounds, wait for
 CI, and land via an approved identity-preserving merge path.
 
 This checkpoint describes code and CI state. It is not a release instruction.

@@ -15,6 +15,31 @@ import { escapeHtml, renderEmailMarkdown, safeExternalUrl } from "./html.js";
 import { logError } from "./errorLogger.js";
 import { processingFailureReason, reportProcessingFailure, resolveProcessingFailure } from "./processingFailures.js";
 import { podcastFailureDiagnostics } from './podcastFailureDiagnostics.js';
+import { c0Controls } from "./controlCharacters.js";
+
+export const MAX_SPEAKER_NAME_LENGTH = 80;
+export const MAX_PODCAST_SUMMARY_CHUNKS = 20;
+
+const SPEAKER_CONTROL_RE = new RegExp(String.raw`[${c0Controls}\x7F]`);
+const SPEAKER_INVISIBLE_RE = /(?:\p{Cf}|\u034F)/gu;
+const SPEAKER_NAME_RE = /^[\p{L}\p{N} .,'’()&-]{1,80}$/u;
+
+export class PodcastSummaryBudgetError extends Error {
+  constructor(detail: string) {
+    super(`Podcast summary could not be prepared safely: ${detail}`);
+    this.name = "PodcastSummaryBudgetError";
+  }
+}
+
+export function sanitizeSpeakerName(raw: unknown, id: number): string {
+  const fallback = `Speaker ${id}`;
+  if (typeof raw !== "string" || SPEAKER_CONTROL_RE.test(raw)) return fallback;
+  const cleaned = raw.replace(SPEAKER_INVISIBLE_RE, "").replace(/\s+/g, " ").trim();
+  if (!cleaned || cleaned.length > MAX_SPEAKER_NAME_LENGTH || !SPEAKER_NAME_RE.test(cleaned)) {
+    return fallback;
+  }
+  return cleaned;
+}
 
 export interface PodcastTurn {
   speaker_id: number | null;
@@ -197,13 +222,18 @@ async function identifySpeakers(opts: {
   }
 }
 
-function namedTranscript(turns: PodcastTurn[], mappings: SpeakerMapping[]): { turns: PodcastTurn[]; text: string } {
+export function namedTranscript(turns: PodcastTurn[], mappings: SpeakerMapping[]): { turns: PodcastTurn[]; text: string; speakerMap: SpeakerMapping[] } {
   const names = new Map<number, string>();
+  const sanitizedMappings: SpeakerMapping[] = [];
   for (const mapping of mappings) {
     const id = Number(mapping?.speaker_id);
     if (!Number.isFinite(id)) continue;
     const confidence = Number(mapping?.confidence) || 0;
-    names.set(id, confidence >= 0.7 && mapping?.name ? String(mapping.name) : `Speaker ${id}`);
+    const safeName = confidence >= 0.7 && mapping?.name
+      ? sanitizeSpeakerName(mapping.name, id)
+      : `Speaker ${id}`;
+    names.set(id, safeName);
+    sanitizedMappings.push({ ...mapping, speaker_id: id, name: safeName });
   }
   const named = turns.map((turn) => ({
     ...turn,
@@ -212,10 +242,11 @@ function namedTranscript(turns: PodcastTurn[], mappings: SpeakerMapping[]): { tu
   return {
     turns: named,
     text: named.map((turn) => `[${hms(turn.start)}] ${turn.speaker_name}: ${turn.text}`).join("\n"),
+    speakerMap: sanitizedMappings,
   };
 }
 
-async function summarizeTranscript(opts: {
+export async function summarizeTranscript(opts: {
   userId: string;
   model: string;
   prompt: string;
@@ -243,6 +274,11 @@ async function summarizeTranscript(opts: {
       }
     }
     if (part) parts.push(part);
+    if (parts.length > MAX_PODCAST_SUMMARY_CHUNKS) {
+      throw new PodcastSummaryBudgetError(
+        `transcript requires ${parts.length} summary chunks, exceeding the ${MAX_PODCAST_SUMMARY_CHUNKS}-chunk limit; inspect the transcript for repetition or re-transcribe with another model`,
+      );
+    }
     chunks = parts.length;
     const notes: string[] = [];
     for (let i = 0; i < parts.length; i++) {
@@ -333,7 +369,7 @@ async function upsertEpisodeBrief(userId: string, feed: PodcastSource, article: 
 }
 
 export function publicProcessingError(error: unknown): string {
-  if (error instanceof LLMKeyRequiredError || error instanceof LLMBudgetError || error instanceof PodcastSttInputError) return error.message;
+  if (error instanceof LLMKeyRequiredError || error instanceof LLMBudgetError || error instanceof PodcastSttInputError || error instanceof PodcastSummaryBudgetError) return error.message;
   const raw = String((error as { message?: string })?.message || error);
   if (/exceeds the \d+ MB .*safety limit/i.test(raw)) return "The audio file exceeds the selected transcription provider's safe upload limit. Choose a provider that supports this episode size.";
   return processingFailureReason(error);
@@ -424,6 +460,7 @@ export async function processPodcastEpisode(opts: {
       const named = namedTranscript(turns, speakerMap);
       turns = named.turns;
       transcriptText = named.text;
+      speakerMap = named.speakerMap;
       await query(
         `UPDATE podcast_transcripts SET status = 'summarizing', turns = $1::jsonb,
                 speaker_map = $2::jsonb,
@@ -440,6 +477,7 @@ export async function processPodcastEpisode(opts: {
         speakerMap = await identifySpeakers({ userId: opts.userId, model, feed, article, turns, candidates: keyterms, executionMode: opts.executionMode });
         const named = namedTranscript(turns, speakerMap);
         turns = named.turns;
+        speakerMap = named.speakerMap;
         await query(
           `UPDATE podcast_transcripts SET status = 'summarizing', turns = $1::jsonb,
                   speaker_map = $2::jsonb,
@@ -498,7 +536,7 @@ export async function processPodcastEpisode(opts: {
               metadata = COALESCE(metadata, '{}'::jsonb) || $6::jsonb,
               updated_at = now()
         WHERE article_id = $2 AND user_id = $3`,
-      [message, opts.articleId, opts.userId, error instanceof LLMKeyRequiredError || retryableFailure, error instanceof PodcastSttInputError,
+      [message, opts.articleId, opts.userId, error instanceof LLMKeyRequiredError || retryableFailure, error instanceof PodcastSttInputError || error instanceof PodcastSummaryBudgetError,
         JSON.stringify({ last_processing_failure: { ...diagnostics, stage, recorded_at: new Date().toISOString() },
           ...(timingFailure ? { last_stt_validation_failure: timingFailure } : {}) })],
     );
@@ -509,7 +547,7 @@ export async function processPodcastEpisode(opts: {
     await reportProcessingFailure({ userId: opts.userId, job: `podcast:${opts.articleId}`,
       articleId: opts.articleId, title: article.title, stage, error, diagnostics,
       automatic: opts.executionMode === "automatic",
-      outcome: error instanceof PodcastSttInputError ? "stopped"
+      outcome: error instanceof PodcastSttInputError || error instanceof PodcastSummaryBudgetError ? "stopped"
         : retryableFailure || error instanceof LLMKeyRequiredError || Number(lock.attempts) < 4 ? "retrying" : "stopped" });
     throw error;
   }
