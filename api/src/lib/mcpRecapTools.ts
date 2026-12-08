@@ -1,13 +1,14 @@
 import * as recap from "../recapModules/index.js";
 import { bindingSchema, editionSchema, moduleSchema, selectorSchema, type Schema } from "../recapModules/registry.js";
 import { uuid as controlUuid, validateControl, type Schema as ControlSchema } from "./mcpControlSchema.js";
+import type { McpScope } from "./mcpAuth.js";
 import type { ToolDefinition } from "./mcpTools.js";
 
 // The service validates configuration values, including nested predicates and owned feed IDs.
 // The MCP envelope carries identifiers, version fences and optional preview/history parameters.
 type Args = Record<string, unknown>;
-type Run = (owner: string, args: Args, actor?: recap.Actor) => unknown;
-type Operation = { tool: ToolDefinition; run: Run; write: boolean };
+type Run = (owner: string, args: Args, actor?: recap.Actor, scopes?: Set<string>) => unknown;
+type Operation = { tool: ToolDefinition; run: Run; write: boolean; scopes: McpScope[] };
 const operations = new Map<string, Operation>();
 const editionId = { type: "string", minLength: 1, maxLength: 80 }; // UUID or saved edition key
 const version = { type: "integer", minimum: 1 };
@@ -18,14 +19,22 @@ const uuid = { type: "string", pattern: controlUuid.pattern, maxLength: controlU
 const module = { module_id: uuid };
 const predicateDefs = recap.listModuleTypes()[0].schema.$defs;
 
-function register(name: string, write: boolean, description: string, schema: Schema, run: Run) {
+function register(
+  name: string,
+  write: boolean,
+  description: string,
+  schema: Schema,
+  run: Run,
+  options: { destructive?: boolean; scopes?: McpScope[] } = {},
+) {
   const alias = name.replace(/^(\w+?)_recap_(.+)$/, "recap_$1_$2");
+  const requiredScopes: McpScope[] = write ? [] : (options.scopes ?? ["settings:read"]);
   for (const spelling of [name, alias]) {
     operations.set(spelling, {
-      run, write,
+      run, write, scopes: requiredScopes,
       tool: {
         name: spelling, title: spelling.replaceAll("_", " "), description, inputSchema: { ...schema },
-        annotations: { readOnlyHint: !write, destructiveHint: false, idempotentHint: !write, openWorldHint: false },
+        annotations: { readOnlyHint: !write, destructiveHint: Boolean(options.destructive), idempotentHint: !write, openWorldHint: false },
       },
     });
   }
@@ -43,7 +52,7 @@ register("update_recap_edition", true, "Patch supplied edition fields at the ver
   obj({ ...editionSchema.properties, ...edition, expected_version: version }, ["edition_id", "expected_version"]),
   (owner, { edition_id, expected_version, ...patch }, actor) => recap.updateEdition(owner, edition_id as string, patch, expected_version as number, actor));
 register("delete_recap_edition", true, "Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.", obj(edition, ["edition_id"]),
-  (owner, a, actor) => recap.deleteEdition(owner, a.edition_id as string, actor));
+  (owner, a, actor) => recap.deleteEdition(owner, a.edition_id as string, actor), { destructive: true });
 
 register("list_recap_modules", false, "List modules in edition order, including their versions.", obj(edition, ["edition_id"]),
   async (owner, a) => ({ modules: await recap.listModules(owner, a.edition_id as string) }));
@@ -62,7 +71,7 @@ register("set_recap_module_enabled", true, "Enable or disable one module and kee
   obj({ ...module, enabled: { type: "boolean" } }, ["module_id", "enabled"]),
   (owner, a, actor) => recap.setModuleEnabled(owner, a.module_id as string, a.enabled as boolean, actor));
 register("delete_recap_module", true, "Remove a module. The returned revision can restore it.", obj(module, ["module_id"]),
-  (owner, a, actor) => recap.deleteModule(owner, a.module_id as string, actor));
+  (owner, a, actor) => recap.deleteModule(owner, a.module_id as string, actor), { destructive: true });
 register("bind_recap_module_inputs", true, "Replace the input binding with owned sources, filters and a claim policy.",
   { ...obj({ ...module, inputs: bindingSchema }, ["module_id", "inputs"]), $defs: predicateDefs },
   (owner, a, actor) => recap.bindInputs(owner, a.module_id as string, a.inputs as recap.InputBinding, actor));
@@ -75,30 +84,37 @@ register("set_recap_module_image_selector", true, "Replace the image selector on
 
 const windowSchema = obj({ start: { type: "string", maxLength: 100 }, end: { type: "string", maxLength: 100 } }, ["start", "end"]);
 const draftSchema = obj({ edition: editionSchema, modules: { type: "array", items: moduleSchema, maxItems: recap.limits.modules } }, ["edition", "modules"]);
-register("preview_recap_edition", false, "Compose a preview without generation, delivery or saving. Supply edition_id, a full draft, or both for a saved-to-draft diff. Optional window spans up to 31 days.",
+register("preview_recap_edition", false, "Compose a preview without generation, delivery or saving. Supply edition_id, a full draft, or both for a saved-to-draft diff. Optional window spans up to 31 days. Requires settings:read and articles:read; prior-recap deduplication also uses recaps:read.",
   { ...obj({ ...edition, window: windowSchema, draft: draftSchema }), $defs: predicateDefs },
-  (owner, { edition_id, draft, window }) => {
+  (owner, { edition_id, draft, window }, _actor, scopes) => {
     if (draft !== undefined && (!draft || typeof draft !== "object" || Array.isArray(draft) ||
       Object.keys(draft).some(key => key !== "edition" && key !== "modules"))) recap.invalid("Invalid edition draft");
     if (window !== undefined) {
       try { validateControl(window, windowSchema as ControlSchema); } catch { recap.invalid("Invalid preview window"); }
     }
-    return recap.previewEdition(owner, (edition_id ?? "draft") as string, { draft, window } as recap.PreviewOptions);
-  });
+    return recap.previewEdition(owner, (edition_id ?? "draft") as string, { draft, window } as recap.PreviewOptions, {
+      includeDeduplication: Boolean(scopes?.has("recaps:read")),
+      redactFeedDisplay: true,
+    });
+  }, { scopes: ["settings:read", "articles:read"] });
 register("list_recap_revisions", false, "Read up to 25 revisions, newest first. Pass next_cursor to continue with the same filters.",
   obj({ edition_id: uuid, module_id: uuid, cursor: uuid }),
   (owner, a) => recap.listRevisions(owner, { editionId: a.edition_id as string, moduleId: a.module_id as string, cursor: a.cursor as string }));
 register("rollback_recap_revision", true, "Restore the before state of a revision and record a new revision.", obj({ revision_id: uuid }, ["revision_id"]),
   (owner, a, actor) => recap.rollback(owner, a.revision_id as string, actor));
 
-export const recapReadTools = Array.from(operations.values()).filter(op => !op.write).map(op => ({ ...op.tool, scopes: ["settings:read"] }));
+export const recapReadTools = Array.from(operations.values()).filter(op => !op.write).map(op => ({ ...op.tool, scopes: op.scopes }));
 export const recapWriteTools = Array.from(operations.values()).filter(op => op.write).map(op => ({ ...op.tool, permission: "settings" as const }));
 export function isRecapTool(name: string) { return operations.has(name); }
 
 export function executeRecapTool(owner: string, scopes: Set<string>, permissions: Set<string>, name: string, args: Args, clientId?: string) {
-  const { tool, run, write } = operations.get(name)!;
+  const { tool, run, write, scopes: requiredScopes } = operations.get(name)!;
   if (write && !permissions.has("settings")) throw new Error("Missing write permission: settings");
-  if (!write && !scopes.has("settings:read")) throw new Error("Missing OAuth scope: settings:read");
+  if (!write) {
+    for (const required of requiredScopes) {
+      if (!scopes.has(required)) throw new Error(`Missing OAuth scope: ${required}`);
+    }
+  }
   if (!owner || (write && !clientId)) recap.invalid("Authenticated recap context required");
   const schema = tool.inputSchema as Schema;
   if (Object.keys(args).some(key => !Object.hasOwn(schema.properties, key)) ||
@@ -109,5 +125,5 @@ export function executeRecapTool(owner: string, scopes: Set<string>, permissions
       try { validateControl(args[key], schema.properties[key] as ControlSchema); } catch { recap.invalid("Invalid recap identifier"); }
     }
   }
-  return run(owner, args, write ? `mcp:${clientId}` : undefined);
+  return run(owner, args, write ? `mcp:${clientId}` : undefined, scopes);
 }

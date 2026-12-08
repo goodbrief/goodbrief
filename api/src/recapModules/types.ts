@@ -44,6 +44,7 @@ export type Actor = "ui"|"migration"|"rollback"|`mcp:${string}`;
 export interface Revision { id:string; edition_id:string; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
 export type RecapItem = RecapArticle & { record_type?: "article"|"attachment"|"adapter_record"; record?:Record<string,unknown> };
 export interface PreviewOptions { window?:{start:string;end:string}; draft?:EditionDraft }
+export interface PreviewAccess { includeDeduplication?:boolean; redactFeedDisplay?:boolean }
 export type RecapErrorCode = "validation"|"not_found"|"conflict"|"limit";
 export class RecapModuleError extends Error {
   constructor(readonly code:RecapErrorCode, message:string) { super(message); }

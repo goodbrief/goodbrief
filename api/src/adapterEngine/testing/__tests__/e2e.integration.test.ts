@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
 import { digestParts } from "../../identity.js";
 import { chronologicalSearchSql } from "../../../lib/articleSearch.js";
+import { MCP_CONTENT_SAFETY, MCP_CONTENT_TRUST } from "../../../lib/mcpUntrustedContent.js";
 import { bindFeed, createDefinition, listRecords, pauseBinding, readListingPopulation, resolveObservation, saveVersion } from "../../store.js";
 import { computeListingView } from "../../listing/compute.js";
 import { processNextRun, routeMail } from "../../worker.js";
@@ -253,9 +254,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("adapter engine end to end",
     expect(found.records.length).toBe(optIn ? 1 : 2);
     const row = found.records[0];
     expect(await (await api.records("/" + row.id)).json()).toEqual(row);
-    expect((await api.tool("list_adapter_records")).structuredContent).toEqual(page);
-    expect((await api.tool("search_adapter_records", { q: "Roadster" })).structuredContent).toEqual(found);
-    expect((await api.tool("fetch_adapter_record", { id: row.id })).structuredContent).toEqual(row);
+    const trust = { content_trust: MCP_CONTENT_TRUST, content_safety: MCP_CONTENT_SAFETY };
+    expect((await api.tool("list_adapter_records")).structuredContent).toEqual({ ...trust, ...page });
+    expect((await api.tool("search_adapter_records", { q: "Roadster" })).structuredContent).toEqual({ ...trust, ...found });
+    expect((await api.tool("fetch_adapter_record", { id: row.id })).structuredContent).toEqual({ ...trust, ...row });
     expect((await stranger.records("/" + row.id)).status).toBe(404);
     expect((await stranger.tool("fetch_adapter_record", { id: row.id })).isError).toBe(true);
     const otherPage = (await stranger.tool("list_adapter_records")).structuredContent;

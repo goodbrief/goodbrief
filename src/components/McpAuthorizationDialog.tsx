@@ -62,6 +62,7 @@ function AuthorizationForm({ requestId }: { requestId: string }) {
           <p className="text-sm text-muted-foreground mt-1.5">
             {request ? <><strong className="text-foreground">{request.client_name}</strong> wants access to your GoodBrief library. Choose what it may do before connecting.</> : "Loading the connection request…"}
           </p>
+          {request && <p className="text-[11px] text-muted-foreground mt-1">Client-provided name</p>}
         </div>
 
         <div className="p-6 space-y-5 min-h-0 overflow-y-auto">
@@ -90,7 +91,7 @@ function AuthorizationForm({ requestId }: { requestId: string }) {
               </div>
               <div className="flex gap-2.5 rounded-xl bg-secondary/60 px-4 py-3 text-xs text-muted-foreground leading-relaxed">
                 <ShieldCheck className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-                <span>{permissions.length ? "Only the editing categories you enable are granted. " : "With editing rights off, this connection is read-only. "}GoodBrief never shares your API keys or admin controls. You can change permissions or revoke access in Settings → Connections → AI assistants. Removing a permission takes effect immediately; adding tools later may require reconnecting the client.</span>
+                <span>{permissions.length ? "Only the editing categories you enable are granted. " : "With editing rights off, this connection is read-only. "}Connected agents may read untrusted third-party content from your library; grant only the permissions this client needs. GoodBrief never shares your API keys or admin controls. You can change permissions or revoke access in Settings → Connections → AI assistants. Removing a permission takes effect immediately; adding tools later may require reconnecting the client.</span>
               </div>
             </>
           )}

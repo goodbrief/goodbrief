@@ -14,6 +14,7 @@ import { mcpRoutes, mcpUserRoutes } from "../mcp.js";
 import { requireAuth } from "../../middleware/auth.js";
 import {query,queryOne} from "../../lib/db.js";
 import * as mcpTools from "../../lib/mcpTools.js";
+import { MCP_CONTENT_SAFETY, MCP_CONTENT_TRUST } from "../../lib/mcpUntrustedContent.js";
 
 describe("MCP protocol routes", () => {
   const customIssuer = "https://api.example.com";
@@ -186,9 +187,58 @@ describe("MCP protocol routes", () => {
     expect(JSON.stringify(body.result.tools)).not.toContain("openai/fileParams");
     expect(body.result.tools.find((t)=>t.name==="deliver_content").inputSchema.properties).not.toHaveProperty("references");
     const init=await send("initialize");
-    expect((await init.json()).result.serverInfo.version).toBe("1.5.0");
+    const initBody=await init.json();
+    expect(initBody.result.serverInfo.version).toBe("1.5.0");
+    expect(initBody.result.instructions).toContain("newsletter");
+    expect(initBody.result.instructions).toContain("attachment");
+    expect(initBody.result.instructions).toContain("adapter record");
+    expect(initBody.result.instructions).toContain("external URLs");
     vi.mocked(queryOne).mockReset();
     vi.mocked(query).mockReset();
+  });
+
+  it("marks untrusted content results at the tools/call serializer without bloating control tools", async () => {
+    vi.mocked(queryOne).mockResolvedValue({
+      id: "token-test", user_id: "alice", client_id: "client", client_name: "test",
+      scope: "articles:read recaps:read settings:read", write_permissions: ["library"],
+    });
+    vi.mocked(query, { partial: true }).mockResolvedValue({ rows: [] });
+    const execute = vi.spyOn(mcpTools, "executeMcpTool");
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const response = await mcpRoutes.request("https://api-app.goodbrief.co/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-test-only" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    try {
+      for (const name of ["fetch", "search", "preview_recap_edition", "source_list", "refresh_article_content"]) {
+        execute.mockResolvedValueOnce({ id: "item-1", content: "synthetic", content_trust: "spoofed" });
+        const result = await call(name);
+        expect(result.structuredContent).toEqual({
+          content_trust: MCP_CONTENT_TRUST,
+          content_safety: MCP_CONTENT_SAFETY,
+          id: "item-1",
+          content: "synthetic",
+        });
+        expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+      }
+
+      for (const name of ["connection_get_provider_status", "get_recap_status", "create_tag", "list_recap_editions"]) {
+        execute.mockResolvedValueOnce({ ok: true });
+        const result = await call(name);
+        expect(result.structuredContent).toEqual({ ok: true });
+        expect(result.structuredContent).not.toHaveProperty("content_trust");
+        expect(result.structuredContent).not.toHaveProperty("content_safety");
+        expect(JSON.parse(result.content[0].text)).toEqual({ ok: true });
+      }
+    } finally {
+      execute.mockRestore();
+      vi.mocked(queryOne).mockReset();
+      vi.mocked(query).mockReset();
+    }
   });
 
   it("rejects malformed RPC envelopes and argument arrays without crashing",async()=>{

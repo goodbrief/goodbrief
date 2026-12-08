@@ -63,4 +63,9 @@ describe("MCP approval permissions",()=>{
     await waitFor(() => expect(mocks.answer).toHaveBeenCalledWith("request-1", true, [], true));
     expect(screen.getAllByText("Settings, notifications & usage")).toHaveLength(1);
   });
+  it("labels the client name as client-provided and warns that agents read untrusted content", async () => {
+    render(<McpAuthorizationDialog requestId="request-1" />);
+    expect(await screen.findByText("Client-provided name")).toBeInTheDocument();
+    expect(screen.getByText(/untrusted third-party content/i)).toBeInTheDocument();
+  });
 });

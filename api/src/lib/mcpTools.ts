@@ -10,6 +10,7 @@ import { executeReadTool, readToolDefinitions } from "./mcpReadTools.js";
 import { healthWriteTools, executeHealthWrite } from './mcpHealthTools.js';
 import {controlWriteTools,controlAllowed,executeControl} from './mcpControlTools.js';
 import { executeRecapTool, isRecapTool, recapReadTools, recapWriteTools } from "./mcpRecapTools.js";
+import { withUntrustedDescription } from "./mcpUntrustedContent.js";
 export { parseGoodBriefUri } from "./mcpReadTools.js";
 
 export type ToolDefinition = {
@@ -24,20 +25,23 @@ export type ToolDefinition = {
 export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> = new Set(), records?: AdapterRecordService, authoring?: AuthoringService): ToolDefinition[] {
   return [
     ...(scopes.has("settings:read") ? settingReads : []),
-    ...[...readToolDefinitions, ...recapReadTools]
+    ...readToolDefinitions
       .filter(tool => tool.scopes.some(scope => scopes.has(scope))
         && (tool.name !== "list_story_articles" || scopes.has("articles:read")))
+      .map(({ scopes: _scopes, ...tool }) => tool),
+    ...recapReadTools
+      .filter(tool => tool.scopes.every(scope => scopes.has(scope)))
       .map(({ scopes: _scopes, ...tool }) => tool),
     ...[...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools]
       .filter(tool => writePermissions.has(tool.permission)
         && (!controlWriteTools.some(t=>t.name===tool.name)||controlAllowed(tool.name,writePermissions))
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
-        && (!tool.annotations.destructiveHint || writePermissions.has("destructive")))
+        && (!writeToolDefinitions.some(t=>t.name===tool.name && t.annotations.destructiveHint) || writePermissions.has("destructive")))
       .map(({ permission: _permission, ...tool }) => tool),
     ...(scopes.has("articles:read") ? classifiedsTools.filter(tool => tool.annotations.readOnlyHint || writePermissions.has("sources")) : []),
     ...(authoring && scopes.has("articles:read") && writePermissions.has("sources") ? authoringTools : []),
     ...(records && scopes.has(recordReadScope) ? adapterRecordTools : []),
-  ].flatMap(discoverSettingsAliases);
+  ].map(withUntrustedDescription).flatMap(discoverSettingsAliases);
 }
 
 export function toolWritePermission(name: string, authoring?: AuthoringService): McpWritePermission | null {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mcpRoutes } from "../routes/mcp.js";
+import { MCP_CONTENT_SAFETY, MCP_CONTENT_TRUST } from "../lib/mcpUntrustedContent.js";
 import { queryOne } from "../lib/db.js";
 import { createRecordService } from "./recordService.js";
 import { mountAdapterRecordRoutes } from "./routes.js";
@@ -85,6 +86,7 @@ describe("adapter records on the MCP endpoint", () => {
     expect(search.structuredContent.records.map(r => r.id)).toEqual([id(22), id(21)]);
     const fetch = await rpc.call("fetch_adapter_record", { id: id(21) });
     expect(fetch.structuredContent).toEqual({
+      content_trust: MCP_CONTENT_TRUST, content_safety: MCP_CONTENT_SAFETY,
       id: id(21), title: "Fixture 25%", summary: "A bulletin entry", feed_id: id(1),
       binding_id: id(11), created_at: store.records[0].created_at,
     });

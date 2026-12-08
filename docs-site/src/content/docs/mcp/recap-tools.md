@@ -7,7 +7,7 @@ Both spellings in each row call the same service with the signed-in owner. Send 
 
 ## Read tools
 
-Each call requires the OAuth scope `settings:read`. The preview can expose matched titles and the composed source packet to the authorized client. History can contain earlier prompts and settings.
+Each configuration read requires the OAuth scope `settings:read`. `preview_recap_edition` (and `recap_preview_edition`) additionally requires `articles:read` because it composes matched library items, includes prior-recap deduplication only when `recaps:read` is also granted, applies MCP feed-title redaction and marks returned results as untrusted third-party data. History can contain earlier prompts and settings.
 
 | Tool and equivalent alias | Example arguments | Result |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Each call requires the `settings` edit category. The authenticated OAuth client 
 | `set_recap_module_image_selector` · `recap_set_module_image_selector` | `{"module_id":"<id-23>","image_selector":{"from":["content_images"],"mode":"gallery","dedupe":"url","max_per_item":4,"max_total":12}}` | Updated images module. Mode must agree with its renderer. |
 | `rollback_recap_revision` · `recap_rollback_revision` | `{"revision_id":"<id-31>"}` | New revision recording restoration of the chosen before state |
 
-Disable the final edition to pause all scheduled recaps.
+Disable the final edition to pause all scheduled recaps. `delete_recap_edition` and `delete_recap_module` declare `destructiveHint` so MCP clients can surface a warning, while returning a deletion revision that `rollback_recap_revision` can restore.
 
 ## Error responses
 

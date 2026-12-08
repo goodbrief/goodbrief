@@ -1,31 +1,28 @@
 # Handoff
 
-Branch fix/pi-research-media-bounds starts from origin/main 3f3ff85.
-Story research validation in api/src/lib/storyResearch.ts now checks
-inline links, reference-style definitions, autolinks, and bare URLs
-against verified evidence and rejects raw HTML tags. Metric redirect
-resolution in storyMetrics.ts and metricBatch.ts now reuses
-directStorySources from storyEvidence.ts, removing the duplicate
-substring checks and resolveRedirectUrl.
+Branch fix/pi-mcp-untrusted-envelope starts from main 5af6525, which
+already contains four prompt-injection hardening changes: shared
+escaping for episode brief and recap emails, one visible-text path that
+drops hidden HTML and invisible Unicode before model input and at
+ingest plus http(s)-only feed item links, strict research link and
+grounding-redirect validation with bounded model and speech inputs, and
+this branch.
 
-PDF-to-note import in api/src/routes/content.ts now bounds downloads to
-25 MB via readPrivateObject and strips model-emitted attachment control
-comments through the shared api/src/lib/noteAttachments.ts helper.
-ArticleView.tsx and NoteEditor.tsx now share that helper and treat only
-the trailing app-written attachment block as authoritative.
+This branch marks third-party content in MCP tool results with one
+shared content_trust projection in api/src/lib/mcpUntrustedContent.ts,
+appends one untrusted-content suffix to content-returning tool
+descriptions, requires articles:read for preview_recap_edition (prior
+recaps only with recaps:read) and redacts feed titles there, adds
+destructive hints to recap deletes, and documents the guidance in the
+MCP docs, llms.txt and the consent dialog.
 
-Content-driven model and speech calls now enforce bounded caps with
-actionable errors: 20 summary chunks and cleaned 80-character speaker
-names in podcastProcessing.ts, 30 PDF chunks in
-publicationProcessing.ts, 120,000 characters and 40 chunks in TTS
-narration, and shared message/context/payload limits across chat,
-fact-check, and story-suggestion routes via api/src/lib/llmInputBounds.ts.
-Affected docs and changelog entries are updated.
+Carried state: recap, adapter and settings allow-list work from earlier
+sessions is unchanged; site/ is the only marketing-page source.
 
-Verified locally with root lint, root and API typecheck, root and API
-test suites, Markdown link checks, and the privacy range scan.
-
-Remaining work: open the PR for fix/pi-research-media-bounds, wait for
-CI, and land via an approved identity-preserving merge path.
+Remaining work, decided by the maintainer and not built yet: require
+ai_actions for recap prompt, model and schedule writes over MCP; add a
+rate limit for MCP tool calls. Pending code changes: client-side
+sanitizer hardening that blocks auto-loading remote images in model
+output, and role separation for article and story chat prompts.
 
 This checkpoint describes code and CI state. It is not a release instruction.

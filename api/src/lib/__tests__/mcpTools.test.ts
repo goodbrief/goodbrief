@@ -7,6 +7,7 @@ import * as registry from "../../feeds/registry.js";
 import * as status from "../../feeds/status.js";
 import { queryOne, queryRows } from "../db.js";
 import { executeMcpTool, listMcpTools, parseGoodBriefUri } from "../mcpTools.js";
+import { MCP_UNTRUSTED_DESCRIPTION_SUFFIX } from "../mcpUntrustedContent.js";
 
 const mockedQueryOne = vi.mocked(queryOne);
 const mockedQueryRows = vi.mocked(queryRows);
@@ -241,5 +242,26 @@ describe("MCP tools", () => {
       },
     )).rejects.toThrow("Missing OAuth scope: transcripts:read");
     expect(mockedQueryOne).not.toHaveBeenCalled();
+  });
+
+  it("appends the shared untrusted-content suffix to content tools and omits it on pure control tools", () => {
+    const allScopes = new Set(["articles:read", "recaps:read", "stories:read", "transcripts:read", "settings:read"]);
+    const allWrites = new Set(["sources", "library", "stories", "ai_actions", "delivery", "settings", "destructive"]);
+    const tools = listMcpTools(allScopes, allWrites);
+    for (const name of [
+      "search", "fetch", "list_articles", "preview_attachment", "list_library_records",
+      "list_feeds", "source_list", "preview_recap_edition", "recap_preview_edition",
+      "refresh_article_content", "summarize_article", "fact_check_article", "preview_publication_source",
+    ]) {
+      const tool = tools.find(item => item.name === name);
+      expect(tool?.description, name).toContain(MCP_UNTRUSTED_DESCRIPTION_SUFFIX);
+    }
+    for (const name of [
+      "get_recap_status", "get_user_settings", "connection_get_provider_status",
+      "list_tags", "create_tag", "update_article", "list_recap_editions", "delete_recap_edition",
+    ]) {
+      const tool = tools.find(item => item.name === name);
+      expect(tool?.description, name).not.toContain(MCP_UNTRUSTED_DESCRIPTION_SUFFIX);
+    }
   });
 });

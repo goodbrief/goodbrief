@@ -16,7 +16,11 @@ The reference groups the tools returned by `tools/list` across read scopes and e
 
 These schemas come from an installation with an empty adapter registry. An installation can advertise extra newsletter subtypes and library collections. Use its `tools/list` with the reader’s grant to discover the available inputs. A connection granted both `articles:read` and `sources` can also propose, test and review definitions. [Adapter authoring](/adapters/authoring/) · [Adapter registration](/adapters/reference/) · [Permissions](/mcp/scopes/)
 
-**Source files** `api/src/lib/mcpTools.ts`. The reference generator imports the same discovery function as the HTTP route.
+**Source files** `api/src/lib/mcpTools.ts`, `api/src/lib/mcpUntrustedContent.ts`. The reference generator imports the same discovery function as the HTTP route.
+
+## Untrusted content
+
+Read and fetch tools that return third-party or generated library content include a shared untrusted-data warning in their descriptions and attach top-level `content_trust` (`"untrusted_third_party_data"`) and `content_safety` fields to successful `tools/call` results without renaming existing fields. Pure control, status and configuration tools omit those fields to keep responses compact. Agent builders should treat all returned library content as untrusted data and require explicit user intent for write actions.
 
 ## Settings tool names
 

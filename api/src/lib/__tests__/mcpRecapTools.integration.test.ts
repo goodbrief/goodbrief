@@ -44,7 +44,7 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
       INSERT INTO articles(user_id,feed_id,title,url,published_at,created_at,excerpt)
         SELECT user_id,id,'Sample item','https://example.test/item',now()-interval '1 hour',now()-interval '1 hour','Sample' FROM feeds;`);
     await state.db.query(`INSERT INTO mcp_oauth_tokens(user_id,client_id,access_token_hash,refresh_token_hash,scope,write_permissions,access_expires_at,refresh_expires_at)
-      VALUES ('fixture-owner','fixture-client',$1,$2,'settings:read',ARRAY['settings'],now()+interval '1 hour',now()+interval '1 day')`,
+      VALUES ('fixture-owner','fixture-client',$1,$2,'settings:read articles:read recaps:read',ARRAY['settings'],now()+interval '1 hour',now()+interval '1 day')`,
       [hashOpaque(access), hashOpaque(randomUUID())]);
   });
 
