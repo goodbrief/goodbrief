@@ -93,6 +93,20 @@ describe("sanitizeHtml", () => {
     expect(out).not.toContain('src="x"');
   });
 
+  it("keeps safe layout attributes but drops unsafe values and unsafe URL attributes", () => {
+    const out = sanitizeHtml(
+      '<table width="100%" align="center" cellpadding="0"><tr><td width="600" valign="top">'
+      + '<img src="https://example.com/a.png" width="564" height="300">'
+      + '<img src="https://example.com/b.png" width="javascript:alert(1)">'
+      + '<a href="javascript:alert(2)">js</a></td></tr></table>',
+    );
+    expect(out).toContain('<table width="100%" align="center" cellpadding="0">');
+    expect(out).toContain('<td width="600" valign="top">');
+    expect(out).toContain('width="564"');
+    expect(out).toContain('height="300"');
+    expect(out).not.toContain("javascript:");
+  });
+
   it("discloses mismatched destination hosts when link text is a URL", () => {
     const spoofed = sanitizeHtml(parseMarkdown("[https://trusted.example/doc](https://other.example/x)"));
     expect(spoofed).toContain(">https://trusted.example/doc (other.example)</a>");

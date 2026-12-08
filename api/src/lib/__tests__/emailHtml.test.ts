@@ -123,6 +123,39 @@ describe("sanitizeEmailHtml", () => {
       expect(clean).not.toContain(forbidden);
     }
   });
+
+  it("keeps safe layout attributes that the URI-scheme check would drop", async () => {
+    const html = '<table width="100%" align="center" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff">'
+      + '<tr><td width="600" valign="top"><img src="https://example.com/a.png" width="564" height="300"></td></tr></table>';
+    const clean = await sanitizeEmailHtml(html);
+    for (const kept of [
+      '<table width="100%" align="center" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff">',
+      '<td width="600" valign="top">',
+      'width="564"',
+      'height="300"',
+    ]) {
+      expect(clean).toContain(kept);
+    }
+  });
+
+  it("drops unsafe values in layout attributes and still checks URL attributes", async () => {
+    const html = '<table width="expression(alert(1))"><tr>'
+      + '<td width="javascript:alert(1)" align="javascript:alert(2)" bgcolor="url(javascript:alert(3))">x</td>'
+      + '</tr></table>'
+      + '<img src="javascript:alert(4)" width="50%"><a href="javascript:alert(5)">js</a>'
+      + '<img src="https://example.com/ok.png" srcset="javascript:alert(6) 1x">';
+    const clean = await sanitizeEmailHtml(html);
+    expect(clean).not.toContain("javascript:");
+    expect(clean).not.toContain("expression(");
+    expect(clean).toContain('width="50%"');
+    expect(clean).toContain('src="https://example.com/ok.png"');
+  });
+
+  it("does not add layout attributes in strict mode", async () => {
+    const clean = await sanitizeEmailHtml('<table width="600"><tr><td align="center">x</td></tr></table>', { strict: true });
+    expect(clean).toBe("<table><tbody><tr><td>x</td></tr></tbody></table>");
+  });
+
 });
 
 describe("stripHiddenHtml", () => {

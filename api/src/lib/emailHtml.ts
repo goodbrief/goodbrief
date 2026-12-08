@@ -10,6 +10,7 @@ import {
   stripInvisibleUnicode,
   type TextHideState,
 } from "./previewText.js";
+import { keepSafeLayoutAttributes, type AttributeHookEvent } from "./layoutAttributes.js";
 
 /** Remove non-content tags, comments, hidden subtrees, and invisible Unicode in place.
  * Elements hidden as a whole (display:none, visibility:hidden, opacity:0, ...) are removed with
@@ -74,7 +75,7 @@ export function stripHiddenHtml(html: string, opts: { honorStylesheets?: boolean
 // runs on inbound newsletter ingest and MCP newsletter reads.
 type Purifier = {
   sanitize: (html: string, opts: Record<string, unknown>) => string;
-  addHook: (name: string, cb: (node: Node) => void) => void;
+  addHook: (name: string, cb: (node: Node, event: AttributeHookEvent) => void) => void;
 };
 let _purify: Purifier | null = null;
 async function getPurifier(): Promise<Purifier> {
@@ -84,6 +85,9 @@ async function getPurifier(): Promise<Purifier> {
   const window = new JSDOM("").window;
   const DOMPurify = mod.default || (mod as unknown as typeof mod.default);
   const purify = DOMPurify(window as unknown as Parameters<typeof DOMPurify>[0]) as unknown as Purifier;
+  // Keep safe presentational layout attributes (width, height, align, ...) that the
+  // URI-scheme check would otherwise drop; unsafe values are still removed.
+  purify.addHook("uponSanitizeAttribute", keepSafeLayoutAttributes);
   purify.addHook("afterSanitizeAttributes", (node: Node) => {
     if (node.nodeType !== 1) return;
     const el = node as Element;

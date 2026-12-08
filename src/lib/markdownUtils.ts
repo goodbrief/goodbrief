@@ -10,6 +10,7 @@ import {
   removeEmptiedTextHiddenElements,
   type TextHideState,
 } from "../../api/src/lib/previewText";
+import { keepSafeLayoutAttributes } from "../../api/src/lib/layoutAttributes";
 import { safeHttpUrl } from "./embeddedMedia";
 
 /** Effective inherited text visibility (font-size:0, transparent color, off-screen text-indent)
@@ -129,6 +130,8 @@ function stripHiddenForRendering(html: string): string {
 }
 
 if (DOMPurify.isSupported) {
+  // Same layout-attribute rule as the server newsletter sanitizer.
+  DOMPurify.addHook("uponSanitizeAttribute", keepSafeLayoutAttributes);
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (node.nodeType !== 1) return;
     const el = node as Element;
