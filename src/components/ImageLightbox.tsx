@@ -4,6 +4,14 @@ import { useEffect, useCallback, useState, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, ChevronLeft, ChevronRight, Loader2, ImageOff } from "lucide-react";
 import { http } from "@/lib/http";
+import { safeHttpUrl } from "@/lib/embeddedMedia";
+import { isAppCachedImageUrl } from "@/lib/markdownUtils";
+
+function safeImageUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (isAppCachedImageUrl(trimmed)) return trimmed;
+  return safeHttpUrl(trimmed.startsWith("//") ? `https:${trimmed}` : trimmed)?.href ?? null;
+}
 
 interface ImageLightboxProps {
   previewImage: string;
@@ -46,6 +54,7 @@ function extractImages(html: string, baseOrigin = ""): string[] {
 
   // Fix relative URLs
   return urls.map(u => {
+    if (isAppCachedImageUrl(u)) return u;
     if (u.startsWith("//")) return "https:" + u;
     if (u.startsWith("/") && baseOrigin) return baseOrigin + u;
     return u;
@@ -86,6 +95,7 @@ function srcsetLargest(srcset?: string): string | undefined {
 function isLargeImage(url: string): Promise<boolean> {
   return new Promise((resolve) => {
     const img = new Image();
+    img.referrerPolicy = "no-referrer";
     const timer = setTimeout(() => resolve(false), 5000); // timeout = skip
     img.onload = () => {
       clearTimeout(timer);
@@ -96,23 +106,23 @@ function isLargeImage(url: string): Promise<boolean> {
   });
 }
 
-function dedupeImages(raw: string[]): string[] {
+export function dedupeImages(raw: string[]): string[] {
   const SKIP = /icon|logo|favicon|badge|button|share|social|pixel|tracker|avatar|spinner|1x1|\.gif$/i;
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const u of raw) {
-    if (SKIP.test(u)) continue;
-    try {
-      const p = new URL(u);
-      const key = p.origin + p.pathname;
-      if (!seen.has(key)) { seen.add(key); out.push(u); }
-    } catch { /* skip malformed */ }
+  for (const item of raw) {
+    const u = safeImageUrl(item);
+    if (!u || SKIP.test(u)) continue;
+    const parsed = safeHttpUrl(u);
+    const key = parsed ? parsed.origin + parsed.pathname : u;
+    if (!seen.has(key)) { seen.add(key); out.push(u); }
   }
   return out;
 }
 
 export default function ImageLightbox({ previewImage, articleId, articleUrl, cachedContent, contentSource, onClose }: ImageLightboxProps) {
-  const [images, setImages] = useState<string[]>([previewImage]);
+  const safePreview = safeImageUrl(previewImage);
+  const [images, setImages] = useState<string[]>(safePreview ? [safePreview] : []);
   const [captions, setCaptions] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [index, setIndex] = useState(0);
@@ -169,13 +179,13 @@ export default function ImageLightbox({ previewImage, articleId, articleUrl, cac
           const large = candidates.filter((_, i) => checks[i]);
 
           if (!cancelled) {
-            const finalImages = large.length > 0 ? large : [previewImage];
+            const finalImages = large.length > 0 ? large : (safePreview ? [safePreview] : []);
             setImages(finalImages);
           }
         }
       } catch (err) {
         console.error("[ImageLightbox] Failed to load images:", err);
-        if (!cancelled) setImages([previewImage]);
+        if (!cancelled) setImages(safePreview ? [safePreview] : []);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -183,7 +193,7 @@ export default function ImageLightbox({ previewImage, articleId, articleUrl, cac
 
     run();
     return () => { cancelled = true; };
-  }, [articleId, articleUrl, previewImage]);
+  }, [articleId, articleUrl, previewImage, safePreview]);
 
   const prev = useCallback(() => {
     if (index > 0) { setDirection(-1); setIndex(i => i - 1); }
@@ -266,6 +276,7 @@ export default function ImageLightbox({ previewImage, articleId, articleUrl, cac
               transition={{ type: "spring", stiffness: 300, damping: 30 }}
               src={images[index]}
               alt=""
+              referrerPolicy="no-referrer"
               className="max-w-[92vw] max-h-[88vh] object-contain rounded-lg shadow-2xl select-none"
               draggable={false}
               onError={(e) => { (e.target as HTMLImageElement).style.opacity = "0.2"; }}

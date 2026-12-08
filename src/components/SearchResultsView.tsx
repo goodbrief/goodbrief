@@ -360,6 +360,7 @@ export default function SearchResultsView({
                             alt=""
                             className="w-full h-full object-cover"
                             loading="lazy"
+                            referrerPolicy="no-referrer"
                             onError={(e) => { (e.target as HTMLImageElement).parentElement!.style.display = "none"; }}
                           />
                         </div>

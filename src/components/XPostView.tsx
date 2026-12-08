@@ -93,6 +93,7 @@ function MediaGrid({ media, compact = false }: { media: XMediaItem[]; compact?: 
               <img
                 src={m.url}
                 alt={`Image ${i + 1}`}
+                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover hover:opacity-90 transition-opacity"
               />
             </button>
@@ -119,7 +120,7 @@ function MediaGrid({ media, compact = false }: { media: XMediaItem[]; compact?: 
               />
             ) : (
               <div className="relative w-full h-full">
-                <img src={m.preview_image_url} alt="Video" className="w-full h-full object-cover" />
+                <img src={m.preview_image_url} alt="Video" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/30">
                   <div className="w-10 h-10 rounded-full bg-background/80 flex items-center justify-center">
                     <Play className="w-4 h-4 text-foreground ml-0.5" />
@@ -136,7 +137,7 @@ function MediaGrid({ media, compact = false }: { media: XMediaItem[]; compact?: 
           className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
           onClick={() => setLightboxSrc(null)}
         >
-          <img src={lightboxSrc} alt="Full size" className="max-w-full max-h-full object-contain rounded-lg" />
+          <img src={lightboxSrc} alt="Full size" referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain rounded-lg" />
         </div></Modal>
       )}
     </div>

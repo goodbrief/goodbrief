@@ -12,6 +12,7 @@ const base = `/api/articles/${article}/attachments`;
 const file = (n: number, file_name: string, mime_type: string) => ({ id: id(n), file_name, mime_type });
 const uri = (n: number) => `goodbrief://article_attachment/${id(n)}`;
 const image = "https://example.com/image";
+const cachedImage = "/api/storage/cached-image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
 const embed = (target: string) => `![Chart](${target})`;
 
 describe("article Markdown image resolution", () => {
@@ -23,7 +24,10 @@ describe("article Markdown image resolution", () => {
     render(<MarkdownContent agentNewsArticleId={article} markdown={`${embed(uri(2))}\n\n[![Chart](chart.png)](https://example.com/report)`}/>);
     expect(screen.queryByRole("img")).toBeNull();
     await waitFor(() => expect(screen.getAllByRole("img", { name: "Chart" })).toHaveLength(2));
-    for (const img of screen.getAllByRole("img")) expect(img.getAttribute("src")).toBe(image);
+    for (const img of screen.getAllByRole("img")) {
+      expect(img.getAttribute("src")).toBe(image);
+      expect(img.getAttribute("referrerpolicy")).toBe("no-referrer");
+    }
     expect(screen.getByRole("link").getAttribute("target")).toBe("_blank");
     expect(get.mock.calls.map(([path]) => path)).toEqual([base, `${base}/${id(2)}/inline-image`]);
     expect(signNote).not.toHaveBeenCalled();
@@ -52,9 +56,21 @@ describe("article Markdown image resolution", () => {
     expect(screen.getByText("Chart")).toBeTruthy();
   });
 
-  it("keeps ordinary HTTPS images, code examples and prose outside the attachment lookup", () => {
-    render(<MarkdownContent agentNewsArticleId={article} markdown={`\`![Chart](chart.png)\`\n\n${embed(image)}\n\n[chart.png](https://example.com/report)`}/>);
-    expect(screen.getByRole("img").getAttribute("src")).toBe(image);
+  it("blocks arbitrary remote, data, and blob images while keeping cached images, code, and links outside attachment lookup", () => {
+    const markdown = [
+      "`![Chart](chart.png)`",
+      embed(image),
+      embed("data:image/png;base64,AAAA"),
+      embed("blob:https://example.com/1"),
+      '<img src="https://example.com/raw-track.png" alt="raw">',
+      embed(cachedImage),
+      "[chart.png](https://example.com/report)",
+    ].join("\n\n");
+    render(<MarkdownContent agentNewsArticleId={article} markdown={markdown}/>);
+    const imgs = screen.getAllByRole("img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute("src")).toBe(cachedImage);
+    expect(imgs[0].getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(screen.getByRole("link").textContent).toBe("chart.png");
     expect(screen.getByText("![Chart](chart.png)").tagName).toBe("CODE");
     expect(get).not.toHaveBeenCalled();
@@ -72,13 +88,32 @@ describe("article Markdown image resolution", () => {
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it("uses the existing Notes signer for note attachment images and links", async () => {
+  it("uses the existing Notes signer for note attachment images and links while blocking arbitrary remote images", async () => {
     signNote.mockResolvedValue({ data: { signedUrl: image }, error: null });
-    render(<MarkdownContent markdown="![Chart](attachment://note-attachments/example/chart.png) [File](attachment://note-attachments/example/file.pdf)"/>);
+    render(
+      <MarkdownContent
+        markdown="![Chart](attachment://note-attachments/example/chart.png) ![Remote](https://other.example/pixel.png) [File](attachment://note-attachments/example/file.pdf)"
+      />,
+    );
     await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe(image));
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+    expect(screen.getByRole("img").getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(screen.getByRole("link").getAttribute("href")).toBe(image);
     expect(signNote).toHaveBeenCalledWith("note-attachments", "example/chart.png", 3600);
     expect(signNote).toHaveBeenCalledWith("note-attachments", "example/file.pdf", 3600);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("blocks remote images and skips attachment signing in aiOnly mode", () => {
+    render(
+      <MarkdownContent
+        aiOnly
+        markdown="## Update\n\n![Leak](https://other.example/leak.png)\n\n[Source](https://example.com/article)"
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: "Source" }).getAttribute("href")).toBe("https://example.com/article");
+    expect(signNote).not.toHaveBeenCalled();
     expect(get).not.toHaveBeenCalled();
   });
 });

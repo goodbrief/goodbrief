@@ -1,6 +1,6 @@
 import { Renderer } from "marked";
 import { http } from "./http";
-import { parseMarkdown } from "./markdownUtils";
+import { isAppCachedImageUrl, parseMarkdown } from "./markdownUtils";
 
 interface ArticleFile {
   id: string;
@@ -11,14 +11,15 @@ interface ArticleFile {
 const attachmentUri = /^goodbrief:\/\/article_attachment\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 // Resolve image tokens only. Code samples, links and surrounding prose keep
-// the author's text, and unresolved local targets never reach a browser src.
+// the author's text, and unresolved or arbitrary external image targets never
+// auto-load as <img>.
 export function renderAgentNewsMarkdown(markdown: string, urls = new Map<string, string>()) {
   const targets = new Set<string>();
   const renderer = new Renderer();
   const image = renderer.image.bind(renderer);
   renderer.image = token => {
     const href = token.href;
-    if (/^(?:https?:\/\/|data:|blob:)/i.test(href)) return image(token);
+    if (isAppCachedImageUrl(href)) return image(token);
     const uri = attachmentUri.test(href);
     const bareName = href.length <= 200 && !/[/\\]/.test(href) && /\.(?:png|jpe?g|webp)$/i.test(href);
     if (uri || bareName) {

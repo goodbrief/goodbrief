@@ -331,6 +331,7 @@ export default function ArticleList({ articles, emptyState, tags, loading, selec
                       alt=""
                       className="w-full h-full object-cover hover:scale-105 transition-transform duration-200"
                       loading="lazy"
+                      referrerPolicy="no-referrer"
                       onError={(e) => { (e.target as HTMLImageElement).parentElement!.style.display = "none"; }}
                     />
                   </div>

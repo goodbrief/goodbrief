@@ -1,7 +1,7 @@
 import type { ArticleRow } from "@/types/apiRows";
 import { errorMessage } from "@/lib/errorMessage";
 import { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { parseMarkdown, addTargetBlank, sanitizeHtml } from "@/lib/markdownUtils";
+import { parseMarkdown, sanitizeHtml } from "@/lib/markdownUtils";
 import { motion } from "framer-motion";
 import { useSwipe } from "@/hooks/useSwipe";
 import { ArrowLeft, Star, Share2, ExternalLink, FileText, Newspaper, Loader2, Sparkles, Paperclip, Image as ImageIcon, Pencil, Headphones, RefreshCw, ChevronDown, ChevronUp, Download } from "lucide-react";
@@ -9,7 +9,7 @@ import NoteEditor from "./NoteEditor";
 import ArticleNotesPanel from "./ArticleNotesPanel";
 import { AttachmentViewer, type Attachment as NoteAttachment } from "./AttachmentViewer";
 import { extractYouTubeVideoIds, getSourceIcon, getSourceLabel as getArticleSourceLabel, isYouTubeUrl } from "@/lib/sourceIcons";
-import { extractEmbeddedArticleMedia, stripHandledMediaPlaceholders } from "@/lib/embeddedMedia";
+import { extractEmbeddedArticleMedia, safeHttpUrl, stripHandledMediaPlaceholders } from "@/lib/embeddedMedia";
 import { timeAgo, shareArticle } from "@/lib/feedUtils";
 import { fetchArticleContent, fetchXStoryPosts } from "@/lib/api";
 import { http, ApiError } from "@/lib/http";
@@ -23,6 +23,7 @@ import type { Article, Tag } from "@/types/rss";
 import XPostView, { stripXComments } from "./XPostView";
 import PublicationIssueView from "./PublicationIssueView";
 import { parseNoteAttachments } from "../../api/src/lib/noteAttachments";
+import { previewText } from "../../api/src/lib/previewText";
 
 function NoteAttachmentPanel({ attachments }: { attachments: NoteAttachment[] }) {
   const [previewAtt, setPreviewAtt] = useState<NoteAttachment | null>(null);
@@ -467,9 +468,10 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
             const isXNews = localArticle.url?.includes("x.com/i/news/");
             const externalUrl = isXNews
               ? `https://x.com/search?q=${encodeURIComponent(localArticle.title)}`
-              : localArticle.url;
+              : safeHttpUrl(localArticle.url || "")?.href;
+            if (!externalUrl) return null;
             return (
-              <a href={externalUrl} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg hover:bg-secondary transition-colors" title={isXNews ? "Search on X" : "Open source"}>
+              <a href={externalUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="p-2 rounded-lg hover:bg-secondary transition-colors" title={isXNews ? "Search on X" : "Open source"}>
                 <ExternalLink className="w-4 h-4 text-muted-foreground" />
               </a>
             );
@@ -541,6 +543,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
               href={linkUrl}
               target="_blank"
               rel="noopener noreferrer"
+              referrerPolicy="no-referrer"
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors mb-4 truncate max-w-full"
             >
               {sourceContents}
@@ -556,7 +559,10 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
         {contentSource === "ai" && (
           <div className="mx-auto mb-4 flex w-full max-w-3xl items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
             <span>✨</span>
-            <span>This content was summarized by AI. <a href={article.url.includes("x.com/i/news/") ? `https://x.com/search?q=${encodeURIComponent(article.title)}` : article.url} target="_blank" rel="noopener noreferrer" className="text-primary underline">View original</a></span>
+            <span>This content was summarized by AI.{(() => {
+              const href = article.url.includes("x.com/i/news/") ? `https://x.com/search?q=${encodeURIComponent(article.title)}` : safeHttpUrl(article.url || "")?.href;
+              return href ? <>{" "}<a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-primary underline">View original</a></> : null;
+            })()}</span>
           </div>
         )}
 
@@ -608,7 +614,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
                 </div>
                 <figcaption className="flex items-center justify-between gap-3 bg-background px-3 py-2 font-sans text-[11px] text-muted-foreground">
                   <span>{media.label}</span>
-                  <a href={media.src} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                  <a href={media.src} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-primary hover:underline">
                     Open media
                   </a>
                 </figcaption>
@@ -683,7 +689,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
                       [&_p]:text-sm [&_p]:leading-relaxed [&_p]:mb-2 [&_p]:text-muted-foreground
                       [&_ul]:text-sm [&_ul]:space-y-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:text-muted-foreground
                       [&_strong]:text-foreground [&_em]:text-muted-foreground"
-                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(parseMarkdown(podcastSummary)) }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(parseMarkdown(podcastSummary), { mode: "ai_markdown" }) }}
                   />
                 )}
               </div>
@@ -782,7 +788,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
                       [&_p]:text-sm [&_p]:leading-relaxed [&_p]:mb-2 [&_p]:text-muted-foreground
                       [&_ul]:text-sm [&_ul]:space-y-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:text-muted-foreground
                       [&_strong]:text-foreground [&_em]:text-muted-foreground"
-                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(parseMarkdown(ytSummary || "")) }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(parseMarkdown(ytSummary || ""), { mode: "ai_markdown" }) }}
                   />
                 )}
               </div>
@@ -820,7 +826,8 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
         ) : !isXPost && (isNote || isAgentNews) ? (
           <div className="mx-auto w-full max-w-3xl">
             <MarkdownContent markdown={displayContent || ""}
-              agentNewsArticleId={localArticle.contentSource === "agent_news" ? localArticle.id : undefined} />
+              agentNewsArticleId={localArticle.contentSource === "agent_news" ? localArticle.id : undefined}
+              aiOnly={localArticle.contentSource === "story_update"} />
           </div>
         ) : !isXPost && isNewsletter ? (
           <div className="mx-auto w-full max-w-4xl"><NewsletterContent html={displayContent} /></div>
@@ -834,7 +841,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
               [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2
               [&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:pl-4 [&_blockquote]:italic
               [&_.ai-summary]:border-l-2 [&_.ai-summary]:border-primary/30 [&_.ai-summary]:pl-4"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(addTargetBlank(displayContent)) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(displayContent, { mode: contentSource === "ai" ? "ai_markdown" : "article" }) }}
           />
         ) : !isXPost ? (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 py-4">
@@ -846,7 +853,7 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
                   [&_p]:mb-4 [&_p]:text-article-excerpt
                   [&_strong]:text-foreground
                   [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2"
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(addTargetBlank(article.content)) }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content, { mode: article.contentSource === "ai" ? "ai_markdown" : "article" }) }}
               />
             )}
             {loadingContent && (
@@ -911,8 +918,12 @@ export default function ArticleView({ article, tags, onBack, onNext, onToggleSta
   );
 }
 
-function TextOnlyContent({ html }: { html: string }) {
-  const text = html.replace(/<[^>]*>/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+function TextOnlyContent({ html }: TextOnlyContentProps) {
+  const text = previewText(html, (raw) => {
+    const template = document.createElement("template");
+    template.innerHTML = raw;
+    return template.content;
+  }, { preserveBreaks: true });
   return (
     <div className="font-serif text-base leading-[1.8] text-foreground whitespace-pre-line">
       {text}

@@ -1,28 +1,27 @@
 # Handoff
 
-Branch fix/pi-mcp-untrusted-envelope starts from main 5af6525, which
-already contains four prompt-injection hardening changes: shared
-escaping for episode brief and recap emails, one visible-text path that
-drops hidden HTML and invisible Unicode before model input and at
-ingest plus http(s)-only feed item links, strict research link and
-grounding-redirect validation with bounded model and speech inputs, and
-this branch.
+Main now includes the client render sanitizer hardening.
 
-This branch marks third-party content in MCP tool results with one
-shared content_trust projection in api/src/lib/mcpUntrustedContent.ts,
-appends one untrusted-content suffix to content-returning tool
-descriptions, requires articles:read for preview_recap_edition (prior
-recaps only with recaps:read) and redacts feed titles there, adds
-destructive hints to recap deletes, and documents the guidance in the
-MCP docs, llms.txt and the consent dialog.
+Changed in this change: src/lib/markdownUtils.ts provides one hardened
+sanitizeHtml helper (article and ai_markdown modes) reusing OMIT_HTML_TAGS,
+isHiddenElement, and stripInvisibleUnicode from api/src/lib/previewText.ts and
+safeHttpUrl from src/lib/embeddedMedia.ts. Shared previewText rules strip
+invisible filler/format Unicode while keeping ZWNJ and emoji ZWJ, and drop
+elements hidden by utility classes, sub-1px fonts, zero-alpha colors,
+zero-scale transforms, or offscreen positions. sanitizeHtml forbids unsafe
+tags, inline styles, data-*, srcset, and untrusted classes, enforces safe
+schemes with noopener noreferrer and no-referrer, and discloses mismatched URL
+link text. Deleted the custom marked link renderer and regex addTargetBlank.
 
-Carried state: recap, adapter and settings allow-list work from earlier
-sessions is unchanged; site/ is the only marketing-page source.
+AI chat, summaries, story updates, notes, and Agent News use ai_markdown mode
+to block arbitrary remote/data/blob images while keeping signed attachments and
+cached images working. TextOnlyContent reuses previewText, ImageLightbox
+validates URLs with no-referrer, and external thumbnails set no-referrer.
+ChartStyle is unchanged. Docs updated in agent-news.md and changelog.md.
 
-Remaining work, decided by the maintainer and not built yet: require
-ai_actions for recap prompt, model and schedule writes over MCP; add a
-rate limit for MCP tool calls. Pending code changes: client-side
-sanitizer hardening that blocks auto-loading remote images in model
-output, and role separation for article and story chat prompts.
+Verified: CI green on the PR head.
+
+Remaining work, decided by the maintainer: ai_actions for recap writes over MCP,
+an MCP rate limit, and role separation for article and story chat prompts.
 
 This checkpoint describes code and CI state. It is not a release instruction.

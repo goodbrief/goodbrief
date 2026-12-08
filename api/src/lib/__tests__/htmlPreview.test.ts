@@ -58,20 +58,67 @@ describe("visible previews (all HTML-bearing sources)", () => {
     const doc = parsePodcastFeed('<rss><channel><title>Show</title><item><title>Episode</title><description><![CDATA[<p>First</p><p>Second &#128640;</p>]]></description><enclosure url="https://example.com/audio.mp3" type="audio/mpeg"/></item></channel></rss>');
     expect(doc.episodes[0].excerpt).toBe("First Second 🚀");
   });
-  it("strips zero-width, bidi, and Unicode tag characters while preserving emoji ZWJ and breaks", () => {
-    const dirty = `Hello\u200B\u200C\u200D\u200E\u200F\u2060\u2061\u2062\u2063\u2064\uFEFF\u202A\u202E\u2066\u2069\u{E0000}\u{E0061}\u{E007F}\nWorld 👨‍👩‍👧‍👦 🏳️‍🌈`;
-    expect(stripInvisibleUnicode(dirty)).toBe("Hello\nWorld 👨‍👩‍👧‍👦 🏳️‍🌈");
+  it("strips invisible filler, zero-width, bidi, and tag characters while preserving ZWNJ, emoji ZWJ, and breaks", () => {
+    const dirty = `Hello\u115F\u1160\u17B4\u17B5\u200B\u200D\u200E\u200F\u2060\u2061\u2062\u2063\u2064\u206A\u206F\u3164\uFEFF\uFFA0\u202A\u202E\u2066\u2069\u{E0000}\u{E0061}\u{E007F}\nمی\u200Cخواهم 👨‍👩‍👧‍👦 🏳️‍🌈`;
+    expect(stripInvisibleUnicode(dirty)).toBe("Hello\nمی\u200Cخواهم 👨‍👩‍👧‍👦 🏳️‍🌈");
+    expect(htmlToVisibleText(`<p>می\u200Cخواهم\u3164\uFFA0</p>`)).toBe("می\u200Cخواهم");
   });
-  it("extracts paragraph-preserving visible text and drops hidden inline styles", () => {
+  it("extracts paragraph-preserving visible text and drops hidden inline styles and classes", () => {
     const html = [
       '<p>Lead paragraph</p>',
       '<div style="font-size:0">Hidden font</div>',
+      '<div style="font-size:0.5px">Hidden sub-px</div>',
+      '<div style="font-size:.5pt">Hidden sub-pt</div>',
       '<div style="opacity:0">Hidden opacity</div>',
       '<div style="width:0;height:0;overflow:hidden">Hidden zero box</div>',
       '<div style="visibility:hidden">Hidden vis</div>',
+      '<span style="color:transparent">Hidden transparent</span>',
+      '<span style="color:rgba(0, 0, 0, 0)">Hidden rgba</span>',
+      '<span style="color:rgb(0 0 0 / 0%)">Hidden rgb slash</span>',
+      '<span style="color:hsl(120, 100%, 50%, 0.0)">Hidden hsl</span>',
+      '<span style="color:hsla(120 100% 50% / 0)">Hidden hsla</span>',
+      '<span style="color:#fff0">Hidden hex4</span>',
+      '<span style="color:#12345600">Hidden hex8</span>',
+      '<div style="transform:scale(0)">Hidden scale</div>',
+      '<div style="transform:scale(1, 0)">Hidden scale y</div>',
+      '<div style="transform:scaleX(0.0)">Hidden scaleX</div>',
+      '<div style="transform:scaleY(0%)">Hidden scaleY</div>',
+      '<div style="transform:scale3d(0, 1, 1)">Hidden scale3d</div>',
+      '<div style="transform:translateX(4px) scale(0)">Hidden chained scale</div>',
+      '<div style="position:absolute;left:-9999px">Hidden offscreen</div>',
+      '<p style="text-indent:-9999px">Hidden indent</p>',
+      '<span class="sr-only">Hidden sr</span>',
+      '<span class="visually-hidden">Hidden vh-dash</span>',
+      '<span class="visuallyhidden">Hidden vh</span>',
+      '<span class="offscreen">Hidden offscreen-cls</span>',
+      '<div class="preheader">Hidden preheader-cls</div>',
+      '<span class="text-transparent">Hidden text-transparent</span>',
+      '<div class="hidden">Hidden tw</div>',
       '<noscript>Hidden noscript</noscript>',
       '<p>Second paragraph</p>',
     ].join("");
     expect(htmlToVisibleText(html, { preserveBreaks: true })).toBe("Lead paragraph\nSecond paragraph");
+    expect(newsletterPreview('<div class="preheader">Leading inbox summary text</div><p>Body</p>')).toBe("Leading inbox summary text");
+  });
+  it("preserves legitimate font sizes, opaque or translucent colors, non-zero transforms, and aspect-ratio wrappers", () => {
+    const html = [
+      '<p style="font-size:1px">One px</p>',
+      '<p style="font-size:0.875rem">Normal rem</p>',
+      '<p style="font-size:0.85em">Normal em</p>',
+      '<p style="color:#000">Hex3</p>',
+      '<p style="color:#000000">Hex6</p>',
+      '<p style="color:#fff1">Hex4 alpha</p>',
+      '<p style="color:#12345601">Hex8 alpha</p>',
+      '<p style="color:rgb(255, 255, 0)">Yellow rgb</p>',
+      '<p style="color:rgba(0, 0, 0, 0.5)">Half rgba</p>',
+      '<p style="color:hsl(120 100% 50% / 50%)">Half hsl</p>',
+      '<p style="transform:scale(0.5)">Half scale</p>',
+      '<p style="transform:scale3d(1, 1, 0)">Flat z scale</p>',
+      '<div style="height:0;padding-bottom:56.25%;overflow:hidden"><p>Wrapper</p></div>',
+    ].join("");
+    expect(htmlToVisibleText(html, { preserveBreaks: true })).toBe([
+      "One px", "Normal rem", "Normal em", "Hex3", "Hex6", "Hex4 alpha", "Hex8 alpha",
+      "Yellow rgb", "Half rgba", "Half hsl", "Half scale", "Flat z scale", "Wrapper",
+    ].join("\n"));
   });
 });

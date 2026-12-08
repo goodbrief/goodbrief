@@ -93,7 +93,7 @@ export default function TopStoriesView({
         </div>
         {a.imageUrl && (
           <div className="flex-shrink-0 w-28 h-20 rounded-md overflow-hidden bg-muted">
-            <img src={a.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+            <img src={a.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
           </div>
         )}
       </div>

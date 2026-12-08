@@ -2,13 +2,13 @@ import { nonTextControls } from "./controlCharacters.js";
 import { safeExternalUrl } from "./html.js";
 
 const invisibleUnicodeChars = new RegExp(
-  String.raw`[${nonTextControls}\u007F\u00AD\u034F\u061C\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]`,
+  String.raw`[${nonTextControls}\u007F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0\u{E0000}-\u{E007F}]`,
   "gu",
 );
 // Keep ZWJ (U+200D) only when joining emoji pictographs; strip standalone or text-splitting ZWJ.
 const nonEmojiZwj = /(?<!(?:\p{Extended_Pictographic}\uFE0F?|[\u{1F3FB}-\u{1F3FF}]))\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
 
-/** Strip invisible/bidi/tag Unicode and non-text C0/DEL controls while keeping emoji ZWJ sequences. */
+/** Strip invisible/bidi/tag Unicode and non-text C0/DEL controls while keeping ZWNJ and emoji ZWJ sequences. */
 export function stripInvisibleUnicode(text: string): string {
   if (!text) return "";
   return text.replace(invisibleUnicodeChars, "").replace(nonEmojiZwj, "");
@@ -33,10 +33,43 @@ const LINE_BLOCKS = new Set([
   "p", "div", "hr", "li", "ul", "ol", "table", "tr", "section", "article", "header", "footer", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
 ]);
 const CELL_BLOCKS = new Set(["td", "th"]);
-const ZERO_NUMBER = /^(?:0+(?:\.0+)?|\.0+)%?$/;
+const HIDDEN_CLASSES = new Set([
+  "hidden", "sr-only", "visually-hidden", "visuallyhidden", "screen-reader-text",
+  "d-none", "invisible", "opacity-0", "offscreen", "preheader", "text-transparent",
+]);
+const ZERO_NUMBER = /^[+-]?(?:0+(?:\.0+)?|\.0+)%?$/;
 const ZERO_LENGTH = /^(?:0+(?:\.0+)?|\.0+)(?:[a-z%]+)?$/;
+const SUB_1PX_FONT = /^\+?(?:0+(?:\.\d+)?|\.\d+)(?:px|pt)$/;
+const TRANSPARENT_HEX = /^#(?:[0-9a-f]{3}0|[0-9a-f]{6}00)$/;
+const ALPHA_COLOR_FN = /^(?:rgba?|hsla?)\(([^()]+)\)$/;
+const SCALE_FN = /(?:^|[\s)])(scale(?:x|y|3d)?)\(([^()]+)\)/g;
+const OFFSCREEN_NEG = /^-(?:[1-9]\d{2,}(?:\.\d+)?(?:px|pt)|(?:[2-9]\d|\d{3,})(?:\.\d+)?(?:em|rem|vw|vh|%))$/;
 const CLIP_ZERO = /^rect\(\s*0(?:[a-z%]+)?[\s,]+0(?:[a-z%]+)?[\s,]+0(?:[a-z%]+)?[\s,]+0(?:[a-z%]+)?\s*\)$/;
 const CLIP_PATH_HIDDEN = /^inset\(\s*(?:50|100)%\s*\)$/;
+
+function isTransparentColor(color: string | undefined): boolean {
+  if (!color) return false;
+  if (color === "transparent" || TRANSPARENT_HEX.test(color)) return true;
+  const match = ALPHA_COLOR_FN.exec(color);
+  if (!match) return false;
+  const inner = match[1].trim();
+  const slash = inner.indexOf("/");
+  if (slash !== -1) return ZERO_NUMBER.test(inner.slice(slash + 1).trim());
+  const parts = inner.split(",");
+  return parts.length === 4 && ZERO_NUMBER.test(parts[3].trim());
+}
+
+function isZeroScaleTransform(transform: string | undefined): boolean {
+  if (!transform) return false;
+  for (const match of transform.matchAll(SCALE_FN)) {
+    const fn = match[1];
+    const args = match[2].split(",").map((a) => a.trim());
+    if ((fn === "scalex" || fn === "scaley") && args.length === 1 && ZERO_NUMBER.test(args[0])) return true;
+    if (fn === "scale" && (args.length === 1 || args.length === 2) && args.some((a) => ZERO_NUMBER.test(a))) return true;
+    if (fn === "scale3d" && args.length === 3 && (ZERO_NUMBER.test(args[0]) || ZERO_NUMBER.test(args[1]))) return true;
+  }
+  return false;
+}
 
 function parseStyleDeclarations(style: string): Map<string, string> {
   const decls = new Map<string, { value: string; important: boolean }>();
@@ -70,7 +103,12 @@ export function isHiddenStyle(style: string): boolean {
   const opacity = decls.get("opacity");
   if (opacity !== undefined && ZERO_NUMBER.test(opacity)) return true;
   const fontSize = decls.get("font-size");
-  if (fontSize !== undefined && ZERO_LENGTH.test(fontSize)) return true;
+  if (fontSize !== undefined && (ZERO_LENGTH.test(fontSize) || SUB_1PX_FONT.test(fontSize))) return true;
+  if (isTransparentColor(decls.get("color"))) return true;
+  if (isZeroScaleTransform(decls.get("transform"))) return true;
+  const pos = decls.get("position");
+  if ((pos === "absolute" || pos === "fixed") && ["left", "top", "right", "bottom"].some((s) => OFFSCREEN_NEG.test(decls.get(s) || ""))) return true;
+  if (OFFSCREEN_NEG.test(decls.get("text-indent") || "")) return true;
   const overflow = decls.get("overflow");
   const overflowX = decls.get("overflow-x");
   const overflowY = decls.get("overflow-y");
@@ -110,10 +148,12 @@ export function collectCssHidden(root: ParentNode): WeakSet<Element> {
   return cssHidden;
 }
 
-/** True when an element is hidden via attribute, inline style, or unconditional stylesheet rule. */
+/** True when an element is hidden via attribute, hidden utility class, inline style, or unconditional stylesheet rule. */
 export function isHiddenElement(el: Element, cssHidden?: WeakSet<Element>): boolean {
   if (el.hasAttribute("hidden")) return true;
   if ((el.getAttribute("aria-hidden") || "").trim().toLowerCase() === "true") return true;
+  const cls = el.getAttribute("class");
+  if (cls && cls.trim().split(/\s+/).some((c) => HIDDEN_CLASSES.has(c.toLowerCase()))) return true;
   if (isHiddenStyle(el.getAttribute("style") || "")) return true;
   return cssHidden ? cssHidden.has(el) : false;
 }

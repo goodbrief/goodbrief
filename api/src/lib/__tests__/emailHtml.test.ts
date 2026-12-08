@@ -24,13 +24,13 @@ describe("sanitizeEmailHtml", () => {
       "<template><p>Template hidden</p></template>",
       "<noscript><p>Noscript hidden</p></noscript>",
       "<script>alert(1)</script>",
-      `<p>Visible\u200B\u200C\u200D\u200E\u200F\u2060\u2064\uFEFF\u202A\u202E\u2066\u2069\u{E0001}\u{E0061}\u{E007F} text 👨‍👩‍👧‍👦</p>`,
+      `<p>Visible\u200B\u200D\u200E\u200F\u2060\u2064\u3164\uFEFF\uFFA0\u202A\u202E\u2066\u2069\u{E0001}\u{E0061}\u{E007F} می\u200Cخواهم 👨‍👩‍👧‍👦</p>`,
       '<p><a href="https://example.com/story">Read more</a></p>',
     ].join("");
 
     const clean = await sanitizeEmailHtml(html);
 
-    expect(clean).toContain("<p>Visible text 👨‍👩‍👧‍👦</p>");
+    expect(clean).toContain("<p>Visible می\u200Cخواهم 👨‍👩‍👧‍👦</p>");
     expect(clean).toContain('href="https://example.com/story"');
     expect(clean).toContain('target="_blank"');
     expect(clean).toContain('rel="noopener noreferrer"');
@@ -54,11 +54,12 @@ describe("sanitizeEmailHtml", () => {
       "Noscript hidden",
       "alert(1)",
       "\u200B",
-      "\u200C",
       "\u200E",
       "\u200F",
       "\u2060",
+      "\u3164",
       "\uFEFF",
+      "\uFFA0",
       "\u202E",
       "\u2066",
       "\u{E0061}",

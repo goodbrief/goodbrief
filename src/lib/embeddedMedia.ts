@@ -11,7 +11,7 @@ function decodeAttribute(value: string): string {
     .replace(/&#39;/gi, "'");
 }
 
-function safeHttpUrl(raw: string, baseUrl?: string): URL | null {
+export function safeHttpUrl(raw: string, baseUrl?: string): URL | null {
   try {
     const url = new URL(decodeAttribute(raw), baseUrl);
     return url.protocol === "https:" || url.protocol === "http:" ? url : null;

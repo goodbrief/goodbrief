@@ -67,7 +67,7 @@ function AIBubble({ content }: { content: string }) {
         [&_strong]:text-foreground [&_em]:text-muted-foreground
         [&_code]:bg-secondary [&_code]:px-1 [&_code]:rounded [&_code]:text-xs [&_code]:font-mono
         [&_blockquote]:border-l-2 [&_blockquote]:border-primary/40 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-muted-foreground"
-      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }}
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html, { mode: "ai_markdown" }) }}
     />
   );
 }

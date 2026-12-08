@@ -255,7 +255,7 @@ export default function StoryTimeline({ story, tags, onStoryUpdated }: Props) {
                       </div>
                       {art.image_url && (
                         <div className="flex-shrink-0 w-20 h-16 rounded-md overflow-hidden bg-muted">
-                          <img src={art.image_url} alt="" className="w-full h-full object-cover" loading="lazy" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                          <img src={art.image_url} alt="" className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
                         </div>
                       )}
                     </div>
@@ -298,7 +298,7 @@ export default function StoryTimeline({ story, tags, onStoryUpdated }: Props) {
                     [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-80
                     [&_strong]:text-foreground [&_strong]:font-semibold
                     [&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:text-muted-foreground [&_blockquote]:my-3"
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(renderMarkdown(story.summary || "")) }}
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(renderMarkdown(story.summary || ""), { mode: "ai_markdown" }) }}
                 />
               )}
             </div>

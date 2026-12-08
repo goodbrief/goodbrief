@@ -1,30 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
-import { addTargetBlank, parseMarkdown, sanitizeHtml } from "@/lib/markdownUtils";
+import { parseMarkdown, sanitizeHtml, type SanitizeHtmlMode } from "@/lib/markdownUtils";
 import { createSignedUrl } from "@/lib/storage";
 import { renderAgentNewsMarkdown, resolveArticleImages } from "@/lib/agentNewsImages";
 
-export default function MarkdownContent({ markdown, agentNewsArticleId }: { markdown: string; agentNewsArticleId?: string }) {
-  return agentNewsArticleId
-    ? <AgentNewsMarkdown key={agentNewsArticleId} articleId={agentNewsArticleId} markdown={markdown} />
-    : <NoteMarkdownContent markdown={markdown} />;
+export default function MarkdownContent({ markdown, agentNewsArticleId, aiOnly }: { markdown: string; agentNewsArticleId?: string; aiOnly?: boolean }) {
+  if (agentNewsArticleId) return <AgentNewsMarkdown key={agentNewsArticleId} articleId={agentNewsArticleId} markdown={markdown} />;
+  if (aiOnly) return <MarkdownBody html={markdown ? parseMarkdown(markdown) : ""} mode="ai_markdown" />;
+  return <NoteMarkdownContent markdown={markdown} />;
 }
 
 function AgentNewsMarkdown({ articleId, markdown }: { articleId: string; markdown: string }) {
   const initial = useMemo(() => renderAgentNewsMarkdown(markdown), [markdown]);
-  const [resolved, setResolved] = useState<{ initial: typeof initial; html: string }>();
+  const [resolved, setResolved] = useState<{ initial: typeof initial; html: string; allowedImageUrls: ReadonlySet<string> }>();
 
   useEffect(() => {
     if (!initial.targets.size) return;
     const controller = new AbortController();
     resolveArticleImages(articleId, initial.targets, controller.signal).then(urls => {
       if (!controller.signal.aborted && urls.size) {
-        setResolved({ initial, html: renderAgentNewsMarkdown(markdown, urls).html });
+        setResolved({ initial, html: renderAgentNewsMarkdown(markdown, urls).html, allowedImageUrls: new Set(urls.values()) });
       }
     });
     return () => controller.abort();
   }, [articleId, initial, markdown]);
 
-  return <MarkdownBody html={resolved?.initial === initial ? resolved.html : initial.html} />;
+  const active = resolved?.initial === initial ? resolved : undefined;
+  return <MarkdownBody html={active ? active.html : initial.html} mode="ai_markdown" allowedImageUrls={active?.allowedImageUrls} />;
 }
 
 // Custom scheme stored in DB: attachment://note-attachments/{storagePath}
@@ -32,10 +33,17 @@ const ATTACHMENT_RE = /attachment:\/\/([^/]+)\/(.+)/;
 const SIGNED_URL_TTL = 60 * 60; // 1 hour — fresh on every note open
 
 function NoteMarkdownContent({ markdown }: { markdown: string }) {
-  const [resolvedMarkdown, setResolvedMarkdown] = useState(markdown);
+  const [state, setState] = useState<{ source: string; resolvedMarkdown: string; allowedImageUrls?: ReadonlySet<string> }>({
+    source: markdown,
+    resolvedMarkdown: markdown,
+  });
 
   useEffect(() => {
-    if (!markdown) return;
+    let cancelled = false;
+    if (!markdown) {
+      setState({ source: markdown, resolvedMarkdown: "" });
+      return;
+    }
 
     // Find all attachment:// references
     const refs: { full: string; bucket: string; path: string }[] = [];
@@ -47,7 +55,7 @@ function NoteMarkdownContent({ markdown }: { markdown: string }) {
     }
 
     if (refs.length === 0) {
-      setResolvedMarkdown(markdown);
+      setState({ source: markdown, resolvedMarkdown: markdown });
       return;
     }
 
@@ -58,23 +66,29 @@ function NoteMarkdownContent({ markdown }: { markdown: string }) {
         return { ref, url: error ? null : data?.signedUrl ?? null };
       })
     ).then((results) => {
+      if (cancelled) return;
       let resolved = markdown;
+      const allowedImageUrls = new Set<string>();
       for (const { ref, url } of results) {
-        if (url) resolved = resolved.split(ref.full).join(url);
+        if (url) {
+          resolved = resolved.split(ref.full).join(url);
+          allowedImageUrls.add(url);
+        }
       }
-      setResolvedMarkdown(resolved);
+      setState({ source: markdown, resolvedMarkdown: resolved, allowedImageUrls });
     });
+
+    return () => { cancelled = true; };
   }, [markdown]);
 
-  const html = useMemo(() => {
-    if (!resolvedMarkdown) return "";
-    return parseMarkdown(resolvedMarkdown);
-  }, [resolvedMarkdown]);
+  const activeMarkdown = state.source === markdown ? state.resolvedMarkdown : markdown;
+  const activeAllowed = state.source === markdown ? state.allowedImageUrls : undefined;
+  const html = useMemo(() => (activeMarkdown ? parseMarkdown(activeMarkdown) : ""), [activeMarkdown]);
 
-  return <MarkdownBody html={html} />;
+  return <MarkdownBody html={html} mode="ai_markdown" allowedImageUrls={activeAllowed} />;
 }
 
-function MarkdownBody({ html }: { html: string }) {
+function MarkdownBody({ html, mode, allowedImageUrls }: { html: string; mode: SanitizeHtmlMode; allowedImageUrls?: ReadonlySet<string> }) {
   return (
     <div
       className="prose prose-neutral max-w-none font-sans text-base leading-[1.8] text-foreground
@@ -93,7 +107,7 @@ function MarkdownBody({ html }: { html: string }) {
         [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2
         [&_hr]:border-border [&_hr]:my-6
         [&_strong]:text-foreground [&_em]:text-muted-foreground"
-      dangerouslySetInnerHTML={{ __html: sanitizeHtml(addTargetBlank(html)) }}
+      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html, { mode, allowedImageUrls }) }}
     />
   );
 }
