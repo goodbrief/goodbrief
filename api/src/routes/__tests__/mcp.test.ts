@@ -267,6 +267,58 @@ describe("MCP protocol routes", () => {
     }finally{execute.mockRestore();log.mockRestore();vi.mocked(queryOne).mockReset();vi.mocked(query).mockReset();}
   });
 
+  it("returns clear ai_actions permission errors for AI-affecting recap writes over JSON-RPC", async () => {
+    vi.mocked(queryOne).mockResolvedValue({
+      id: "token-test", user_id: "alice", client_id: "client", client_name: "test",
+      scope: "settings:read", write_permissions: ["settings"],
+    });
+    vi.mocked(query, { partial: true }).mockResolvedValue({ rows: [] });
+    const post = (body: Record<string, unknown>) => mcpRoutes.request("https://api-app.goodbrief.co/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-test-only" },
+      body: JSON.stringify(body),
+    });
+    try {
+      const listRes = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      expect(listRes.status).toBe(200);
+      const listedNames = ((await listRes.json()).result.tools as Array<{ name: string }>).map(t => t.name);
+      for (const hidden of [
+        "set_recap_module_prompt", "recap_set_module_prompt",
+        "rollback_recap_revision", "recap_rollback_revision",
+      ]) {
+        expect(listedNames).not.toContain(hidden);
+      }
+      for (const listed of [
+        "create_recap_edition", "recap_create_edition",
+        "update_recap_edition", "recap_update_edition",
+        "create_recap_module", "update_recap_module",
+        "reorder_recap_modules",
+      ]) {
+        expect(listedNames).toContain(listed);
+      }
+
+      const id = "00000000-0000-4000-8000-000000000010";
+      for (const [name, args] of [
+        ["create_recap_edition", { key: "weekly", label: "Weekly", schedule: { hour: 8, days: [1] } }],
+        ["update_recap_edition", { edition_id: "morning", expected_version: 1, model: "gemini-2.5-pro" }],
+        ["update_recap_edition", { edition_id: "morning", expected_version: 1, period_mode: "since_last_run" }],
+        ["set_recap_module_prompt", { module_id: id, prompt_snippet: "Focus on policy." }],
+        ["rollback_recap_revision", { revision_id: id }],
+        ["create_recap_module", { edition_id: "morning", key: "notes", title: "Notes", kind: "prose", renderer: "list", prompt_snippet: null }],
+        ["update_recap_module", { module_id: id, expected_version: 1, custom_ref: { declarative: { prompt_snippet: "Focus on policy." } } }],
+      ] as const) {
+        const res = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+        expect(res.status).toBe(200);
+        const result = (await res.json()).result;
+        expect(result.isError, name).toBe(true);
+        expect(result.content[0].text, name).toBe("Missing write permission: ai_actions");
+      }
+    } finally {
+      vi.mocked(queryOne).mockReset();
+      vi.mocked(query).mockReset();
+    }
+  });
+
   it("rate-limits dynamic-registration bursts before they can amplify database work", async () => {
     let response: Response | null = null;
     for (let index = 0; index < 21; index++) {

@@ -371,7 +371,7 @@ Replace the input binding with owned sources, filters and a claim policy.
 
 ## create_recap_edition
 
-Create an edition with a unique key and optional schedule and delivery settings.
+Create an edition with a unique key and optional schedule and delivery settings. Setting model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -464,11 +464,11 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: 307762153c317400db699bdeecd69eda0ee1603ad1013f67b628d9d74065f89c -->
+<!-- Discovery fingerprint: da8f48fd72a7226c5aa57ccd3ad960d37cd7859c5a9d68dd22fa01789dd7c2e2 -->
 
 ## create_recap_module
 
-Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration.
+Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration. Setting prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -1244,7 +1244,7 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: 063f95a7662e3cbec461ea88cf6ef40e84d9813282e1f2809f31043ec9d049fa -->
+<!-- Discovery fingerprint: 9813624c9596a6c4276078007602e999eef8dbfdc56513928990ed4efa6760c2 -->
 
 ## delete_recap_edition
 
@@ -2090,7 +2090,7 @@ Replace the input binding with owned sources, filters and a claim policy.
 
 ## recap_create_edition
 
-Create an edition with a unique key and optional schedule and delivery settings.
+Create an edition with a unique key and optional schedule and delivery settings. Setting model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -2183,11 +2183,11 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: 1c89b50377782304286c8eac567974e50acd02ab821ef776c88287ef38aa0ac3 -->
+<!-- Discovery fingerprint: 428c8e532d152749d1d4c8d612f3b416c9a2ac5a5b9a94a1d3cfb4d0013467c7 -->
 
 ## recap_create_module
 
-Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration.
+Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration. Setting prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -2963,7 +2963,7 @@ Add a module to an edition. Use list_recap_module_types for compatible renderers
 
 </details>
 
-<!-- Discovery fingerprint: 8e0be7f8eb462814a524e636f8594c229205db3e93db6129c5140a654484941f -->
+<!-- Discovery fingerprint: 3b791567d5b3efcfa50594dccb3b7eb291b67e059f99e53f6082aa32cc1737fb -->
 
 ## recap_delete_edition
 
@@ -3115,9 +3115,9 @@ Save the complete ordered list of module IDs for one edition.
 
 ## recap_rollback_revision
 
-Restore the before state of a revision and record a new revision.
+Restore the before state of a revision and record a new revision. Requires settings and ai_actions permissions.
 
-**Discovery grants** `settings`
+**Discovery grants** `ai_actions` + `settings`
 
 **Declared hints** None enabled.
 
@@ -3143,7 +3143,7 @@ Restore the before state of a revision and record a new revision.
 
 </details>
 
-<!-- Discovery fingerprint: 842efb50021b88c93329bf8c0246cfcc7834ef4dec8de4f8d217568d5b4797f7 -->
+<!-- Discovery fingerprint: 82d18602a32c80805b0c05ce166f2d05755db9d45429d356479b18d8d5cf1ac6 -->
 
 ## recap_set_module_enabled
 
@@ -3456,9 +3456,9 @@ Replace the image selector on an images module. The mode must match the renderer
 
 ## recap_set_module_prompt
 
-Set a module's prompt snippet, or pass null to clear it.
+Set a module's prompt snippet, or pass null to clear it. Requires settings and ai_actions permissions.
 
-**Discovery grants** `settings`
+**Discovery grants** `ai_actions` + `settings`
 
 **Declared hints** None enabled.
 
@@ -3497,11 +3497,11 @@ Set a module's prompt snippet, or pass null to clear it.
 
 </details>
 
-<!-- Discovery fingerprint: 77868dbf4df85c508a2f3e82334915ff5fef7b11197377fb1be6f7167d14766e -->
+<!-- Discovery fingerprint: fdc88ce68177e746bd70916e1be061351cdf0380aabf26b88b758df08abacfca -->
 
 ## recap_update_edition
 
-Patch supplied edition fields at the version returned by get_recap_edition.
+Patch supplied edition fields at the version returned by get_recap_edition. Changing model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -3603,11 +3603,11 @@ Patch supplied edition fields at the version returned by get_recap_edition.
 
 </details>
 
-<!-- Discovery fingerprint: ff9e33a9b31ba5396603c3fbd466f6b31baed15f11efb3d50c1fc3432b996f09 -->
+<!-- Discovery fingerprint: 1e99cb37bf714cf9e776b98cfb29725ad8930e576e68facdb105afd6ab470aba -->
 
 ## recap_update_module
 
-Patch supplied module fields, including widget_config, at the version returned by get_recap_module.
+Patch supplied module fields, including widget_config, at the version returned by get_recap_module. Changing prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -4384,7 +4384,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: feb01382ae036c928419c3ad2b87ad1ed742231d129aca445632fa55668d5a6e -->
+<!-- Discovery fingerprint: aca32750e8b1fe9a5b047a39ffc8ba4a23c6c2202464680f3c413059eb0d3922 -->
 
 ## recap_update_watchlist
 
@@ -4632,9 +4632,9 @@ Save the complete ordered list of module IDs for one edition.
 
 ## rollback_recap_revision
 
-Restore the before state of a revision and record a new revision.
+Restore the before state of a revision and record a new revision. Requires settings and ai_actions permissions.
 
-**Discovery grants** `settings`
+**Discovery grants** `ai_actions` + `settings`
 
 **Declared hints** None enabled.
 
@@ -4660,7 +4660,7 @@ Restore the before state of a revision and record a new revision.
 
 </details>
 
-<!-- Discovery fingerprint: b487b11cf4eccd752b344ba4acfb64a525c4679b82fdb48826b57733a5a9c33c -->
+<!-- Discovery fingerprint: c6a6a1d9e6c8b43d7eb9b1cae7bd2590cbed26710f017ae5c9f5c8097356d779 -->
 
 ## set_recap_module_enabled
 
@@ -4973,9 +4973,9 @@ Replace the image selector on an images module. The mode must match the renderer
 
 ## set_recap_module_prompt
 
-Set a module's prompt snippet, or pass null to clear it.
+Set a module's prompt snippet, or pass null to clear it. Requires settings and ai_actions permissions.
 
-**Discovery grants** `settings`
+**Discovery grants** `ai_actions` + `settings`
 
 **Declared hints** None enabled.
 
@@ -5014,7 +5014,7 @@ Set a module's prompt snippet, or pass null to clear it.
 
 </details>
 
-<!-- Discovery fingerprint: 379e67256d7d84c7667db4348c02d1de7db9456beedde611c762abc0a0d12661 -->
+<!-- Discovery fingerprint: 859556d3960461df756a15fa2609ec80f3e40d30b7061e21e01c7db8d94fd683 -->
 
 ## settings_update
 
@@ -5571,7 +5571,7 @@ Change only your display name. Does not change email, login, approval, roles or 
 
 ## update_recap_edition
 
-Patch supplied edition fields at the version returned by get_recap_edition.
+Patch supplied edition fields at the version returned by get_recap_edition. Changing model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -5673,11 +5673,11 @@ Patch supplied edition fields at the version returned by get_recap_edition.
 
 </details>
 
-<!-- Discovery fingerprint: bd8a4dfd11733a8d8b7b5d23df47d2a84e4899c2d55b10935f06e2dd82bd2d75 -->
+<!-- Discovery fingerprint: b1f12f407979e2b249baa2524a592c40b8bf9d2588a18b13ad792991bfa34ef8 -->
 
 ## update_recap_module
 
-Patch supplied module fields, including widget_config, at the version returned by get_recap_module.
+Patch supplied module fields, including widget_config, at the version returned by get_recap_module. Changing prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.
 
 **Discovery grants** `settings`
 
@@ -6454,7 +6454,7 @@ Patch supplied module fields, including widget_config, at the version returned b
 
 </details>
 
-<!-- Discovery fingerprint: 7b1454f5ccdb7a9906148494179e69ee299dc834b17b25fb879a29a67615ec35 -->
+<!-- Discovery fingerprint: 87bf75ce5f67dd32414010cb2e44d6ae23fb3d5f073d72629af37cdea323d83c -->
 
 ## update_user_settings
 

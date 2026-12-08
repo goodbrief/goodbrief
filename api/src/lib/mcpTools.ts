@@ -9,7 +9,7 @@ import { executeMcpWriteTool, writeToolDefinitions } from "./mcpWriteTools.js";
 import { executeReadTool, readToolDefinitions } from "./mcpReadTools.js";
 import { healthWriteTools, executeHealthWrite } from './mcpHealthTools.js';
 import {controlWriteTools,controlAllowed,executeControl} from './mcpControlTools.js';
-import { executeRecapTool, isRecapTool, recapReadTools, recapWriteTools } from "./mcpRecapTools.js";
+import { executeRecapTool, isRecapTool, missingRecapWritePermission, recapReadTools, recapWriteTools } from "./mcpRecapTools.js";
 import { withUntrustedDescription } from "./mcpUntrustedContent.js";
 export { parseGoodBriefUri } from "./mcpReadTools.js";
 
@@ -35,6 +35,7 @@ export function listMcpTools(scopes: Set<string>, writePermissions: Set<string> 
     ...[...writeToolDefinitions,...healthWriteTools,...controlWriteTools,...recapWriteTools]
       .filter(tool => writePermissions.has(tool.permission)
         && (!controlWriteTools.some(t=>t.name===tool.name)||controlAllowed(tool.name,writePermissions))
+        && (!isRecapTool(tool.name) || !missingRecapWritePermission(tool.name, writePermissions))
         && (tool.name!=='run_story' || writePermissions.has('ai_actions'))
         && (!writeToolDefinitions.some(t=>t.name===tool.name && t.annotations.destructiveHint) || writePermissions.has("destructive")))
       .map(({ permission: _permission, ...tool }) => tool),

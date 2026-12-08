@@ -1,14 +1,15 @@
 import * as recap from "../recapModules/index.js";
 import { bindingSchema, editionSchema, moduleSchema, selectorSchema, type Schema } from "../recapModules/registry.js";
 import { uuid as controlUuid, validateControl, type Schema as ControlSchema } from "./mcpControlSchema.js";
-import type { McpScope } from "./mcpAuth.js";
+import type { McpScope, McpWritePermission } from "./mcpAuth.js";
 import type { ToolDefinition } from "./mcpTools.js";
 
 // The service validates configuration values, including nested predicates and owned feed IDs.
 // The MCP envelope carries identifiers, version fences and optional preview/history parameters.
 type Args = Record<string, unknown>;
 type Run = (owner: string, args: Args, actor?: recap.Actor, scopes?: Set<string>) => unknown;
-type Operation = { tool: ToolDefinition; run: Run; write: boolean; scopes: McpScope[] };
+type AiActionsRequirement = boolean | ((args: Args) => boolean);
+type Operation = { tool: ToolDefinition; run: Run; write: boolean; scopes: McpScope[]; aiActions?: AiActionsRequirement };
 const operations = new Map<string, Operation>();
 const editionId = { type: "string", minLength: 1, maxLength: 80 }; // UUID or saved edition key
 const version = { type: "integer", minimum: 1 };
@@ -19,19 +20,37 @@ const uuid = { type: "string", pattern: controlUuid.pattern, maxLength: controlU
 const module = { module_id: uuid };
 const predicateDefs = recap.listModuleTypes()[0].schema.$defs;
 
+const editionAiFields = ["model", "schedule", "enabled", "email_enabled", "period_mode"] as const;
+
+function hasEditionAiField(args: Args): boolean {
+  return editionAiFields.some(field => Object.hasOwn(args, field) && args[field] !== undefined);
+}
+
+function hasModulePromptField(args: Args): boolean {
+  if (Object.hasOwn(args, "prompt_snippet") && args.prompt_snippet !== undefined) return true;
+  const ref = Object.hasOwn(args, "custom_ref") ? args.custom_ref : undefined;
+  if (!ref || typeof ref !== "object" || Array.isArray(ref) || !Object.hasOwn(ref, "declarative")) return false;
+  const declarative = (ref as { declarative?: unknown }).declarative;
+  return Boolean(
+    declarative && typeof declarative === "object" && !Array.isArray(declarative)
+    && Object.hasOwn(declarative, "prompt_snippet")
+    && (declarative as { prompt_snippet?: unknown }).prompt_snippet !== undefined,
+  );
+}
+
 function register(
   name: string,
   write: boolean,
   description: string,
   schema: Schema,
   run: Run,
-  options: { destructive?: boolean; scopes?: McpScope[] } = {},
+  options: { destructive?: boolean; scopes?: McpScope[]; aiActions?: AiActionsRequirement } = {},
 ) {
   const alias = name.replace(/^(\w+?)_recap_(.+)$/, "recap_$1_$2");
   const requiredScopes: McpScope[] = write ? [] : (options.scopes ?? ["settings:read"]);
   for (const spelling of [name, alias]) {
     operations.set(spelling, {
-      run, write, scopes: requiredScopes,
+      run, write, scopes: requiredScopes, aiActions: write ? options.aiActions : undefined,
       tool: {
         name: spelling, title: spelling.replaceAll("_", " "), description, inputSchema: { ...schema },
         annotations: { readOnlyHint: !write, destructiveHint: Boolean(options.destructive), idempotentHint: !write, openWorldHint: false },
@@ -46,11 +65,11 @@ register("list_recap_editions", false, "List your configured recap editions.", o
   async owner => ({ editions: await recap.listEditions(owner) }));
 register("get_recap_edition", false, "Read an edition by UUID or key, including its current version.", obj(edition, ["edition_id"]),
   (owner, a) => recap.getEdition(owner, a.edition_id as string));
-register("create_recap_edition", true, "Create an edition with a unique key and optional schedule and delivery settings.", editionSchema,
-  (owner, a, actor) => recap.createEdition(owner, a as unknown as recap.EditionInput, actor));
-register("update_recap_edition", true, "Patch supplied edition fields at the version returned by get_recap_edition.",
+register("create_recap_edition", true, "Create an edition with a unique key and optional schedule and delivery settings. Setting model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.", editionSchema,
+  (owner, a, actor) => recap.createEdition(owner, a as unknown as recap.EditionInput, actor), { aiActions: hasEditionAiField });
+register("update_recap_edition", true, "Patch supplied edition fields at the version returned by get_recap_edition. Changing model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.",
   obj({ ...editionSchema.properties, ...edition, expected_version: version }, ["edition_id", "expected_version"]),
-  (owner, { edition_id, expected_version, ...patch }, actor) => recap.updateEdition(owner, edition_id as string, patch, expected_version as number, actor));
+  (owner, { edition_id, expected_version, ...patch }, actor) => recap.updateEdition(owner, edition_id as string, patch, expected_version as number, actor), { aiActions: hasEditionAiField });
 register("delete_recap_edition", true, "Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.", obj(edition, ["edition_id"]),
   (owner, a, actor) => recap.deleteEdition(owner, a.edition_id as string, actor), { destructive: true });
 
@@ -58,12 +77,14 @@ register("list_recap_modules", false, "List modules in edition order, including 
   async (owner, a) => ({ modules: await recap.listModules(owner, a.edition_id as string) }));
 register("get_recap_module", false, "Read one module, including its binding, settings and current version.", obj(module, ["module_id"]),
   (owner, a) => recap.getModule(owner, a.module_id as string));
-register("create_recap_module", true, "Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration.",
+register("create_recap_module", true, "Add a module to an edition. Use list_recap_module_types for compatible renderers and kind-specific configuration. Setting prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.",
   { ...obj({ ...edition, ...moduleSchema.properties }, ["edition_id", ...moduleSchema.required]), $defs: predicateDefs },
-  (owner, { edition_id, ...input }, actor) => recap.createModule(owner, edition_id as string, input as unknown as recap.ModuleInput, actor));
-register("update_recap_module", true, "Patch supplied module fields, including widget_config, at the version returned by get_recap_module.",
+  (owner, { edition_id, ...input }, actor) => recap.createModule(owner, edition_id as string, input as unknown as recap.ModuleInput, actor),
+  { aiActions: hasModulePromptField });
+register("update_recap_module", true, "Patch supplied module fields, including widget_config, at the version returned by get_recap_module. Changing prompt_snippet or custom_ref.declarative.prompt_snippet additionally requires ai_actions.",
   { ...obj({ ...module, ...moduleSchema.properties, expected_version: version }, ["module_id", "expected_version"]), $defs: predicateDefs },
-  (owner, { module_id, expected_version, ...patch }, actor) => recap.updateModule(owner, module_id as string, patch, expected_version as number, actor));
+  (owner, { module_id, expected_version, ...patch }, actor) => recap.updateModule(owner, module_id as string, patch, expected_version as number, actor),
+  { aiActions: hasModulePromptField });
 register("reorder_recap_modules", true, "Save the complete ordered list of module IDs for one edition.",
   obj({ ...edition, ordered_ids: { type: "array", items: uuid, maxItems: recap.limits.modules, uniqueItems: true } }, ["edition_id", "ordered_ids"]),
   async (owner, a, actor) => ({ modules: await recap.reorderModules(owner, a.edition_id as string, a.ordered_ids as string[], actor) }));
@@ -75,9 +96,9 @@ register("delete_recap_module", true, "Remove a module. The returned revision ca
 register("bind_recap_module_inputs", true, "Replace the input binding with owned sources, filters and a claim policy.",
   { ...obj({ ...module, inputs: bindingSchema }, ["module_id", "inputs"]), $defs: predicateDefs },
   (owner, a, actor) => recap.bindInputs(owner, a.module_id as string, a.inputs as recap.InputBinding, actor));
-register("set_recap_module_prompt", true, "Set a module's prompt snippet, or pass null to clear it.",
+register("set_recap_module_prompt", true, "Set a module's prompt snippet, or pass null to clear it. Requires settings and ai_actions permissions.",
   obj({ ...module, prompt_snippet: moduleSchema.properties.prompt_snippet }, ["module_id", "prompt_snippet"]),
-  (owner, a, actor) => recap.setPromptSnippet(owner, a.module_id as string, a.prompt_snippet as string | null, actor));
+  (owner, a, actor) => recap.setPromptSnippet(owner, a.module_id as string, a.prompt_snippet as string | null, actor), { aiActions: true });
 register("set_recap_module_image_selector", true, "Replace the image selector on an images module. The mode must match the renderer.",
   { ...obj({ ...module, image_selector: selectorSchema }, ["module_id", "image_selector"]), $defs: predicateDefs },
   (owner, a, actor) => recap.setImageSelector(owner, a.module_id as string, a.image_selector as recap.ImageSelector, actor));
@@ -100,16 +121,28 @@ register("preview_recap_edition", false, "Compose a preview without generation, 
 register("list_recap_revisions", false, "Read up to 25 revisions, newest first. Pass next_cursor to continue with the same filters.",
   obj({ edition_id: uuid, module_id: uuid, cursor: uuid }),
   (owner, a) => recap.listRevisions(owner, { editionId: a.edition_id as string, moduleId: a.module_id as string, cursor: a.cursor as string }));
-register("rollback_recap_revision", true, "Restore the before state of a revision and record a new revision.", obj({ revision_id: uuid }, ["revision_id"]),
-  (owner, a, actor) => recap.rollback(owner, a.revision_id as string, actor));
+register("rollback_recap_revision", true, "Restore the before state of a revision and record a new revision. Requires settings and ai_actions permissions.", obj({ revision_id: uuid }, ["revision_id"]),
+  (owner, a, actor) => recap.rollback(owner, a.revision_id as string, actor), { aiActions: true });
 
 export const recapReadTools = Array.from(operations.values()).filter(op => !op.write).map(op => ({ ...op.tool, scopes: op.scopes }));
 export const recapWriteTools = Array.from(operations.values()).filter(op => op.write).map(op => ({ ...op.tool, permission: "settings" as const }));
 export function isRecapTool(name: string) { return operations.has(name); }
 
+export function missingRecapWritePermission(name: string, permissions: Set<string>, args?: Args): McpWritePermission | null {
+  const op = operations.get(name);
+  if (!op?.write) return null;
+  if (!permissions.has("settings")) return "settings";
+  if ((op.aiActions === true || (typeof op.aiActions === "function" && args !== undefined && op.aiActions(args)))
+    && !permissions.has("ai_actions")) {
+    return "ai_actions";
+  }
+  return null;
+}
+
 export function executeRecapTool(owner: string, scopes: Set<string>, permissions: Set<string>, name: string, args: Args, clientId?: string) {
   const { tool, run, write, scopes: requiredScopes } = operations.get(name)!;
-  if (write && !permissions.has("settings")) throw new Error("Missing write permission: settings");
+  const missingPermission = missingRecapWritePermission(name, permissions, args);
+  if (missingPermission) throw new Error(`Missing write permission: ${missingPermission}`);
   if (!write) {
     for (const required of requiredScopes) {
       if (!scopes.has(required)) throw new Error(`Missing OAuth scope: ${required}`);

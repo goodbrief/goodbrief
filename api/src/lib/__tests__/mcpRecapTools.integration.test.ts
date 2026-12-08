@@ -19,17 +19,18 @@ vi.mock("../llm.js", async load => ({ ...await load<typeof import("../llm.js")>(
 const database = process.env.MCP_TEST_DATABASE_URL;
 describe.skipIf(!database)("recap configuration through authenticated MCP calls", () => {
   const access = randomUUID();
+  const settingsOnlyAccess = randomUUID();
   const prose = { key: "sample", title: "Sample", kind: "prose", renderer: "prose_block", always_include: true };
-  async function result(name: string, args = {}) {
+  async function result(name: string, args = {}, token = access) {
     const res = await mcpRoutes.request("/mcp", {
-      method: "POST", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
     expect(res.status).toBe(200);
     return (await res.json()).result;
   }
-  async function call(name: string, args = {}) {
-    const response = await result(name, args);
+  async function call(name: string, args = {}, token = access) {
+    const response = await result(name, args, token);
     expect(response.isError, response.content[0].text).toBeUndefined();
     return response.structuredContent;
   }
@@ -44,8 +45,10 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
       INSERT INTO articles(user_id,feed_id,title,url,published_at,created_at,excerpt)
         SELECT user_id,id,'Sample item','https://example.test/item',now()-interval '1 hour',now()-interval '1 hour','Sample' FROM feeds;`);
     await state.db.query(`INSERT INTO mcp_oauth_tokens(user_id,client_id,access_token_hash,refresh_token_hash,scope,write_permissions,access_expires_at,refresh_expires_at)
-      VALUES ('fixture-owner','fixture-client',$1,$2,'settings:read articles:read recaps:read',ARRAY['settings'],now()+interval '1 hour',now()+interval '1 day')`,
-      [hashOpaque(access), hashOpaque(randomUUID())]);
+      VALUES
+        ('fixture-owner','fixture-client',$1,$2,'settings:read articles:read recaps:read',ARRAY['settings','ai_actions'],now()+interval '1 hour',now()+interval '1 day'),
+        ('fixture-owner','fixture-client',$3,$4,'settings:read articles:read recaps:read',ARRAY['settings'],now()+interval '1 hour',now()+interval '1 day')`,
+      [hashOpaque(access), hashOpaque(randomUUID()), hashOpaque(settingsOnlyAccess), hashOpaque(randomUUID())]);
   });
 
   it("edits, previews a draft with real matches, and rolls back with the authenticated client recorded", async () => {
@@ -105,6 +108,28 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     const updated = await call("recap_update_module", { module_id: markets.id, expected_version: markets.version, widget_config });
     expect(updated.widget_config).toEqual({ ...widget_config, selection: "explicit" });
     expect(updated.version).toBe(markets.version + 1);
+  });
+
+  it("allows non-AI recap writes with settings alone while refusing AI-affecting fields without ai_actions", async () => {
+    const created = await call("create_recap_edition", { key: "settings_only", label: "Settings only" }, settingsOnlyAccess);
+    const updated = await call("update_recap_edition", {
+      edition_id: created.id, expected_version: created.version, label: "Renamed", deduplicate: true,
+    }, settingsOnlyAccess);
+    expect(updated.label).toBe("Renamed");
+    expect(updated.deduplicate).toBe(true);
+    const mod = await call("create_recap_module", { edition_id: created.id, ...prose }, settingsOnlyAccess);
+    const revisions = await call("list_recap_revisions", { edition_id: created.id }, settingsOnlyAccess);
+    for (const [name, args] of [
+      ["create_recap_edition", { key: "blocked", label: "Blocked", enabled: false }],
+      ["update_recap_edition", { edition_id: created.id, expected_version: updated.version, model: "gemini-2.5-flash" }],
+      ["set_recap_module_prompt", { module_id: mod.id, prompt_snippet: "Focus on policy." }],
+      ["update_recap_module", { module_id: mod.id, expected_version: mod.version, prompt_snippet: null }],
+      ["rollback_recap_revision", { revision_id: revisions.revisions[0].id }],
+    ] as const) {
+      const denied = await result(name, args, settingsOnlyAccess);
+      expect(denied.isError, name).toBe(true);
+      expect(denied.content[0].text, name).toBe("Missing write permission: ai_actions");
+    }
   });
 
   it("returns HTTP-equivalent validation, not_found, conflict and capacity codes through JSON-RPC", async () => {

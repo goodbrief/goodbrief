@@ -24,7 +24,7 @@ The default request includes the first four scopes when a client omits scope. A 
 | `settings` | Edit allowlisted preferences. Check each tool for additional required grants. |
 | `destructive` | Enable permanent deletion alongside the relevant edit grant and explicit confirmation. |
 
-**Combined grants.** Running story research or setting an automatic research schedule requires stories and AI actions. Updating workflow settings can require settings and AI actions even for a client with settings read access. Attachment completion with OCR also checks AI actions. Credentials and account security settings stay outside the settings projection.
+**Combined grants.** Running story research or setting an automatic research schedule requires stories and AI actions. Updating workflow settings can require settings and AI actions even for a client with settings read access. For recap configuration, `set_recap_module_prompt` and `rollback_recap_revision` always require both `settings` and `ai_actions`; `create_recap_edition` and `update_recap_edition` also require `ai_actions` when setting `model`, `schedule`, `enabled`, `email_enabled` or `period_mode`; and `create_recap_module` and `update_recap_module` also require `ai_actions` when `prompt_snippet` or `custom_ref.declarative.prompt_snippet` is present (including `null`). Non-AI recap writes such as reordering, toggling a module, binding inputs, image selectors, label or deduplication changes, and deletes remain on `settings` alone. Attachment completion with OCR also checks AI actions. Credentials and account security settings stay outside the settings projection.
 
 ## Untrusted content
 
@@ -32,6 +32,6 @@ Connected agents read third-party sources and generated summaries from your libr
 
 [Tool-by-tool discovery grants](/mcp/tools/) · [Configure a delivery client](/workflows/cookbook/delivery-scope/)
 
-**Source files** `api/src/lib/mcpAuth.ts`, `api/src/lib/mcpTools.ts`, `api/src/lib/mcpControlTools.ts`.
+**Source files** `api/src/lib/mcpAuth.ts`, `api/src/lib/mcpTools.ts`, `api/src/lib/mcpControlTools.ts`, `api/src/lib/mcpRecapTools.ts`.
 
 **Related decisions** [Authorize each MCP connection separately](/decisions/client-grants/)
