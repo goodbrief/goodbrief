@@ -30,7 +30,7 @@ import { DEFAULT_PROMPTS } from "../lib/prompts.js";
 import { renderRecapEmailGallery, type RecapPhoto, type RecapVisuals } from "../lib/recapImages.js";
 import { DEFAULT_FEATURE_PROMPTS } from "../lib/featurePrompts.js";
 import { DEFAULT_MODEL_PREFERENCES, getModelPreference } from "../lib/aiModels.js";
-import { htmlToRecapText, stripHtml } from "../lib/xml.js";
+import { stripHtml } from "../lib/xml.js";
 import { callLLM } from "../lib/llm.js";
 import { DEFAULT_RECAP_OUTPUT_LANGUAGE, publicRecapOutputLanguages, normalizeRecapOutputLanguage } from "../lib/recapLanguage.js";
 import {calendarWeekday,shiftCalendarDate,scheduleWallClock,scheduleCalendarDate,scheduledInstant} from "../lib/recapCalendar.js";

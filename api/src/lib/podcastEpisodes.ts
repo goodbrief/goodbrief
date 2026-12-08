@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getPool } from "./db.js";
+import { stripHiddenHtml } from "./emailHtml.js";
 import type { PodcastEpisode, PodcastFeedDocument } from "./podcastRss.js";
 import type { FeedRow } from "../feeds/types.js";
 
@@ -80,7 +81,7 @@ export async function persistPodcastEpisodes(feed: FeedRow, document: PodcastFee
             `INSERT INTO articles (feed_id,user_id,title,excerpt,content,url,image_url,published_at,content_source)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'podcast')
              ON CONFLICT (user_id,url) DO NOTHING RETURNING id`,
-            [feed.id, feed.user_id, e.title, e.excerpt, e.description, url, e.imageUrl || document.imageUrl, e.publishedAt],
+            [feed.id, feed.user_id, e.title, e.excerpt, stripHiddenHtml(e.description), url, e.imageUrl || document.imageUrl, e.publishedAt],
           )).rows[0];
           if (row) { articleId = row.id; inserted++; break; }
           const same = (await client.query<Stored>(

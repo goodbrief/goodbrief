@@ -18,7 +18,8 @@ import { randomUUID } from "crypto";
 import { DEFAULT_FEATURE_PROMPTS } from "../lib/featurePrompts.js";
 import { getModelPreference } from "../lib/aiModels.js";
 import { newsletterPreview } from "../lib/htmlPreview.js";
-import { normalizePreviewText, truncatePreview } from "../lib/previewText.js";
+import { normalizePreviewText, stripInvisibleUnicode, truncatePreview } from "../lib/previewText.js";
+import { escapeHtml } from "../lib/html.js";
 import { decryptProviderKey } from "../lib/providerKeyEncryption.js";
 
 export const contentRoutes = new Hono();
@@ -226,10 +227,10 @@ contentRoutes.post("/newsletter", async (c) => {
     const content = htmlBody
       ? await sanitizeEmailHtml(htmlBody)
       : textBody
-        ? `<div style="white-space: pre-wrap;">${textBody.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>`
+        ? `<div style="white-space: pre-wrap;">${escapeHtml(stripInvisibleUnicode(textBody))}</div>`
         : "<p>Empty email</p>";
 
-    const articleTitle = subject || "Untitled Newsletter";
+    const articleTitle = stripInvisibleUnicode(subject || "Untitled Newsletter") || "Untitled Newsletter";
     const excerpt = htmlBody ? newsletterPreview(htmlBody) : truncatePreview(normalizePreviewText(textBody || ""));
     const imageUrl = htmlBody ? extractImageFromHtml(htmlBody) : null;
 

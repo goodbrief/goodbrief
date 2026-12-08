@@ -248,4 +248,26 @@ describe("generic RSS full-text hydration", () => {
     expect(insert![1][8]).toBe("feed_unavailable");
     expect(insert![1][17]).toBe("feed");
   });
+
+  it("skips feed items with internal or non-http(s) URL schemes and strips hidden HTML at ingest", async () => {
+    const mixedFeed = `<?xml version="1.0"?><rss><channel>
+      <item><title>Spoof NL</title><link>newsletter://feed-1/spoof</link><description>Bad</description></item>
+      <item><title>Spoof Note</title><link>note://spoof-1</link><description>Bad</description></item>
+      <item><title>Bad JS</title><link>javascript:alert(1)</link><description>Bad</description></item>
+      <item>
+        <title>Good</title>
+        <link>https://publisher.example/good</link>
+        <description><![CDATA[<p>Visible\u200B\u202E</p><div style="display:none">Hidden</div><!-- comment --><template>Tpl</template>]]></description>
+      </item>
+    </channel></rss>`;
+    mocks.safeFetch.mockResolvedValueOnce(new Response(mixedFeed, { status: 200 }));
+
+    const result = await syncRss(feed({ hydrate_content: false }), { isCron: true });
+
+    expect(result).toMatchObject({ status: "success", fetched: 1, inserted: 1 });
+    const insert = mocks.query.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO articles"));
+    expect(insert).toBeTruthy();
+    expect(insert![1][4]).toBe("<p>Visible</p>");
+    expect(insert![1][5]).toBe("https://publisher.example/good");
+  });
 });

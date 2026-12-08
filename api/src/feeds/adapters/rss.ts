@@ -13,6 +13,8 @@ import { isSourceStopped } from "../following.js";
 import { query, queryRows } from "../../lib/db.js";
 import { logError } from "../../lib/errorLogger.js";
 import { parseRSSorAtom, extractExcerpt } from "../../lib/xml.js";
+import { safeExternalUrl } from "../../lib/html.js";
+import { stripHiddenHtml } from "../../lib/emailHtml.js";
 import { hydrationPolicyConfig, resolveFeedHydrationPolicy } from "../../lib/feedHydrationPolicy.js";
 import { resolveUserBrightDataCredential, type BrightDataCredential } from "../../lib/brightdata.js";
 import { appendVideoLinks, extractYcLaunchYoutubeUrls, isYcLaunchesUrl, parseYcLaunchesJson } from "../../lib/ycLaunches.js";
@@ -179,10 +181,13 @@ export async function syncRss(feed: FeedRow, ctx: SyncContext): Promise<SyncResu
       return true;
     };
 
-    // Deduplicate by URL (and apply the URL filter)
+    // Deduplicate by validated http(s) URL (and apply the URL filter).
+    // Internal schemes (e.g. newsletter://, note://) are never accepted from feed items.
     const seenUrls = new Set<string>();
     const dedupedArticles = parsedArticles.filter((a) => {
-      if (!a.url || seenUrls.has(a.url)) return false;
+      const safeUrl = safeExternalUrl(a.url);
+      if (!safeUrl || seenUrls.has(safeUrl)) return false;
+      a.url = safeUrl;
       if (!matchesUrlFilter(a.url)) return false;
       seenUrls.add(a.url);
       return true;
@@ -421,12 +426,13 @@ export async function syncRss(feed: FeedRow, ctx: SyncContext): Promise<SyncResu
             : wantsContentHydration && retryHydrationUrlSet.has(a.url)
               ? "feed_unavailable"
               : "feed";
+        const cleanContent = stripHiddenHtml(a.content);
         values.push(
           feed.id,
           feed.user_id,
           a.title,
-          a.excerpt?.trim() ? a.excerpt : extractExcerpt(a.content),
-          a.content,
+          a.excerpt?.trim() ? a.excerpt : extractExcerpt(cleanContent),
+          cleanContent,
           a.url,
           a.image_url,
           a.published_at,

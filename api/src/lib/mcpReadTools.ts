@@ -24,6 +24,17 @@ import { readXUsage } from "./xUsage.js";
 import {metricDataset} from './metricDatasets.js';
 import {observationEligibility} from './metricObservations.js';
 import {readRecapStatus} from './recapStatus.js';
+import { sanitizeEmailHtml } from "./emailHtml.js";
+import { stripInvisibleUnicode } from "./previewText.js";
+
+async function sanitizeNewsletterPayload(payload: unknown): Promise<Record<string, unknown>> {
+  if (!payload || typeof payload !== "object") return {};
+  const record = { ...(payload as Record<string, unknown>) };
+  if (typeof record.html_body === "string") record.html_body = await sanitizeEmailHtml(record.html_body);
+  if (typeof record.text_body === "string") record.text_body = stripInvisibleUnicode(record.text_body);
+  if (typeof record.subject === "string") record.subject = stripInvisibleUnicode(record.subject);
+  return record;
+}
 
 type Args = Record<string, unknown>;
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -475,12 +486,20 @@ async function listLibraryRecords(userId: string, scopes: Set<string>, args: Arg
     where.push(`occurred_at${key==="since"?">=":"<"}${bind(params,value)}::timestamptz`);
   }
   if(args.since && args.before && Date.parse(String(args.since))>=Date.parse(String(args.before))) throw new Error("before must be later than since");
+  const newsletterPayload = resource.kind === "newsletter";
   const {rows,...pagination}=await readPage(userId,scopes,"list_library_records",args,
     `SELECT id,title,occurred_at,article_id,story_id,feed_id,entry_id,
-      left(payload::text,600) AS preview,length(payload::text)>600 AS preview_truncated,
+      ${newsletterPayload ? "payload" : "left(payload::text,600) AS preview,length(payload::text)>600 AS preview_truncated"},
       jsonb_build_array(-${epoch("occurred_at")},id) AS _cursor
       FROM (${libraryResourceSql(resource)} ${recordGuards.map(p=>"AND "+p).join(" ")}) owned ${where.length?`WHERE ${where.join(" AND ")}`:""}`,params,25,resource.kind === "adapter_record" ? "occurred_at DESC,id" : "_cursor");
-  return {collection:resource.kind,records:rows.map(row=>({...row,uri:`goodbrief://${resource.kind}/${row.id}`})),
+  const records = await Promise.all(rows.map(async (row) => {
+    const uri = `goodbrief://${resource.kind}/${row.id}`;
+    if (!newsletterPayload) return { ...row, uri };
+    const { payload, ...rest } = row;
+    const sanitized = JSON.stringify(await sanitizeNewsletterPayload(payload));
+    return { ...rest, preview: sanitized.slice(0, 600), preview_truncated: sanitized.length > 600, uri };
+  }));
+  return {collection:resource.kind,records,
     ...pagination,applied_filters:Object.fromEntries(Object.entries(args).filter(([key])=>!["cursor","limit"].includes(key))),
     content_note:"Previews only. Fetch each URI and follow content_next_offset to retrieve the complete allowlisted record as JSON text."};
 }
@@ -495,9 +514,10 @@ async function fetchItem(userId: string, scopes: Set<string>, args: Args) {
     if (args.include_transcript || args.transcript_offset !== undefined || args.transcript_limit !== undefined) throw new Error("transcript options must be used with article URIs; transcript resources already contain all stored fields");
     const row=await queryOne(`SELECT * FROM (${libraryResourceSql(resource)}) owned WHERE id=$2`,[userId,parsed.id]);
     if (!row) throw new Error("Resource not found");
+    const payload = resource.kind === "newsletter" ? await sanitizeNewsletterPayload(row.payload) : row.payload;
     return {id:row.id,title:row.title,uri:args.uri,collection:resource.kind,occurred_at:row.occurred_at,
       ...(resource.kind==="article_attachment"?{preview_url:attachmentUrl(row.payload.article_id,row.id)}:{}),
-      content_format:"json",...chunk(JSON.stringify(row.payload),"content",args)};
+      content_format:"json",...chunk(JSON.stringify(payload),"content",args)};
   }
   scope(scopes, parsed.kind === "article" ? "articles:read" : parsed.kind === "recap" ? "recaps:read" : "stories:read");
   if (args.include_transcript) scope(scopes, "transcripts:read");

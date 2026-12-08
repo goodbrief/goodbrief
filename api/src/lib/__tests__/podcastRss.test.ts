@@ -58,4 +58,25 @@ describe("podcast RSS", () => {
     const fetchSafe = vi.fn(async () => new Response('<html><head><link rel="alternate" type="application/rss+xml" href="/podcast.xml"></head></html>'));
     await expect(resolvePodcastRssUrl("https://example.com/show", fetchSafe)).resolves.toBe("https://example.com/podcast.xml");
   });
+
+  it("rejects non-http(s) site, page, and audio enclosure URLs", () => {
+    const xml = `<rss><channel>
+      <title>Show</title>
+      <link>javascript:alert(1)</link>
+      <item>
+        <guid>bad-audio</guid><title>Bad Audio</title>
+        <enclosure url="newsletter://feed/audio.mp3" type="audio/mpeg" />
+      </item>
+      <item>
+        <guid>bad-page</guid><title>Good Audio</title>
+        <link>newsletter://feed/spoof</link>
+        <enclosure url="https://cdn.example.com/ok.mp3" type="audio/mpeg" />
+      </item>
+    </channel></rss>`;
+    const parsed = parsePodcastFeed(xml);
+    expect(parsed.siteUrl).toBeNull();
+    expect(parsed.episodes).toHaveLength(1);
+    expect(parsed.episodes[0].guid).toBe("bad-page");
+    expect(parsed.episodes[0].pageUrl).toBe("https://cdn.example.com/ok.mp3");
+  });
 });

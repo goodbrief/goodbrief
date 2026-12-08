@@ -109,7 +109,7 @@ storiesRoutes.post("/generate-entry", requireAuth, async (c) => {
     );
     if (!article) return c.json({ error: "Article not found" }, 404);
 
-    const articleText = (article.content || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const articleText = htmlToTextForAI(article.content || "");
     const articleContext = `Title: ${article.title}\nURL: ${article.url}\nExcerpt: ${article.excerpt || ""}\nContent: ${articleText}`;
 
     const stories = await queryRows(

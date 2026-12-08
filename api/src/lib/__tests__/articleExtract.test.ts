@@ -107,6 +107,37 @@ describe("extractMainContent", () => {
     expect(out).toContain('src="https://cdn.publisher.example/figure.jpg"');
     expect(out).not.toContain("data:image/gif");
   });
+
+  it("strips hidden elements, non-content tags, comments, and invisible Unicode during extraction", () => {
+    const html = `<html><body><article>` +
+      `<p>Visible\u200B\u202E\u{E0061} start ${LOREM}</p>` +
+      `<!-- hidden comment -->` +
+      `<div style="display: none !important">Hidden display</div>` +
+      `<span style="visibility:hidden">Hidden vis</span>` +
+      `<p style="font-size:0">Hidden font</p>` +
+      `<p style="opacity:0">Hidden opacity</p>` +
+      `<div style="width:0;height:0;overflow:hidden">Hidden box</div>` +
+      `<div hidden>Hidden attr</div>` +
+      `<span aria-hidden="true">Hidden aria</span>` +
+      `<template>Hidden template</template>` +
+      `<noscript>Hidden noscript</noscript>` +
+      `<style>.x{color:red}</style >` +
+      `<p>Visible end</p>` +
+      `</article></body></html>`;
+    const out = extractMainContent(html, "https://publisher.example");
+    expect(out).toContain("Visible start");
+    expect(out).toContain("Visible end");
+    for (const hidden of [
+      "hidden comment", "Hidden display", "Hidden vis", "Hidden font",
+      "Hidden opacity", "Hidden box", "Hidden attr", "Hidden aria",
+      "Hidden template", "Hidden noscript", ".x{color:red}",
+      "\u200B", "\u202E", "\u{E0061}",
+    ]) {
+      expect(out).not.toContain(hidden);
+    }
+    expect(htmlToText(out)).toContain("Visible start");
+    expect(htmlToText(out)).toContain("\nVisible end");
+  });
 });
 
 describe("class-based content_selector", () => {

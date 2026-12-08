@@ -122,16 +122,36 @@ describe("htmlToTextForAI", () => {
     expect(out).toContain("Tom & Jerry <3");
   });
 
-  it("removes numeric entities and turns unknown named entities into spaces", () => {
-    // &#8212; removed entirely; &copy; -> " "
+  it("decodes numeric and named entities through the inert DOM parser", () => {
     const out = htmlToTextForAI("A&#8212;B &copy; C");
     expect(out).not.toContain("&#8212;");
     expect(out).not.toContain("&copy;");
-    expect(out).toContain("AB"); // numeric entity removed, no separator
+    expect(out).toBe("A—B © C");
   });
 
   it("trims the result", () => {
     expect(htmlToTextForAI("   <p>hi</p>   ")).toBe("hi");
+  });
+
+  it("drops hidden elements, comments, non-content tags, and invisible Unicode", () => {
+    const html = [
+      "<!-- hidden comment -->",
+      "<style>body { color: red; } .h { display: none; }</style>",
+      "<script>var x = 'secret';</script>",
+      "<template>template text</template>",
+      "<noscript>noscript text</noscript>",
+      '<div class="h">css hidden</div>',
+      '<div style="display:none"><a href="https://hidden.example.com/x">Hidden link</a></div>',
+      '<span style="visibility:hidden">vis hidden</span>',
+      '<p style="font-size:0">size zero</p>',
+      '<p style="opacity:0">opacity zero</p>',
+      '<div style="width:0;height:0;overflow:hidden">zero box</div>',
+      "<span hidden>attr hidden</span>",
+      '<span aria-hidden="true">aria hidden</span>',
+      `<p>First\u200B\u202E\u2066\u{E0061} paragraph</p><p>Second paragraph</p>`,
+    ].join("");
+    const out = htmlToTextForAI(html);
+    expect(out).toBe("First paragraph\nSecond paragraph");
   });
 });
 
@@ -175,6 +195,22 @@ describe("htmlToRecapText", () => {
     // stripped text is 50 'a' then "\n" from </p> closer collapsed/trimmed away.
     // s = "aaaaaaaa...a" length 50 -> slice(0,10) + "…"
     expect(out).toBe("a".repeat(10) + "…");
+  });
+
+  it("removes hidden HTML elements, comments, and invisible Unicode while keeping paragraph breaks", () => {
+    const html = [
+      "<!-- comment -->",
+      "<template>hidden template</template>",
+      '<div style="display:none"><img alt="hidden" src="https://img.example.com/h.png">hidden</div>',
+      '<p style="font-size:0">hidden font</p>',
+      '<p style="opacity:0">hidden opacity</p>',
+      '<div style="max-height:0;overflow:hidden">hidden box</div>',
+      "<p hidden>hidden attr</p>",
+      '<p aria-hidden="true">hidden aria</p>',
+      `<p>Visible\u200B\u2060\u202E\u{E007F} one</p><p>Visible two</p>`,
+    ].join("");
+    const out = htmlToRecapText(html);
+    expect(out).toBe("Visible one\nVisible two");
   });
 });
 
@@ -322,6 +358,25 @@ describe("parseRSSorAtom — RSS", () => {
     expect(t).toBeGreaterThanOrEqual(before);
     expect(t).toBeLessThanOrEqual(after);
   });
+
+  it("skips RSS items with non-http(s) link schemes and drops non-http(s) image URLs", () => {
+    const xml = `
+      <rss><channel>
+        <item><title>Spoof NL</title><link>newsletter://feed-1/item-1</link><description>body</description></item>
+        <item><title>Spoof Note</title><link>note://local-1</link><description>body</description></item>
+        <item><title>Bad JS</title><link>javascript:alert(1)</link><description>body</description></item>
+        <item>
+          <title>Valid</title>
+          <link>https://example.com/valid?a=1&amp;b=2</link>
+          <description><![CDATA[<img src="javascript:alert(1)"/><p>Safe</p>]]></description>
+        </item>
+      </channel></rss>`;
+    const out = parseRSSorAtom(xml);
+    expect(out).toHaveLength(1);
+    expect(out[0].title).toBe("Valid");
+    expect(out[0].url).toBe("https://example.com/valid?a=1&b=2");
+    expect(out[0].image_url).toBeNull();
+  });
 });
 
 describe("parseRSSorAtom — Atom", () => {
@@ -374,6 +429,18 @@ describe("parseRSSorAtom — Atom", () => {
     // item branch fills articles, so entry branch is skipped
     expect(out).toHaveLength(1);
     expect(out[0].title).toBe("Item One");
+  });
+
+  it("skips Atom entries with non-http(s) link schemes", () => {
+    const xml = `
+      <feed>
+        <entry><title>Spoof NL</title><link href="newsletter://feed-1/1"/><summary>x</summary></entry>
+        <entry><title>Spoof Note</title><link href="note://abc"/><summary>x</summary></entry>
+        <entry><title>Valid Atom</title><link href="https://example.com/atom-ok"/><summary>ok</summary></entry>
+      </feed>`;
+    const out = parseRSSorAtom(xml);
+    expect(out).toHaveLength(1);
+    expect(out[0].url).toBe("https://example.com/atom-ok");
   });
 });
 

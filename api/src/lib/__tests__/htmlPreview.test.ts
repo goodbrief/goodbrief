@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { htmlPreview, newsletterPreview } from "../htmlPreview.js";
-import { normalizePreviewText, truncatePreview } from "../previewText.js";
+import { htmlPreview, htmlToVisibleText, newsletterPreview } from "../htmlPreview.js";
+import { normalizePreviewText, stripInvisibleUnicode, truncatePreview } from "../previewText.js";
 import { parseRSSorAtom } from "../xml.js";
 import { parsePodcastFeed } from "../podcastRss.js";
 
@@ -57,5 +57,21 @@ describe("visible previews (all HTML-bearing sources)", () => {
     expect(parseRSSorAtom('<feed><entry><title>A</title><summary><![CDATA[<p>First</p><p>Second</p>]]></summary></entry></feed>')[0].excerpt).toBe("First Second");
     const doc = parsePodcastFeed('<rss><channel><title>Show</title><item><title>Episode</title><description><![CDATA[<p>First</p><p>Second &#128640;</p>]]></description><enclosure url="https://example.com/audio.mp3" type="audio/mpeg"/></item></channel></rss>');
     expect(doc.episodes[0].excerpt).toBe("First Second 🚀");
+  });
+  it("strips zero-width, bidi, and Unicode tag characters while preserving emoji ZWJ and breaks", () => {
+    const dirty = `Hello\u200B\u200C\u200D\u200E\u200F\u2060\u2061\u2062\u2063\u2064\uFEFF\u202A\u202E\u2066\u2069\u{E0000}\u{E0061}\u{E007F}\nWorld 👨‍👩‍👧‍👦 🏳️‍🌈`;
+    expect(stripInvisibleUnicode(dirty)).toBe("Hello\nWorld 👨‍👩‍👧‍👦 🏳️‍🌈");
+  });
+  it("extracts paragraph-preserving visible text and drops hidden inline styles", () => {
+    const html = [
+      '<p>Lead paragraph</p>',
+      '<div style="font-size:0">Hidden font</div>',
+      '<div style="opacity:0">Hidden opacity</div>',
+      '<div style="width:0;height:0;overflow:hidden">Hidden zero box</div>',
+      '<div style="visibility:hidden">Hidden vis</div>',
+      '<noscript>Hidden noscript</noscript>',
+      '<p>Second paragraph</p>',
+    ].join("");
+    expect(htmlToVisibleText(html, { preserveBreaks: true })).toBe("Lead paragraph\nSecond paragraph");
   });
 });

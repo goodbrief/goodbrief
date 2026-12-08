@@ -1,5 +1,6 @@
 /** Shared XML/RSS/Atom parsing utilities — ported from fetch-feed and preview-feed. */
-import { htmlPreview } from "./htmlPreview.js";
+import { htmlPreview, htmlToVisibleText } from "./htmlPreview.js";
+import { safeExternalUrl } from "./html.js";
 
 export function decodeEntities(text: string): string {
   return text
@@ -15,60 +16,40 @@ export function decodeEntities(text: string): string {
 }
 
 export function stripHtml(html: string): string {
-  return decodeEntities(html).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+  return htmlToVisibleText(html || "");
 }
 
 export function extractExcerpt(html: string, maxLen = 200): string {
   return htmlPreview(html, maxLen, true);
 }
 
-/** HTML → plain text for AI prompts: keeps link/image URLs as LINK:/IMG: markers, decodes entities. */
+/** HTML → visible plain text for AI prompts: keeps safe link/image URLs as LINK:/IMG: markers, drops hidden content and invisible Unicode. */
 export function htmlToTextForAI(html: string): string {
-  return html
-    .replace(/<a[^>]+href=["']([^"']{10,})["'][^>]*>/gi, " LINK:$1 ")
-    .replace(/<img[^>]+src=["']([^"']{10,})["'][^>]*>/gi, " IMG:$1 ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&#[0-9]+;/g, "").replace(/&[a-z]+;/g, " ")
-    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "")
-    .replace(/\s{3,}/g, "\n\n")
-    .trim();
+  return htmlToVisibleText(html || "", {
+    preserveBreaks: true,
+    links: "marker",
+    images: "marker",
+  });
 }
 
 /**
- * Convert article/newsletter HTML into the plain text we feed to the recap LLM:
- * drops styling/scripts, keeps the actual text, turns images into `[image: <alt> — <src>]`
- * so the model gets image context + URLs (the recap is a text-only call), and caps length.
+ * Convert article/newsletter HTML into the visible plain text we feed to the recap LLM:
+ * drops hidden elements, non-content tags, comments and invisible Unicode, turns visible images
+ * into `[image: <alt> — <src>]`, preserves paragraph breaks, and caps length.
  */
-export function htmlToRecapText(html: string, maxLen = 8000): string {
-  if (!html) return "";
-  let s = html
-    .replace(/<head[\s\S]*?<\/head>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<img[^>]*(?:width|height)\s*=\s*["']?1["']?[^>]*>/gi, "")
-    .replace(/<img\b[^>]*>/gi, (m) => {
-      const alt = (m.match(/\balt=["']([^"']*)["']/i) || [])[1] || "";
-      const src = (m.match(/\bsrc=["']([^"']+)["']/i) || [])[1] || "";
-      if (!alt && !src) return " ";
-      return ` [image${alt ? ": " + alt : ""}${src ? " — " + src : ""}] `;
-    })
-    .replace(/<\/(p|div|li|tr|h[1-6])\s*>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ");
-  s = decodeEntities(s)
-    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "")
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return s.length > maxLen ? s.slice(0, maxLen) + "…" : s;
+export function htmlToRecapText(html: string, maxLen = 8000, options: { preserveLinks?: boolean } = {}): string {
+  return htmlToVisibleText(html || "", {
+    preserveBreaks: true,
+    images: "recap",
+    links: options.preserveLinks ? "inline" : "none",
+    maxLen,
+  });
 }
 
 export function extractImageFromHtml(html: string): string | null {
   const decoded = decodeEntities(html);
   const match = decoded.match(/<img[^>]+src=["']([^"']+)["']/i);
-  return match?.[1] || null;
+  return safeExternalUrl(match?.[1]?.trim() || "");
 }
 
 export function safeDate(dateStr?: string | null): string {
@@ -122,10 +103,13 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
     const title = stripCdata(
       item.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Untitled",
     );
-    const link =
-      item.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1]?.trim() ||
+    const rawLink =
+      stripCdata(item.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || "") ||
       item.match(/<link[^>]*href=["']([^"']+)["']/i)?.[1] ||
       "";
+    const trimmedLink = decodeEntities(rawLink).trim();
+    const link = trimmedLink ? safeExternalUrl(trimmedLink) : "";
+    if (link === null) continue;
     const descRaw =
       item.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1] || "";
     const desc = stripCdata(descRaw);
@@ -154,12 +138,13 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
       excerpt: extractExcerpt(desc || contentEncoded),
       content,
       url: link,
-      image_url:
+      image_url: safeExternalUrl(decodeEntities(
         mediaMatch?.[1] ||
         enclosureMatch?.[1] ||
         imageMatch?.[1] ||
         descImage ||
-        null,
+        "",
+      ).trim()),
       published_at: safeDate(pubDate),
     });
   }
@@ -171,8 +156,11 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
       const title = stripCdata(
         entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Untitled",
       );
-      const link =
+      const rawLink =
         entry.match(/<link[^>]*href=["']([^"']+)["']/i)?.[1] || "";
+      const trimmedLink = decodeEntities(rawLink).trim();
+      const link = trimmedLink ? safeExternalUrl(trimmedLink) : "";
+      if (link === null) continue;
       const summaryRaw =
         entry.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i)?.[1] || "";
       const summary = stripCdata(summaryRaw);
@@ -194,7 +182,7 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
         excerpt: extractExcerpt(summary || content),
         content,
         url: link,
-        image_url: imgFromContent || imgTag || null,
+        image_url: safeExternalUrl(decodeEntities(imgFromContent || imgTag || "").trim()),
         published_at: safeDate(published),
       });
     }

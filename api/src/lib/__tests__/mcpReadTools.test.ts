@@ -95,4 +95,43 @@ describe("MCP read contract",()=>{
     expect(one.mock.calls[0][0]).toContain("WHERE false AND pt.user_id=$1");
     expect(one.mock.calls[0][0]).not.toContain("article_tags");
   });
+  it("sanitizes newsletter html_body and invisible Unicode on MCP fetch and list_library_records", async () => {
+    const rawHtml = '<!-- secret --><style>.h{display:none}</style><div class="h">CSS hidden</div><span style="display:none">Hidden</span><script>alert(1)</script><p>Visible\u200B\u202E\u{E0061}</p>';
+    one.mockResolvedValueOnce({
+      id,
+      title: "Newsletter",
+      occurred_at: "2026-08-01T00:00:00Z",
+      payload: {
+        subject: "Subject\u200B",
+        text_body: "Plain\u202E text",
+        html_body: rawHtml,
+      },
+    });
+    const fetched = await executeReadTool("u", scopes, "fetch", { uri: `goodbrief://newsletter/${id}` }) as { content: string };
+    const payload = JSON.parse(fetched.content);
+    expect(payload.html_body).toBe("<p>Visible</p>");
+    expect(payload.text_body).toBe("Plain text");
+    expect(payload.subject).toBe("Subject");
+
+    one.mockResolvedValueOnce({
+      total_count: 1,
+      rows: [{
+        id,
+        title: "Newsletter",
+        occurred_at: "2026-08-01T00:00:00Z",
+        article_id: null,
+        story_id: null,
+        feed_id: id,
+        entry_id: null,
+        payload: { subject: "Subject", text_body: "", html_body: rawHtml },
+        _cursor: [1, id],
+      }],
+    });
+    const listed = await executeReadTool("u", scopes, "list_library_records", { collection: "newsletter" }) as { records: Array<{ preview: string; payload?: unknown }> };
+    expect(listed.records[0].preview).toContain("<p>Visible</p>");
+    expect(listed.records[0].preview).not.toContain("CSS hidden");
+    expect(listed.records[0].preview).not.toContain("alert(1)");
+    expect(listed.records[0].preview).not.toContain("secret");
+    expect(listed.records[0]).not.toHaveProperty("payload");
+  });
 });

@@ -13,7 +13,8 @@ import { cleanupArticleAttachments } from "../lib/articleAttachmentStorage.js";
 import { requireAuth, requireCron } from "../middleware/auth.js";
 import { query, queryOne, queryRows } from "../lib/db.js";
 import { logError } from "../lib/errorLogger.js";
-import { stripHtml, stripCdata, parseRSSorAtom } from "../lib/xml.js";
+import { decodeEntities, stripHtml, stripCdata, parseRSSorAtom } from "../lib/xml.js";
+import { safeExternalUrl } from "../lib/html.js";
 import { isYcLaunchesUrl, parseYcLaunchesJson, YC_LAUNCHES_URL } from "../lib/ycLaunches.js";
 import { hydrationPolicyConfig, resolveFeedHydrationPolicy } from "../lib/feedHydrationPolicy.js";
 import { resolveUserBrightDataCredential } from "../lib/brightdata.js";
@@ -240,11 +241,12 @@ feedsRoutes.post("/preview", requireAuth, async (c) => {
     const feedDescription = stripCdata(
       xml.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1] || "",
     );
-    const feedLink =
+    const feedLink = safeExternalUrl(decodeEntities(
       xml.match(/<link[^>]*href=["']([^"']+)["']/i)?.[1] ||
       stripCdata(
         xml.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] || "",
-      );
+      ),
+    ).trim()) || "";
 
     const parsedArticles = parseRSSorAtom(xml);
     if (parsedArticles.length === 0) {

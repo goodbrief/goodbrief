@@ -14,7 +14,7 @@ import { LLMKeyRequiredError } from "../lib/llmCredentials.js";
 import { asLLMErrorResponse } from "../lib/llmErrors.js";
 import { callLLM, callLLMStream } from "../lib/llm.js";
 import { fetchReadableArticle, evaluateReadable, htmlToText, type ExtractionConfig } from "../lib/articleExtract.js";
-import { escapeHtml } from "../lib/html.js";
+import { escapeHtml, safeExternalUrl } from "../lib/html.js";
 import { htmlPreview } from "../lib/htmlPreview.js";
 import { XKeyRequiredError } from "../lib/xCredentials.js";
 
@@ -509,14 +509,7 @@ articlesRoutes.post("/fact-check", requireAuth, async (c) => {
     // compatibility endpoint on that same user-visible model preference.
     const factCheckModel = await getModelPref(userId, "article_ai_chat");
 
-    const plainText = content
-      .replace(/<[^>]*>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/\s+/g, " ")
-      .trim();
+    const plainText = htmlToText(String(content));
 
     const analysis = (await callLLM({
       userId,
@@ -1056,16 +1049,32 @@ articlesRoutes.post("/", requireAuth, async (c) => {
     if (cols.length === 0) return c.json({ error: "No valid columns" }, 400);
 
     // Ownership guard: every referenced feed must belong to the caller.
-    const feedIds = [...new Set(rows.map((r) => r?.feed_id).filter(Boolean))];
+    const feedIds: string[] = Array.from(
+      new Set(rows.map((r) => r?.feed_id).filter((id): id is string => typeof id === "string" && id.length > 0)),
+    );
+    const ownedById = new Map<string, { id: string; feed_type: string | null }>();
     if (feedIds.length > 0) {
-      const owned = await queryRows(
-        `SELECT id FROM feeds WHERE id = ANY($1::uuid[]) AND user_id = $2`,
+      const owned = await queryRows<{ id: string; feed_type: string | null }>(
+        `SELECT id, feed_type FROM feeds WHERE id = ANY($1::uuid[]) AND user_id = $2`,
         [feedIds, userId],
       );
-      const ownedIds = new Set(owned.map((r) => r.id));
-      if (feedIds.some((id) => !ownedIds.has(id))) {
+      for (const feed of owned) ownedById.set(feed.id, feed);
+      if (feedIds.some((id) => !ownedById.has(id))) {
         return c.json({ error: "Unknown feed_id" }, 400);
       }
+    }
+
+    // Scheme guard: only http(s) URLs are accepted generally; note:// is only
+    // permitted for notes on a notes feed, and newsletter:// is never caller-supplied.
+    for (const row of rows) {
+      if (!row || row.url == null || row.url === "") continue;
+      if (typeof row.url !== "string") return c.json({ error: "Invalid article URL" }, 400);
+      if (safeExternalUrl(row.url)) continue;
+      const feed = row.feed_id ? ownedById.get(row.feed_id) : undefined;
+      if (row.content_source === "note" && feed?.feed_type === "notes" && /^note:\/\/[A-Za-z0-9._-]+$/.test(row.url)) {
+        continue;
+      }
+      return c.json({ error: "Invalid article URL" }, 400);
     }
 
     const values: unknown[] = [];

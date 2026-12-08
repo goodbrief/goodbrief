@@ -38,6 +38,8 @@ describe("complete content before selective condensation", () => {
     expect(recapSourceText({ feed_type: "rss", content: "<p> </p>", excerpt: "Fallback" })).toBe("Fallback");
     expect(recapSourceText({ feed_type: "publication", content: "RAW_PDF_SENTINEL" })).toBe("");
     expect(recapSourceText({ content: '<p>Claim <a href="https://example.test/evidence?q=1&amp;x=2">Official release</a></p>' })).toContain("Official release (https://example.test/evidence?q=1&x=2)");
+    const hidden = `<p>Visible\u200B\u202E</p><div style="display:none"><a href="https://hidden.example.test/x">Hidden link</a></div><template>Hidden tpl</template><!-- comment -->`;
+    expect(recapSourceText({ content: hidden })).toBe("Visible");
   });
   it("condenses normal priority first, covers every chunk including the tail, keeps refs and user routing", async () => {
     const high = source(1, "priority finding ".repeat(1300), true);

@@ -18,12 +18,10 @@ export interface RecapInputSource {
 export function recapSourceText(article: Pick<RecapArticle, "feed_type" | "content" | "excerpt"> & { ai_summary?: unknown }, completedEpisode = false): string {
   const text = completedEpisode || article.feed_type === "publication"
     ? article.ai_summary || "" : article.content || article.excerpt || "";
-  // Keep descriptive HTML links as evidence, as well as already-inline Markdown
-  // links. The plain-text cleaner otherwise discards anchor href attributes.
-  const linked = String(text).replace(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
-    (_match, url, label) => `${label} (${url})`);
-  return htmlToRecapText(linked, Infinity) || (!completedEpisode && article.feed_type !== "publication"
-    ? htmlToRecapText(String(article.excerpt || ""), Infinity) : "");
+  // Keep descriptive visible HTTP(S) links as evidence through the shared inert DOM extractor.
+  return htmlToRecapText(String(text), Infinity, { preserveLinks: true })
+    || (!completedEpisode && article.feed_type !== "publication"
+      ? htmlToRecapText(String(article.excerpt || ""), Infinity, { preserveLinks: true }) : "");
 }
 export const renderRecapSources = (sources: RecapInputSource[]) => sources.map(s => `${s.header}\n${s.body}`).join("\n\n");
 export const incompleteRecapFinish = (reason?: string) => !!reason && /^(MAX_TOKENS|length)$/i.test(reason);

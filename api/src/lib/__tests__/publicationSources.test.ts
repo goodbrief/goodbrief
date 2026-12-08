@@ -72,6 +72,16 @@ describe("generic PDF publication feeds", () => {
     const xml = `<rss><channel><item><title>Post</title><description>See https://example.test/file.pdf</description><link>https://example.test/post</link></item></channel></rss>`;
     expect(parsePdfPublicationFeed(xml, "https://example.test/feed")).toEqual([]);
   });
+
+  it("ignores PDF enclosures and links with non-http(s) URL schemes", () => {
+    const xml = `<rss><channel>
+      <item><title>Spoof</title><enclosure url="newsletter://feed/issue.pdf" type="application/pdf" /></item>
+      <item><title>File</title><enclosure url="file:///etc/issue.pdf" type="application/pdf" /></item>
+      <item><title>Valid</title><enclosure url="https://example.test/issue.pdf" type="application/pdf" /></item>
+    </channel></rss>`;
+    const parsed = parsePdfPublicationFeed(xml, "https://example.test/feed");
+    expect(parsed.map((item) => item.pdfUrl)).toEqual(["https://example.test/issue.pdf"]);
+  });
 });
 
 describe("publication sync admission", () => {

@@ -1,4 +1,5 @@
 import { decodeEntities, safeDate, stripCdata, stripHtml } from "./xml.js";
+import { safeExternalUrl } from "./html.js";
 
 export const SWISSQUOTE_MAGAZINE_ARCHIVE =
   "https://www.swissquote.com/en-ch/private/inspire/swissquote-magazine/previous-issues";
@@ -112,7 +113,9 @@ export function isSwissquoteMagazineArchive(raw: string): boolean {
 }
 
 function absoluteUrl(value: string, base: string): string {
-  return new URL(decodeEntities(value), base).toString();
+  const resolved = safeExternalUrl(new URL(decodeEntities(value), base).toString());
+  if (!resolved) throw new Error("Unsupported URL scheme");
+  return resolved;
 }
 
 /** Swissquote's archive is a Next page whose server-rendered payload contains
@@ -129,15 +132,18 @@ export function parseSwissquoteMagazineArchive(html: string): PublicationCandida
   const re = /"type":"media--magazine","lang":"en","title":"([^"]+)","cover":\{[^}]*?"src":"([^"]+)"[^}]*\},"file":\{[^}]*?"src":"([^"]+\.pdf[^"]*)"[^}]*\}[\s\S]{0,1800}?"issue":(\d+),"index":\d+,"date":"([^"]+)"/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(decoded)) !== null) {
-    const pdfUrl = absoluteUrl(match[3], SWISSQUOTE_MAGAZINE_ARCHIVE);
+    let pdfUrl: string;
+    try { pdfUrl = absoluteUrl(match[3], SWISSQUOTE_MAGAZINE_ARCHIVE); } catch { continue; }
     if (seen.has(pdfUrl)) continue;
     seen.add(pdfUrl);
+    let coverImageUrl: string | null = null;
+    try { coverImageUrl = absoluteUrl(match[2], SWISSQUOTE_MAGAZINE_ARCHIVE); } catch { coverImageUrl = null; }
     out.push({
       title: decodeEntities(match[1]),
       pdfUrl,
       publishedAt: safeDate(match[5]),
       issueNumber: match[4],
-      coverImageUrl: absoluteUrl(match[2], SWISSQUOTE_MAGAZINE_ARCHIVE),
+      coverImageUrl,
       description: `Swissquote Magazine issue ${match[4]}`,
     });
   }

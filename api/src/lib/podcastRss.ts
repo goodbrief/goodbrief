@@ -1,4 +1,5 @@
 import { decodeEntities, safeDate, stripCdata, stripHtml, extractExcerpt } from "./xml.js";
+import { safeExternalUrl } from "./html.js";
 
 export interface PodcastEpisode {
   guid: string;
@@ -54,8 +55,8 @@ export function parsePodcastFeed(xml: string): PodcastFeedDocument {
   const title = stripHtml(tag(header, "title")) || "Untitled podcast";
   const description = stripHtml(tag(header, "description") || tag(header, "itunes:summary"));
   const author = stripHtml(tag(header, "itunes:author") || tag(header, "managingEditor")) || null;
-  const siteUrl = decodeEntities(tag(header, "link")) || null;
-  const imageUrl = attr(header, "itunes:image", "href") || attr(header, "image", "href") || tag(tag(header, "image"), "url") || null;
+  const siteUrl = safeExternalUrl(decodeEntities(tag(header, "link")).trim());
+  const imageUrl = safeExternalUrl(attr(header, "itunes:image", "href") || attr(header, "image", "href") || tag(tag(header, "image"), "url") || "");
   const language = stripHtml(tag(header, "language")) || null;
 
   const episodes: PodcastEpisode[] = [];
@@ -64,14 +65,14 @@ export function parsePodcastFeed(xml: string): PodcastFeedDocument {
   while ((match = itemRegex.exec(channel)) !== null) {
     const item = match[1];
     const enclosure = item.match(/<enclosure\b([^>]*)>/i)?.[1] || "";
-    const audioUrl = decodeEntities(enclosure.match(/\burl=["']([^"']+)["']/i)?.[1] || "").trim();
+    const audioUrl = safeExternalUrl(decodeEntities(enclosure.match(/\burl=["']([^"']+)["']/i)?.[1] || "").trim()) || "";
     const audioMimeType = enclosure.match(/\btype=["']([^"']+)["']/i)?.[1] || null;
     if (!audioUrl || (audioMimeType && !/^audio\//i.test(audioMimeType) && !/\.m(?:p3|4a)(?:[?#]|$)|\.wav(?:[?#]|$)/i.test(audioUrl))) continue;
     const sizeRaw = enclosure.match(/\blength=["'](\d+)["']/i)?.[1];
     const descriptionHtml = tag(item, "content:encoded") || tag(item, "description") || tag(item, "itunes:summary");
-    const pageUrl = decodeEntities(tag(item, "link")) || audioUrl;
+    const pageUrl = safeExternalUrl(decodeEntities(tag(item, "link")).trim()) || audioUrl;
     const guid = stripHtml(tag(item, "guid")) || audioUrl;
-    const itemImage = attr(item, "itunes:image", "href") || imageUrl;
+    const itemImage = safeExternalUrl(attr(item, "itunes:image", "href")) || imageUrl;
     episodes.push({
       guid,
       title: stripHtml(tag(item, "title")) || "Untitled episode",

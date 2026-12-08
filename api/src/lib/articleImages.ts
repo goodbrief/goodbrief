@@ -12,6 +12,8 @@ import { fetchTextViaBrightData, type BrightDataCredential } from "./brightdata.
 import { cacheImageViaBrightData, cacheImageViaDirectFetch } from "./imageCache.js";
 import { safeFetch } from "./ssrf.js";
 import { escapeHtml } from "./html.js";
+import { pruneHiddenNodes } from "./emailHtml.js";
+import { htmlToVisibleText } from "./htmlPreview.js";
 
 /** Extract the article body via a CSS selector (when the feed configures one)
  *  or a generic heuristic (article > main > .content > body). jsdom lets us
@@ -26,9 +28,9 @@ function extractMainBody(html: string, selector?: string | null): string {
   }
   const doc = dom.window.document;
 
-  // Strip purely structural / chrome elements first so the heuristic fallback
-  // doesn't accidentally pick e.g. <nav> as "main content".
-  doc.querySelectorAll("script,style,nav,header,footer,aside,noscript,form,svg,iframe").forEach((n) => n.remove());
+  // Strip structural/chrome elements and hidden/invisible content before selecting the body.
+  doc.querySelectorAll("nav,header,footer,aside,form").forEach((n) => n.remove());
+  pruneHiddenNodes(doc, { honorStylesheets: true });
 
   let target: Element | null = null;
   if (selector) {
@@ -370,7 +372,7 @@ export async function fetchAndCacheArticleImages(
   const body = stripBodyImages(extractMainBody(html, opts.contentSelector));
   // Heuristic — at least one paragraph of real text. Below this we treat it as
   // image-only and don't claim content_source='web' upstream.
-  const bodyText = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const bodyText = htmlToVisibleText(body);
   const hasFullBody = bodyText.length > 200;
 
   const contentHtml = [gallery, hasFullBody ? body : ""].filter(Boolean).join("\n");

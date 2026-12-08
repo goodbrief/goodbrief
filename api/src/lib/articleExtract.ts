@@ -8,6 +8,8 @@
  * retry this direct path; AI summary generation is a separate explicit action. */
 
 import { safeFetch } from "./ssrf.js";
+import { htmlToVisibleText } from "./htmlPreview.js";
+import { stripHiddenHtml } from "./emailHtml.js";
 
 export interface ExtractionConfig {
   remove_selectors?: string[];
@@ -182,12 +184,12 @@ function extractByClass(html: string, cls: string): string | null {
 
 export function extractMainContent(html: string, baseOrigin: string, config: ExtractionConfig = {}): string {
   let clean = html
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<nav[\s\S]*?<\/nav>/gi, "")
-    .replace(/<header[\s\S]*?<\/header>/gi, "")
-    .replace(/<footer[\s\S]*?<\/footer>/gi, "")
-    .replace(/<aside[\s\S]*?<\/aside>/gi, "")
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
+    .replace(/<nav[\s\S]*?<\/nav\s*>/gi, "")
+    .replace(/<header[\s\S]*?<\/header\s*>/gi, "")
+    .replace(/<footer[\s\S]*?<\/footer\s*>/gi, "")
+    .replace(/<aside[\s\S]*?<\/aside\s*>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "");
 
   const contentSelector = config.content_selector;
@@ -241,7 +243,6 @@ export function extractMainContent(html: string, baseOrigin: string, config: Ext
   clean = applyExtractionConfig(clean, config);
 
   clean = clean
-    .replace(/<div[^>]*style="display:none[^"]*"[^>]*>[\s\S]*?<\/div>/gi, "")
     .replace(/<hr[^>]*>/gi, "")
     .replace(/<meta[^>]*>/gi, "")
     .replace(/<link[^>]*>/gi, "");
@@ -268,7 +269,7 @@ export function extractMainContent(html: string, baseOrigin: string, config: Ext
   clean = clean.replace(/(<img[^>]+src=["'])(\/[^"']+)(["'])/gi, `$1${baseOrigin}$2$3`);
   clean = clean.replace(/(srcset=["'])(\/[^"']+)(["'])/gi, `$1${baseOrigin}$2$3`);
 
-  return clean;
+  return stripHiddenHtml(clean);
 }
 
 // Textual indicators are strong signals; the CSS ones (blur/hidden utility
@@ -294,18 +295,7 @@ export function isPaywalled(html: string): boolean {
 }
 
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return htmlToVisibleText(html || "", { preserveBreaks: true });
 }
 
 export interface ReadableArticle {

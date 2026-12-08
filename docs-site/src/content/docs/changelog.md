@@ -5,6 +5,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Feed parsing and article ingestion now validate item links as `http(s)` URLs, strip hidden HTML elements and invisible Unicode before storage and model input, and sanitize newsletter archive HTML returned through MCP. [RSS and newsletters](/sources/rss-and-newsletters/)
 - Episode brief and recap HTML emails now share one escaping markdown renderer that treats raw HTML as inert text, restricts links to validated `http:`/`https:` URLs, omits markdown images, and limits `POST /api/digests/youtube-recap` to YouTube episodes. Weather email cells, credential alert emails, and crawler error cards also use the shared HTML escaper. [Publish a YouTube Episode Brief](/workflows/catalog/video-brief/) · [Security](/security/)
 - The general preferences endpoint (`PATCH /api/auth/preferences`) now ignores unknown top-level settings keys, and the retired `recaps` and `recap_extras` settings keys are no longer accepted. [Settings mapping](/mcp/settings-mapping/)
 - New accounts receive the default morning and evening recap editions automatically; the legacy recap import endpoint, migration command, and build-time adapter `recapRules`, `suppliedPhotos`, and UI `legacyRecap` hooks are removed. [Recap customization](/personalization/recap-customization/) · [Adapter reference](/adapters/reference/)
