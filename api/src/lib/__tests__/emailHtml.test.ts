@@ -84,6 +84,45 @@ describe("sanitizeEmailHtml", () => {
     expect(clean).not.toContain("javascript:");
     expect(clean).toContain('src="https://example.com/photo.jpg"');
   });
+  it("supports strict mode for model-generated HTML while preserving clean editorial tags and http(s) links", async () => {
+    const html = [
+      "<script>alert(1)</script>",
+      '<style>.x{display:none}</style><p class="x">Hidden by CSS</p>',
+      '<div style="display:none">Hidden inline</div>',
+      '<img src="https://evil.example/pixel.png" onerror="alert(1)">',
+      '<iframe src="https://evil.example"></iframe>',
+      '<form action="https://evil.example"><input type="text"></form>',
+      '<svg onload="alert(1)"></svg>',
+      '<p data-x="1" onclick="alert(1)">Summary\u200B text with <a href="https://example.com/report">source</a>, <a href="javascript:alert(1)">js</a>, and <a href="mailto:user@example.com">mail</a>.</p>',
+      "<table><thead><tr><th>Metric</th></tr></thead><tbody><tr><td>42</td></tr></tbody></table>",
+    ].join("");
+
+    const clean = await sanitizeEmailHtml(html, { strict: true });
+    expect(clean).toContain("<p>Summary text with ");
+    expect(clean).toContain('href="https://example.com/report"');
+    expect(clean).toContain('target="_blank"');
+    expect(clean).toContain('rel="noopener noreferrer"');
+    expect(clean).toContain("<table><thead><tr><th>Metric</th></tr></thead><tbody><tr><td>42</td></tr></tbody></table>");
+    for (const forbidden of [
+      "<script",
+      "alert(1)",
+      "Hidden by CSS",
+      "Hidden inline",
+      "<img",
+      "evil.example",
+      "<iframe",
+      "<form",
+      "<input",
+      "<svg",
+      "data-x",
+      "onclick",
+      "javascript:",
+      "mailto:",
+      "\u200B",
+    ]) {
+      expect(clean).not.toContain(forbidden);
+    }
+  });
 });
 
 describe("stripHiddenHtml", () => {

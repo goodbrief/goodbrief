@@ -1,5 +1,5 @@
 import { htmlToVisibleText } from "./htmlPreview.js";
-import { stripInvisibleUnicode } from "./previewText.js";
+import { sanitizePromptField } from "./promptFence.js";
 
 export interface YouTubeSummaryMetadata {
   title?: string | null;
@@ -29,8 +29,8 @@ export function buildGuardedYouTubeSummaryPrompt(
   instructions: string,
 ): string {
   const description = htmlToVisibleText(String(metadata.description || ""), { maxLen: 5000 });
-  const title = stripInvisibleUnicode(String(metadata.title || "")) || "unknown";
-  const feedTitle = stripInvisibleUnicode(String(metadata.feedTitle || "")) || "unknown";
+  const title = sanitizePromptField(metadata.title, 500) || "unknown";
+  const feedTitle = sanitizePromptField(metadata.feedTitle, 300) || "unknown";
   return `You are about to summarize this specific YouTube video:
 Title: "${title}"
 URL: ${metadata.url || "unknown"}

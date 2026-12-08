@@ -73,6 +73,7 @@ export async function callGemini(opts: {
  *  since lowering resolution can't fix those. */
 interface NativeGeminiStreamRequest {
   model: string;
+  system?: string;
   contents: { role?: string; parts?: GeminiPart[] }[];
   feature?: string;
   signal?: AbortSignal;
@@ -114,7 +115,7 @@ async function callNativeGeminiStream(
     ? availableCredentials.filter((credential) => credential.keyId === opts.diagnosticKeyId)
     : availableCredentials;
   if (!credentials.length) throw new Error(`Coverage route ${opts.diagnosticKeyId} is not available for ${opts.model}`);
-  const textChars = JSON.stringify(opts.contents, (_key, value) =>
+  const textChars = (opts.system?.length || 0) + JSON.stringify(opts.contents, (_key, value) =>
     typeof value === "string" && value.length > 10_000 ? `[media:${value.length}]` : value,
   ).length;
   const estimatedTokens = Math.ceil(textChars / 4) + (opts.contents.some((c) => c.parts?.some((p) => p.fileData)) ? 250_000 : 32_768);
@@ -127,6 +128,7 @@ async function callNativeGeminiStream(
 
   const send = async (key: string, maxRetries: number, mediaResolution?: string) => {
     const body: Record<string, unknown> = { contents: opts.contents };
+    if (opts.system) body.system_instruction = { parts: [{ text: opts.system }] };
     if (mediaResolution) body.generationConfig = { mediaResolution };
     const r = await callLLMWithRetry(url, {
       method: "POST",

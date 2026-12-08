@@ -16,6 +16,7 @@ import { logError } from "./errorLogger.js";
 import { processingFailureReason, reportProcessingFailure, resolveProcessingFailure } from "./processingFailures.js";
 import { podcastFailureDiagnostics } from './podcastFailureDiagnostics.js';
 import { c0Controls } from "./controlCharacters.js";
+import { UNTRUSTED_DATA_RULE, withUntrustedSystemRule } from "./promptFence.js";
 
 export const MAX_SPEAKER_NAME_LENGTH = 80;
 export const MAX_PODCAST_SUMMARY_CHUNKS = 20;
@@ -188,6 +189,7 @@ async function identifySpeakers(opts: {
     userId: opts.userId,
     credentialPolicy: "user-only",
     feature: "podcast-speaker-map",
+    system: UNTRUSTED_DATA_RULE,
     maxTokens: 3000,
     executionMode: opts.executionMode,
     responseSchema: {
@@ -287,7 +289,7 @@ export async function summarizeTranscript(opts: {
         userId: opts.userId,
         credentialPolicy: "user-only",
         feature: "podcast-summary-chunk",
-        system: recapOutputLanguageInstruction(opts.outputLanguage),
+        system: withUntrustedSystemRule(recapOutputLanguageInstruction(opts.outputLanguage)),
         maxTokens: 7000,
         executionMode: opts.executionMode,
         messages: [{
@@ -304,7 +306,7 @@ export async function summarizeTranscript(opts: {
     userId: opts.userId,
     credentialPolicy: "user-only",
     feature: "podcast-summary",
-    system: opts.prompt,
+    system: withUntrustedSystemRule(opts.prompt),
     maxTokens: 16_000,
     executionMode: opts.executionMode,
     messages: [{

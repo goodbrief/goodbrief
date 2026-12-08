@@ -1,20 +1,21 @@
 # Handoff
 
 Main now includes the client render sanitizer hardening, the ai_actions
-requirement for AI-affecting recap MCP writes, and a per-user MCP rate limit.
+requirement for AI-affecting recap MCP writes, a per-user MCP rate limit, and
+prompt fencing for model inputs. The planned prompt-injection work is complete.
 
-The rate limit lives in api/src/lib/mcpRateLimit.ts and is enforced in
-api/src/routes/mcp.ts before a tool runs. Inside a per-user advisory-lock
-transaction, each call counts recent mcp_usage rows over a rolling 60-second
-window and inserts a pending row, which is updated to ok or error afterwards.
-Limits are 120 calls a minute and 30 write or AI calls a minute per user across
-instances. Over-limit calls return HTTP 429 with Retry-After and JSON-RPC
--32029 without running the tool. The 30-day usage summary excludes pending
-rows. No schema change. MCP docs and changelog are updated.
+Prompt fencing: api/src/lib/promptFence.ts holds the untrusted-data system
+rule, a nonce-tagged JSON-encoded data fence, a short-field cleaner and a
+user-role context prepender. Article and story chat keep third-party text out
+of the system role. Native Gemini streaming supports system_instruction, and
+the other prompt builders (media, publications, PDF import, crawler diffs,
+research, metrics, recap policy, summaries, fact-check, suggestions) apply the
+shared rule. Stored crawler change reports, fallback summaries and fact-check
+HTML go through strict mode of sanitizeEmailHtml before storage. Strict mode may
+drop images in some change cards.
 
-Verified: CI green on the PR head, including PostgreSQL integration suites.
+Verified: CI green on the PR head.
 
-Remaining work, decided by the maintainer: role separation for article and
-story chat prompts.
+Remaining work: none planned. Open items are tracked in the issue list.
 
 This checkpoint describes code and CI state. It is not a release instruction.

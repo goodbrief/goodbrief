@@ -8,6 +8,7 @@ import {storyPolicy} from './storyPolicy.js';
 import {directStorySources} from './storyEvidence.js';
 import {validateMetricPoint,type GroundedMetricSource} from './metricStory.js';
 import {finalOnly,observationEligibility,saveMetricObservation} from './metricObservations.js';
+import { UNTRUSTED_DATA_RULE } from './promptFence.js';
 
 /** One grounded lookup + one structured extraction per chart, not per company.
  * A missing series is an explicit gap; it never becomes a zero or no-change. */
@@ -32,6 +33,7 @@ export async function collectMetricBatch(model:string,story:MetricStory,dimensio
   else {
     story.on_metric_call?.(true);
     answer=await storyModelCall(story.signal,signal=>callLLM({model,userId:story.user_id,feature:'story-search',webSearch:true,
+      system:UNTRUSTED_DATA_RULE,
       useProviderOutputLimit:true,executionMode:story.execution_mode,credentialPolicy:'paid-research',signal,
       messages:[{role:'user',content:instruction+'\nCHART\n'+brief+'\nSTORED EVIDENCE\n'+JSON.stringify(library)}]}));
     if(policy.sources==='both')answer={...answer,text:answer.text+'\n'+JSON.stringify(library),sources:[...(answer.sources||[]),...localSources]};
@@ -45,6 +47,7 @@ export async function collectMetricBatch(model:string,story:MetricStory,dimensio
   // The prompt defines the complete requested observations. Keep normal model
   // reasoning and its native output limit; never shrink a continuation's room.
   const extracted=await storyModelCall(story.signal,signal=>callLLM({model,userId:story.user_id,feature:'story-extract',useProviderOutputLimit:true,
+    system:UNTRUSTED_DATA_RULE,
     executionMode:story.execution_mode,credentialPolicy:'paid-research',signal,
     messages:[{role:'user',content:instruction+'\nCHART\n'+brief+'\nEVIDENCE\n'+answer.text.slice(0,100000)+'\nSOURCES (source_index is one-based)\n'+JSON.stringify(sources)+
       '\nReturn exactly one point per requested dimension. found=false ONLY when cited evidence establishes no newer reported observation; if the series cannot be checked use verified=false. Source supportText contains only provider-attributed claims for that URL, not publisher quotations: do not attribute unrelated statements from the overall search summary to it. Empty supportText does not verify a series. Use observed period-end YYYY-MM-DD, not retrieval date. observation_status is final, preliminary, or unknown. Never omit a requested dimension or silently reinterpret its definition.'}],

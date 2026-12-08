@@ -23,6 +23,7 @@ import { escapeHtml } from "../lib/html.js";
 import { decryptProviderKey } from "../lib/providerKeyEncryption.js";
 import { readPrivateObject } from "../lib/boundedStorage.js";
 import { serializeNoteAttachments, stripNoteAttachmentComments, type NoteAttachment } from "../lib/noteAttachments.js";
+import { UNTRUSTED_DATA_RULE } from "../lib/promptFence.js";
 
 export const MAX_PDF_IMPORT_BYTES = 25 * 1024 * 1024;
 
@@ -553,6 +554,7 @@ contentRoutes.post("/pdf", requireAuth, async (c) => {
         model,
         userId,
         feature: "pdf-import",
+        system: UNTRUSTED_DATA_RULE,
         files: [{ filename: cleanFileName, mimeType: "application/pdf", dataBase64: base64 }],
         messages: [{ role: "user", content: prompt }],
       });

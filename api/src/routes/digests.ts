@@ -41,6 +41,7 @@ import { attachRecapLease,queueRecapLease,pruneRecapRecovery } from "../lib/reca
 import { dispatchRecapJob,isRecapJob } from "../lib/recapJobs.js";
 import { recapModelBudget,RECAP_MODEL_MS } from "../lib/recapExecution.js";
 import { createRecapInputPreparer, incompleteRecapFinish, recapSourceText, renderRecapSources, type RecapInputSource } from "../lib/recapInputBudget.js";
+import { sanitizePromptField } from "../lib/promptFence.js";
 import {
   escapeHtml,
   isEmailMarkdownHeading,
@@ -705,7 +706,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
                 ? "\n[METADATA ONLY: This episode has not been watched/listened to or AI-summarized. Treat it only as a new-episode announcement.]"
                 : "";
               return { ref: i + 1, articleId: a.id, highPriority: a.recap_priority === "high", body: recapSourceText(a),
-                header: `[[${i + 1}]] "${a.title}" | Source: ${a.feed_title || "Unknown"} | Source ID: ${a.feed_id} | URL: ${a.url} | Published: ${sourceTime(a.published_at)} | Received by GoodBrief: ${sourceTime(a.saved_at)}${status}` };
+                header: `[[${i + 1}]] "${sanitizePromptField(a.title, 300)}" | Source: ${sanitizePromptField(a.feed_title || "Unknown", 200)} | Source ID: ${a.feed_id} | URL: ${sanitizePromptField(a.url, 2000)} | Published: ${sourceTime(a.published_at)} | Received by GoodBrief: ${sourceTime(a.saved_at)}${status}` };
             });
 
             // One deterministic image/ref path for cached publisher galleries
@@ -728,7 +729,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               youtubeWithSummaries.forEach((yt, i: number) => {
                 const refNum = ytOffset + i + 1;
                 recapInputs.push({ ref: refNum, articleId: yt.id, highPriority: yt.recap_priority === "high", body: episodeRecapContext(yt.ai_summary),
-                  header: `${i === 0 ? "--- YOUTUBE EPISODES WITH AI SUMMARIES ---\n" : ""}[[${refNum}]] "${yt.title}" | Channel: ${yt.feed_title || "Unknown"} | Source ID: ${yt.feed_id} | URL: ${yt.url} | Published: ${yt.published_at || "unknown"}\nSaved Episode Brief:` });
+                  header: `${i === 0 ? "--- YOUTUBE EPISODES WITH AI SUMMARIES ---\n" : ""}[[${refNum}]] "${sanitizePromptField(yt.title, 300)}" | Channel: ${sanitizePromptField(yt.feed_title || "Unknown", 200)} | Source ID: ${yt.feed_id} | URL: ${sanitizePromptField(yt.url, 2000)} | Published: ${yt.published_at || "unknown"}\nSaved Episode Brief:` });
               });
               for (let i = 0; i < youtubeWithSummaries.length; i++) {
                 const yt = youtubeWithSummaries[i];
@@ -744,7 +745,7 @@ digestsRoutes.post("/generate", requireAuth, async (c) => {
               podcastWithSummaries.forEach((episode, i: number) => {
                 const refNum = podcastOffset + i + 1;
                 recapInputs.push({ ref: refNum, articleId: episode.id, highPriority: episode.recap_priority === "high", body: episodeRecapContext(episode.ai_summary),
-                  header: `${i === 0 ? "--- PODCAST EPISODES WITH AI RECAPS ---\n" : ""}[[${refNum}]] "${episode.title}" | Podcast: ${episode.feed_title || "Unknown"} | Source ID: ${episode.feed_id} | URL: ${episode.url} | Published: ${episode.published_at || "unknown"}\nSaved Episode Brief:` });
+                  header: `${i === 0 ? "--- PODCAST EPISODES WITH AI RECAPS ---\n" : ""}[[${refNum}]] "${sanitizePromptField(episode.title, 300)}" | Podcast: ${sanitizePromptField(episode.feed_title || "Unknown", 200)} | Source ID: ${episode.feed_id} | URL: ${sanitizePromptField(episode.url, 2000)} | Published: ${episode.published_at || "unknown"}\nSaved Episode Brief:` });
               });
               for (let i = 0; i < podcastWithSummaries.length; i++) {
                 const episode = podcastWithSummaries[i];

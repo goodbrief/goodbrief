@@ -14,6 +14,7 @@ import { logError } from "./errorLogger.js";
 import { processingFailureReason, reportProcessingFailure, resolveProcessingFailure } from "./processingFailures.js";
 import { resolvePublicationAdapter } from "./publicationSources.js";
 import { normalizePreviewText, truncatePreview } from "./previewText.js";
+import { UNTRUSTED_DATA_RULE } from "./promptFence.js";
 
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
 const PAGES_PER_CHUNK = 14;
@@ -224,6 +225,7 @@ export async function processPublicationIssue(articleId: string, userId: string,
         model,
         userId,
         feature: "publication-summary",
+        system: UNTRUSTED_DATA_RULE,
         executionMode: opts?.interactive ? "interactive" : "automatic",
         files: [{ filename: `${issue.file_name} pages ${chunk.pages}.pdf`, mimeType: "application/pdf", dataBase64: bytes.toString("base64") }],
         maxTokens: 12000,
@@ -242,6 +244,7 @@ export async function processPublicationIssue(articleId: string, userId: string,
       model,
       userId,
       feature: "publication-summary",
+      system: UNTRUSTED_DATA_RULE,
       executionMode: opts?.interactive ? "interactive" : "automatic",
       responseSchema: PUBLICATION_SUMMARY_SCHEMA,
       maxTokens: 16000,

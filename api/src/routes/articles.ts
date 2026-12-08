@@ -15,7 +15,14 @@ import { asLLMErrorResponse } from "../lib/llmErrors.js";
 import { callLLM, callLLMStream } from "../lib/llm.js";
 import { fetchReadableArticle, evaluateReadable, htmlToText, type ExtractionConfig } from "../lib/articleExtract.js";
 import { escapeHtml, safeExternalUrl } from "../lib/html.js";
+import { sanitizeEmailHtml } from "../lib/emailHtml.js";
 import { htmlPreview } from "../lib/htmlPreview.js";
+import {
+  fenceUntrustedData,
+  prependUntrustedContext,
+  sanitizePromptField,
+  withUntrustedSystemRule,
+} from "../lib/promptFence.js";
 import { XKeyRequiredError } from "../lib/xCredentials.js";
 import {
   MAX_ARTICLE_CHAT_CONTEXT_CHARS,
@@ -308,30 +315,36 @@ articlesRoutes.post("/fetch-content", requireAuth, async (c) => {
         feature: "article-summary",
         webSearch: true,
         maxTokens: 16384,
-        system:
+        system: withUntrustedSystemRule(
           "You are a news research assistant. Use web search to find the given article and provide a comprehensive summary of it. Include key facts, figures, quotes, and context. Format your response in clean HTML with <h2>, <p>, <ul>, and <blockquote> tags. Do not include any preamble or meta-commentary. Just provide the article content.",
+        ),
         messages: [
           {
             role: "user" as const,
-            content: `Find and summarize this article in detail:\n\nTitle: ${title}\nURL: ${url}\n\nProvide a comprehensive summary with all key information.`,
+            content:
+              "Find and summarize this article in detail:\n\n" +
+              `${fenceUntrustedData("article_metadata", { title: sanitizePromptField(title, 500), url: sanitizePromptField(url, 2000) })}\n\n` +
+              "Provide a comprehensive summary with all key information.",
           },
         ],
       };
-      let aiContent = "";
+      let sanitizedAiContent = "";
       try {
-        aiContent = (await callLLM(summaryReq)).text;
-        if (!aiContent) {
+        const firstRaw = (await callLLM(summaryReq)).text;
+        sanitizedAiContent = firstRaw ? await sanitizeEmailHtml(firstRaw, { strict: true }) : "";
+        if (!sanitizedAiContent.trim()) {
           console.warn(`article-summary empty for ${url} — retrying once`);
-          aiContent = (await callLLM(summaryReq)).text;
+          const retryRaw = (await callLLM(summaryReq)).text;
+          sanitizedAiContent = retryRaw ? await sanitizeEmailHtml(retryRaw, { strict: true }) : "";
         }
       } catch (e: unknown) {
         if (e instanceof LLMKeyRequiredError) return c.json({ error: (e as Error).message }, 403);
         throw e;
       }
 
-      if (aiContent) {
-        fullContent = `<div class="ai-summary"><p><em>AI-generated summary</em></p>${aiContent}</div>`;
-        console.log(`AI generated ${aiContent.length} chars`);
+      if (sanitizedAiContent.trim()) {
+        fullContent = `<div class="ai-summary"><p><em>AI-generated summary</em></p>${sanitizedAiContent}</div>`;
+        console.log(`AI generated ${sanitizedAiContent.length} chars`);
       } else {
         console.error(`article-summary EMPTY after retry (model ${articleModel}): ${url}`);
         await logError("article-summary-empty", new Error(`empty AI summary for ${url} on ${articleModel}`));
@@ -395,7 +408,8 @@ articlesRoutes.post("/chat", requireAuth, async (c) => {
     // client model here would bypass both Settings and server-side key policy.
     const resolvedModel = await getModelPref(userId, "article_ai_chat");
 
-    let fullSourceContext = "";
+    let podcastTranscriptText = "";
+    let hasYouTubeVideo = false;
     let nativeMedia: { mimeType: string; fileUri: string }[] | undefined;
     if (includeSourceContext === true) {
       const isPodcast = source.content_source === "podcast" || source.feed_type === "podcast";
@@ -407,39 +421,41 @@ articlesRoutes.post("/chat", requireAuth, async (c) => {
           [articleId, userId],
         );
         if (!transcript?.transcript_text) return c.json({ error: "The full podcast transcript is not available yet" }, 409);
-        fullSourceContext = `\n--- COMPLETE PODCAST TRANSCRIPT (USER OPT-IN) ---\n${transcript.transcript_text}`;
+        podcastTranscriptText = String(transcript.transcript_text);
       } else if (isYouTube) {
         if (resolvedModel.includes("/")) {
           return c.json({ error: "Full YouTube video context requires a native Gemini Article & Story Chat model. Change it in AI Settings → Other Prompts." }, 400);
         }
         nativeMedia = [{ mimeType: "video/*", fileUri: source.url }];
-        fullSourceContext = "\n--- FULL YOUTUBE VIDEO (USER OPT-IN) ---\nThe complete native video is attached to the latest user turn. Inspect it directly when answering.";
+        hasYouTubeVideo = true;
       } else {
         return c.json({ error: "Full source context is available only for podcast and YouTube episodes" }, 400);
       }
     }
 
-    const articleContext = [
-      `Title: ${source.title}`,
-      source.url ? `URL: ${source.url}` : null,
-      source.feed_title ? `Source: ${source.feed_title}` : null,
-      source.published_at ? `Published: ${new Date(source.published_at).toLocaleDateString()}` : null,
-      source.ai_summary
-        ? `\n--- COMPLETE AI-GENERATED SUMMARY ---\n${htmlToText(source.ai_summary)}`
-        : null,
+    const articleData: Record<string, unknown> = {
+      title: sanitizePromptField(source.title, 500),
+      ...(source.url ? { url: sanitizePromptField(source.url, 2000) } : {}),
+      ...(source.feed_title ? { source: sanitizePromptField(source.feed_title, 300) } : {}),
+      ...(source.published_at ? { published: new Date(source.published_at).toLocaleDateString() } : {}),
+      ...(source.ai_summary ? { ai_summary: htmlToText(source.ai_summary) } : {}),
       // Publication text is stored for deterministic full-text search, but a
       // complete magazine can dwarf the carefully synthesized issue brief.
       // Keep default chat on the brief; the original remains available in the
       // issue reader for direct verification.
-      source.content && source.feed_type !== "publication"
-        ? `\n--- COMPLETE STORED ARTICLE/NEWSLETTER CONTENT ---\n${htmlToText(source.content)}`
+      ...(source.content && source.feed_type !== "publication"
+        ? { content: htmlToText(source.content) }
         : source.excerpt
-          ? `\nExcerpt: ${source.excerpt}`
-          : null,
-      fullSourceContext || null,
-    ].filter(Boolean).join("\n");
+          ? { excerpt: htmlToText(source.excerpt) }
+          : {}),
+      ...(podcastTranscriptText ? { podcast_transcript_user_opt_in: podcastTranscriptText } : {}),
+      ...(hasYouTubeVideo
+        ? { full_youtube_video_user_opt_in: "The complete native video is attached to the latest user turn. Inspect it directly when answering." }
+        : {}),
+    };
+    const fencedContext = `Article reference context (untrusted third-party data):\n${fenceUntrustedData("article_context", articleData)}`;
 
-    if (articleContext.length > MAX_ARTICLE_CHAT_CONTEXT_CHARS) {
+    if (fencedContext.length > MAX_ARTICLE_CHAT_CONTEXT_CHARS) {
       return c.json({
         error: includeSourceContext === true
           ? `Article context exceeds the ${MAX_ARTICLE_CHAT_CONTEXT_CHARS.toLocaleString("en-US")}-character limit. Disable full transcript context to chat about the summary.`
@@ -447,11 +463,12 @@ articlesRoutes.post("/chat", requireAuth, async (c) => {
       }, 413);
     }
 
-    const systemPrompt = `You are an AI assistant helping a reader understand and explore a specific article or episode using the context provided below. Answer questions, provide analysis, summarize sections, find connections, check facts, or discuss the topic in depth.
+    const systemPrompt = withUntrustedSystemRule(
+      `You are an AI assistant helping a reader understand and explore a specific article or episode using the reference context provided in the conversation. Answer questions, provide analysis, summarize sections, find connections, check facts, or discuss the topic in depth.
 
-Be concise but thorough. Use markdown formatting (bold, lists, headers) where appropriate.
-
-${articleContext}`;
+Be concise but thorough. Use markdown formatting (bold, lists, headers) where appropriate.`,
+    );
+    const chatMessages = prependUntrustedContext(validatedMessages.messages, fencedContext);
 
     // Stream the model's response to the client as `data: {text}` SSE. Provider-agnostic:
     // callLLMStream normalizes Gemini/OpenRouter deltas, so the frontend contract is unchanged.
@@ -467,7 +484,7 @@ ${articleContext}`;
           userId,
           feature: "article-chat",
           system: systemPrompt,
-          messages: validatedMessages.messages,
+          messages: chatMessages,
           webSearch: true,
           nativeMedia,
         })) {
@@ -539,12 +556,12 @@ articlesRoutes.post("/fact-check", requireAuth, async (c) => {
       return c.json({ error: `Article text exceeds the ${MAX_FACT_CHECK_TEXT_CHARS.toLocaleString("en-US")}-character fact-check limit.` }, 413);
     }
 
-    const analysis = (await callLLM({
+    const rawAnalysis = (await callLLM({
       userId,
       feature: "fact-check",
       model: factCheckModel,
       webSearch: true,
-      system: `You are a critical journalism analyst. Fact-check claims against current, authoritative web sources. Be concise, specific, and evidence-based.
+      system: withUntrustedSystemRule(`You are a critical journalism analyst. Fact-check claims against current, authoritative web sources. Be concise, specific, and evidence-based.
 
 Your analysis should include:
 
@@ -554,16 +571,21 @@ Your analysis should include:
 4. **✅ What Checks Out** — Note claims that authoritative sources support.
 5. **💡 Bottom Line** — A 1-2 sentence verdict on the article's reliability and what the reader should keep in mind.
 
-Format your response in clean HTML using <h3>, <p>, <ul>, <li>, <strong>, and <em> tags. Be direct and useful. Do NOT include any preamble.`,
+Format your response in clean HTML using <h3>, <p>, <ul>, <li>, <strong>, and <em> tags. Be direct and useful. Do NOT include any preamble.`),
       messages: [
         {
           role: "user",
-          content: `Critically analyze this article:\n\nTitle: ${title}\nURL: ${url || "N/A"}\n\nContent:\n${plainText}`,
+          content: `Critically analyze this article:\n\n${fenceUntrustedData("article_to_fact_check", {
+            title: sanitizePromptField(title, 500),
+            url: url ? sanitizePromptField(url, 2000) : "N/A",
+            content: plainText,
+          })}`,
         },
       ],
     })).text;
 
-    if (!analysis) {
+    const analysis = rawAnalysis ? await sanitizeEmailHtml(rawAnalysis, { strict: true }) : "";
+    if (!analysis.trim()) {
       return c.json({ error: "No analysis generated" }, 500);
     }
 

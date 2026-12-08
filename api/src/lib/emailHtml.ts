@@ -84,7 +84,21 @@ async function getPurifier(): Promise<Purifier> {
   return _purify;
 }
 
-export async function sanitizeEmailHtml(html: string): Promise<string> {
+const STRICT_SANITIZE_CONFIG = {
+  ALLOWED_TAGS: [
+    "h1", "h2", "h3", "h4", "p", "ul", "ol", "li",
+    "strong", "b", "em", "i", "u", "s", "del", "ins",
+    "blockquote", "code", "pre", "br", "hr",
+    "table", "thead", "tbody", "tfoot", "tr", "th", "td",
+    "a", "span", "div", "dl", "dt", "dd", "sup", "sub",
+  ],
+  ALLOWED_ATTR: ["href", "title", "target", "rel", "colspan", "rowspan", "scope"],
+  ALLOW_DATA_ATTR: false,
+  ALLOWED_URI_REGEXP: /^https?:\/\//i,
+  KEEP_CONTENT: true,
+};
+
+export async function sanitizeEmailHtml(html: string, opts: { strict?: boolean } = {}): Promise<string> {
   if (!html) return "";
   // Remove hidden subtrees (including unconditional <style> rules), non-content tags,
   // comments, and invisible Unicode before DOMPurify strips <style> blocks.
@@ -97,7 +111,7 @@ export async function sanitizeEmailHtml(html: string): Promise<string> {
   // schemes. The iframe sandbox in ArticleView is now also dropping
   // `allow-popups-to-escape-sandbox`.
   const purify = await getPurifier();
-  const clean = purify.sanitize(visibleHtml, {
+  const clean = purify.sanitize(visibleHtml, opts.strict ? STRICT_SANITIZE_CONFIG : {
     USE_PROFILES: { html: true },
     FORBID_TAGS: [
       "iframe", "object", "embed", "form", "base", "meta", "link", "style", "svg", "math", "template", "noscript",

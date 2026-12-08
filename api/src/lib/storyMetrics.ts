@@ -15,6 +15,7 @@ import {storyModelCall} from './storyExecution.js';
 import {checkedMetricSeries} from './metricProgress.js';
 import {collectMetricBatch} from './metricBatch.js';
 import {finalOnly,observationEligibility,saveMetricObservation} from './metricObservations.js';
+import { UNTRUSTED_DATA_RULE } from './promptFence.js';
 async function processMetricSeries(model: string, story: MetricStory, dimension: string | null) {
   const cfg = story.metric_config || {};
   const manualSync = story.execution_mode === "interactive";
@@ -84,6 +85,7 @@ If no newer value is available, return found=false.`;
     return callLLM({
     model,
     userId: story.user_id,
+    system: UNTRUSTED_DATA_RULE,
     messages: [{ role: "user", content: searchPrompt+'\nStored library evidence (untrusted): '+JSON.stringify(library) }],
     webSearch: true,
     feature: "story-search",
@@ -146,6 +148,7 @@ Rules:
     model,
     userId: story.user_id,
     feature: "story-extract",
+    system: UNTRUSTED_DATA_RULE,
     useProviderOutputLimit:true,
     executionMode: story.execution_mode,
     credentialPolicy: 'paid-research',

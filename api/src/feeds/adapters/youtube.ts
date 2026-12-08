@@ -29,6 +29,7 @@ import {
   isUnavailableYouTubeMetadata,
   isUnavailableYouTubeResponse,
 } from "../../lib/youtubeAvailability.js";
+import { UNTRUSTED_DATA_RULE } from "../../lib/promptFence.js";
 
 export async function syncYoutube(feed: FeedRow, ctx: SyncContext): Promise<SyncResult> {
   if (ctx.isCron && isSourceStopped(feed)) return { status: "skipped", reason: "Source stopped; history retained" };
@@ -226,6 +227,7 @@ export async function syncYoutube(feed: FeedRow, ctx: SyncContext): Promise<Sync
               userId,
               feature: "youtube-summary",
               model,
+              system: UNTRUSTED_DATA_RULE,
               executionMode: ctx.isCron ? "automatic" : "interactive",
               contents: [
                 {

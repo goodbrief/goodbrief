@@ -11,7 +11,9 @@ import { isSourceStopped } from "../following.js";
 
 import { query, queryOne } from "../../lib/db.js";
 import { escapeHtml } from "../../lib/html.js";
+import { sanitizeEmailHtml } from "../../lib/emailHtml.js";
 import { htmlPreview } from "../../lib/htmlPreview.js";
+import { fenceUntrustedData, withUntrustedSystemRule } from "../../lib/promptFence.js";
 import { logError } from "../../lib/errorLogger.js";
 import { callGemini, getUserPrefs } from "../../lib/gemini.js";
 import { isRetryableLLMError } from "../../lib/llm.js";
@@ -119,10 +121,11 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
             feature: "crawler-extract",
             executionMode: ctx.isCron ? "automatic" : "interactive",
             maxTokens: 4096,
-            system:
+            system: withUntrustedSystemRule(
               "Extract the requested data from this web page's visible text. " +
               (extractionPrompt ? `Instructions: ${extractionPrompt}` : ""),
-            messages: [{ role: "user", content: text }],
+            ),
+            messages: [{ role: "user", content: fenceUntrustedData("scraped_page", text) }],
             responseSchema: sanitizeJsonSchema(jsonSchema) as Record<string, unknown>,
           });
           currentJson = JSON.parse(res.text.replace(/^```json\s*|```\s*$/g, ""));
@@ -332,22 +335,27 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
 
       let changeHtml = "";
       try {
-        changeHtml = renderChange ? renderChange() : await callGemini({
-          userId: feed.user_id,
-          feature: "crawler-diff",
-          executionMode: ctx.isCron ? "automatic" : "interactive",
-          model: crawlerModel,
-          messages: [
-            {
-              role: "system",
-              content: `${crawlerPrompt}\n\nThe structured data has definitely changed. Produce the requested HTML change report; do not answer NO_CHANGE.`,
-            },
-            {
-              role: "user",
-              content: `URL: ${targetUrl}\nInterest: ${extractionPrompt || "Any notable change"}\n\n--- PREVIOUS ---\n${(previousSnapshot || "").slice(0, 6000)}\n\n--- CURRENT ---\n${currentSnapshot.slice(0, 6000)}\n\nSummarise changes.`,
-            },
-          ],
-        });
+        const rawChangeHtml = renderChange
+          ? renderChange()
+          : await callGemini({
+              userId: feed.user_id,
+              feature: "crawler-diff",
+              executionMode: ctx.isCron ? "automatic" : "interactive",
+              model: crawlerModel,
+              messages: [
+                {
+                  role: "system",
+                  content: withUntrustedSystemRule(
+                    `${crawlerPrompt}\n\nThe structured data has definitely changed. Produce the requested HTML change report; do not answer NO_CHANGE.`,
+                  ),
+                },
+                {
+                  role: "user",
+                  content: `URL: ${targetUrl}\nInterest: ${extractionPrompt || "Any notable change"}\n\n${fenceUntrustedData("previous_snapshot", (previousSnapshot || "").slice(0, 6000))}\n\n${fenceUntrustedData("current_snapshot", currentSnapshot.slice(0, 6000))}\n\nSummarise changes.`,
+                },
+              ],
+            });
+        changeHtml = await sanitizeEmailHtml(rawChangeHtml, { strict: true });
       } catch (e: unknown) {
         if (isRetryableLLMError(e) || e instanceof LLMBudgetError) {
           // Roll back the snapshot marker: otherwise the next automatic retry
@@ -392,7 +400,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
     }
 
     // Markdown crawler — Gemini diff
-    const analysis = await callGemini({
+    const rawAnalysis = await callGemini({
       userId: feed.user_id,
       feature: "crawler-diff",
       executionMode: ctx.isCron ? "automatic" : "interactive",
@@ -400,16 +408,16 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
       messages: [
         {
           role: "system",
-          content: crawlerPrompt,
+          content: withUntrustedSystemRule(crawlerPrompt),
         },
         {
           role: "user",
-          content: `URL: ${targetUrl}\nInterest: ${extractionPrompt || "Any notable change"}\n\n--- PREVIOUS ---\n${(previousSnapshot || "").slice(0, 8000)}\n\n--- CURRENT ---\n${currentSnapshot.slice(0, 8000)}\n\nReport or NO_CHANGE.`,
+          content: `URL: ${targetUrl}\nInterest: ${extractionPrompt || "Any notable change"}\n\n${fenceUntrustedData("previous_snapshot", (previousSnapshot || "").slice(0, 8000))}\n\n${fenceUntrustedData("current_snapshot", currentSnapshot.slice(0, 8000))}\n\nReport or NO_CHANGE.`,
         },
       ],
     });
 
-    if (analysis === "NO_CHANGE") {
+    if (rawAnalysis === "NO_CHANGE") {
       return {
         status: "success",
         fetched: 1,
@@ -418,6 +426,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
       };
     }
 
+    const analysis = await sanitizeEmailHtml(rawAnalysis, { strict: true });
     const excerpt = htmlPreview(analysis);
 
     await query(
