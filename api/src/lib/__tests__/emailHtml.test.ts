@@ -132,3 +132,56 @@ describe("stripHiddenHtml", () => {
     expect(clean).toBe("<article><p>Intro</p><p>Body</p></article>");
   });
 });
+
+describe("inherited text hiding on layout wrappers", () => {
+  // Synthetic template modelled on MJML/Klaviyo newsletters: the body wrapper sets font-size:0 to
+  // collapse whitespace between inline columns, and each block resets its own font size.
+  const template = [
+    '<div style="display:none;font-size:1px;max-height:0px;opacity:0;overflow:hidden;">Inbox preheader text</div>',
+    '<div class="root-container" id="bodyTable">',
+    '<div class="root-container-spacing" style="font-size:0; padding-bottom:20px">',
+    '<div class="mj-column-per-100 component-wrapper" style="font-size:0px;text-align:left;">',
+    '<table role="presentation"><tbody><tr>',
+    '<td class="kl-text" style="font-size:0px;word-break:break-word;">',
+    '<div style="font-size:14px;color:#000000;"><p>Visible headline</p></div>',
+    "</td></tr></tbody></table></div>",
+    '<div class="component-wrapper" style="font-size:0px;">',
+    '<img src="https://cdn.example.com/hero.jpg" alt="Hero">',
+    "</div>",
+    '<div style="font-size:0">direct hidden wrapper text<span style="font-size:16px">Visible child text</span></div>',
+    '<p style="color:transparent">transparent leaf text</p>',
+    "</div></div>",
+    '<div style="color:transparent"><p style="color:#111">Visible recolored text</p></div>',
+  ].join("");
+
+  it("keeps visible children and images inside font-size:0 wrappers but drops the text those wrappers hide", async () => {
+    const clean = await sanitizeEmailHtml(template);
+    expect(clean).toContain("Visible headline");
+    expect(clean).toContain('src="https://cdn.example.com/hero.jpg"');
+    expect(clean).toContain("Visible child text");
+    expect(clean).toContain("Visible recolored text");
+    expect(clean).toContain('class="root-container-spacing"');
+    for (const hidden of ["Inbox preheader text", "direct hidden wrapper text", "transparent leaf text"]) {
+      expect(clean).not.toContain(hidden);
+    }
+  });
+
+  it("ignores hiding rules nested inside conditional at-rules", async () => {
+    const html = [
+      "<style>@media (prefers-color-scheme:dark){",
+      "@media only screen and (max-width:600px){.header{color:#fff}}",
+      ".hide-in-dark{display:none!important}",
+      "}</style>",
+      '<img class="hide-in-dark" src="https://cdn.example.com/logo-light.png" alt="Logo">',
+    ].join("");
+    const clean = await sanitizeEmailHtml(html);
+    expect(clean).toContain("logo-light.png");
+  });
+
+  it("still removes unconditional stylesheet hiding rules", async () => {
+    const html = '<style>.gone{display:none}</style><div class="gone">unconditional hidden</div><p>Shown</p>';
+    const clean = await sanitizeEmailHtml(html);
+    expect(clean).toContain("Shown");
+    expect(clean).not.toContain("unconditional hidden");
+  });
+});

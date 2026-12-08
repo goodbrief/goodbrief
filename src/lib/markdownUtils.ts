@@ -1,7 +1,27 @@
 import { marked, Renderer } from "marked";
 import DOMPurify from "dompurify";
-import { OMIT_HTML_TAGS, isHiddenElement, stripInvisibleUnicode } from "../../api/src/lib/previewText";
+import {
+  OMIT_HTML_TAGS,
+  VISIBLE_TEXT,
+  isSubtreeHiddenElement,
+  isTextHidden,
+  resolveTextHideState,
+  stripInvisibleUnicode,
+  removeEmptiedTextHiddenElements,
+  type TextHideState,
+} from "../../api/src/lib/previewText";
 import { safeHttpUrl } from "./embeddedMedia";
+
+/** Effective inherited text visibility (font-size:0, transparent color, off-screen text-indent)
+ * for a text node, following ancestor inline styles. Stylesheet rules are not consulted here;
+ * <style> blocks are removed by this sanitizer. */
+function textHideStateFor(node: Node): TextHideState {
+  const chain: Element[] = [];
+  for (let el = node.parentElement; el; el = el.parentElement) chain.push(el);
+  let state = VISIBLE_TEXT;
+  for (let i = chain.length - 1; i >= 0; i--) state = resolveTextHideState(chain[i], state, null);
+  return state;
+}
 
 export { marked };
 
@@ -53,7 +73,9 @@ export function isAppCachedImageUrl(raw: string): boolean {
 
 function discloseMismatchedUrlText(el: Element, href: string, hrefUrl: URL | null): void {
   const text = stripInvisibleUnicode(
-    Array.from(el.childNodes, (n) => (n.nodeType === 1 && isHiddenElement(n as Element) ? "" : n.textContent || "")).join(""),
+    Array.from(el.childNodes, (n) => (
+      (n.nodeType === 1 && isSubtreeHiddenElement(n as Element)) || (n.nodeType === 3 && isTextHidden(textHideStateFor(n)))
+        ? "" : n.textContent || "")).join(""),
   ).trim();
   if (!/^https?:\/\//i.test(text)) return;
   const textUrl = safeHttpUrl(text.split(/\s+/)[0]);
@@ -68,19 +90,45 @@ function discloseMismatchedUrlText(el: Element, href: string, hrefUrl: URL | nul
 const DEFAULT_OPTIONS: { mode: SanitizeHtmlMode; allowedImageUrls?: ReadonlySet<string> } = { mode: "article" };
 let activeOptions = DEFAULT_OPTIONS;
 
-if (DOMPurify.isSupported) {
-  DOMPurify.addHook("beforeSanitizeElements", (node) => {
-    if (node.nodeType === 3 && node.nodeValue) {
-      const cleaned = stripInvisibleUnicode(node.nodeValue);
-      if (cleaned !== node.nodeValue) node.nodeValue = cleaned;
-      return;
+/** Remove hidden subtrees and text hidden by inherited text styling before DOMPurify runs.
+ * DOMPurify drops `style` attributes while parsing, before its element hooks see them, so the
+ * decision must be made on the original markup. <style> blocks are removed by this sanitizer and
+ * are not consulted. */
+function stripHiddenForRendering(html: string): string {
+  if (!html.includes("<")) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const stack: { node: Node; text: TextHideState }[] = Array.from(template.content.childNodes, (node) => ({ node, text: VISIBLE_TEXT }));
+  while (stack.length) {
+    const { node, text } = stack.pop()!;
+    if (node.nodeType === 8) {
+      node.parentNode?.removeChild(node);
+      continue;
     }
-    if (node.nodeType === 1) {
-      const el = node as Element;
-      if (isHiddenElement(el) || HIDDEN_OPTION_RE.test(el.tagName)) el.parentNode?.removeChild(el);
+    if (node.nodeType === 3) {
+      if (isTextHidden(text)) {
+        node.parentNode?.removeChild(node);
+        continue;
+      }
+      const original = node.textContent || "";
+      const cleaned = stripInvisibleUnicode(original);
+      if (cleaned !== original) node.textContent = cleaned;
+      continue;
     }
-  });
+    if (node.nodeType !== 1) continue;
+    const el = node as Element;
+    if (OMIT_HTML_TAGS.has(el.tagName.toLowerCase()) || isSubtreeHiddenElement(el) || HIDDEN_OPTION_RE.test(el.tagName)) {
+      el.parentNode?.removeChild(el);
+      continue;
+    }
+    const childText = resolveTextHideState(el, text, null);
+    for (let child = el.firstChild; child; child = child.nextSibling) stack.push({ node: child, text: childText });
+  }
+  removeEmptiedTextHiddenElements(template.content, null);
+  return template.innerHTML;
+}
 
+if (DOMPurify.isSupported) {
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (node.nodeType !== 1) return;
     const el = node as Element;
@@ -150,7 +198,7 @@ export function parseMarkdown(content: string, opts?: { breaks?: boolean; gfm?: 
 export function sanitizeHtml(html: string, options?: SanitizeHtmlOptions): string {
   activeOptions = { mode: options?.mode ?? "article", allowedImageUrls: options?.allowedImageUrls };
   try {
-    return DOMPurify.sanitize(html, SANITIZE_CONFIG);
+    return DOMPurify.sanitize(stripHiddenForRendering(html), SANITIZE_CONFIG);
   } finally {
     activeOptions = DEFAULT_OPTIONS;
   }

@@ -92,70 +92,170 @@ function parseStyleDeclarations(style: string): Map<string, string> {
   return out;
 }
 
-/** True when an inline style or CSS declaration block hides content from human readers. */
-export function isHiddenStyle(style: string): boolean {
-  if (!style) return false;
-  const decls = parseStyleDeclarations(style);
-  if (decls.get("display") === "none") return true;
+type TextHideState = { font: boolean; color: boolean; indent: boolean };
+const VISIBLE_TEXT: TextHideState = { font: false, color: false, indent: false };
+
+/** Split hiding into "subtree" (the element and everything inside it is invisible, e.g.
+ * display:none) and "text" (inherited text styling such as font-size:0, transparent color or
+ * off-screen text-indent, which descendants can override with their own visible values). */
+type HideInfo = { subtree: boolean; text: Partial<TextHideState> };
+
+function classifyStyleDeclarations(decls: Map<string, string>): HideInfo {
+  const text: Partial<TextHideState> = {};
+  let subtree = false;
+  if (decls.get("display") === "none") subtree = true;
   const visibility = decls.get("visibility");
-  if (visibility === "hidden" || visibility === "collapse") return true;
-  if (decls.get("mso-hide") === "all") return true;
+  if (visibility === "hidden" || visibility === "collapse") subtree = true;
+  if (decls.get("mso-hide") === "all") subtree = true;
   const opacity = decls.get("opacity");
-  if (opacity !== undefined && ZERO_NUMBER.test(opacity)) return true;
-  const fontSize = decls.get("font-size");
-  if (fontSize !== undefined && (ZERO_LENGTH.test(fontSize) || SUB_1PX_FONT.test(fontSize))) return true;
-  if (isTransparentColor(decls.get("color"))) return true;
-  if (isZeroScaleTransform(decls.get("transform"))) return true;
+  if (opacity !== undefined && ZERO_NUMBER.test(opacity)) subtree = true;
+  if (isZeroScaleTransform(decls.get("transform"))) subtree = true;
   const pos = decls.get("position");
-  if ((pos === "absolute" || pos === "fixed") && ["left", "top", "right", "bottom"].some((s) => OFFSCREEN_NEG.test(decls.get(s) || ""))) return true;
-  if (OFFSCREEN_NEG.test(decls.get("text-indent") || "")) return true;
+  if ((pos === "absolute" || pos === "fixed") && ["left", "top", "right", "bottom"].some((s) => OFFSCREEN_NEG.test(decls.get(s) || ""))) subtree = true;
   const overflow = decls.get("overflow");
   const overflowX = decls.get("overflow-x");
   const overflowY = decls.get("overflow-y");
   const clipX = overflow === "hidden" || overflow === "clip" || overflowX === "hidden" || overflowX === "clip";
   const clipY = overflow === "hidden" || overflow === "clip" || overflowY === "hidden" || overflowY === "clip";
   const isZeroLen = (value: string | undefined) => value !== undefined && ZERO_LENGTH.test(value);
-  if (clipX && (isZeroLen(decls.get("width")) || isZeroLen(decls.get("max-width")))) return true;
-  if (clipY && isZeroLen(decls.get("max-height"))) return true;
+  if (clipX && (isZeroLen(decls.get("width")) || isZeroLen(decls.get("max-width")))) subtree = true;
+  if (clipY && isZeroLen(decls.get("max-height"))) subtree = true;
   if (clipY && isZeroLen(decls.get("height"))) {
     // Preserve responsive aspect-ratio wrappers (height: 0; padding-bottom: 56.25%; overflow: hidden).
     const padTop = decls.get("padding-top");
     const padBottom = decls.get("padding-bottom");
     const hasVerticalPadding = (padTop !== undefined && !ZERO_LENGTH.test(padTop))
       || (padBottom !== undefined && !ZERO_LENGTH.test(padBottom));
-    if (!hasVerticalPadding) return true;
+    if (!hasVerticalPadding) subtree = true;
   }
   const clip = decls.get("clip");
-  if (clip && CLIP_ZERO.test(clip)) return true;
+  if (clip && CLIP_ZERO.test(clip)) subtree = true;
   const clipPath = decls.get("clip-path");
-  if (clipPath && CLIP_PATH_HIDDEN.test(clipPath)) return true;
-  return false;
+  if (clipPath && CLIP_PATH_HIDDEN.test(clipPath)) subtree = true;
+  const fontSize = decls.get("font-size");
+  if (fontSize !== undefined) text.font = ZERO_LENGTH.test(fontSize) || SUB_1PX_FONT.test(fontSize);
+  const color = decls.get("color");
+  if (color !== undefined) text.color = isTransparentColor(color);
+  const indent = decls.get("text-indent");
+  if (indent !== undefined) text.indent = OFFSCREEN_NEG.test(indent);
+  return { subtree, text };
 }
 
-/** Collect elements targeted by unconditional hiding rules in inline <style> blocks. */
-export function collectCssHidden(root: ParentNode): WeakSet<Element> {
-  const cssHidden = new WeakSet<Element>();
+function classifyInlineStyle(style: string): HideInfo {
+  if (!style) return { subtree: false, text: {} };
+  return classifyStyleDeclarations(parseStyleDeclarations(style));
+}
+
+/** True when an inline style or CSS declaration block hides content from human readers. */
+export function isHiddenStyle(style: string): boolean {
+  const info = classifyInlineStyle(style);
+  return info.subtree || Object.values(info.text).some(Boolean);
+}
+
+/** Remove @media/@supports/... blocks (including nested ones) and statement at-rules such as
+ * @import, so only unconditional rules are considered. Brace-aware: a regex that allows one level
+ * of nesting leaks rules out of nested @media blocks (e.g. dark-mode rules inside a dark-mode
+ * block that itself contains a nested @media). */
+function stripAtRules(css: string): string {
+  let out = "";
+  let i = 0;
+  while (i < css.length) {
+    const at = css.indexOf("@", i);
+    if (at === -1) { out += css.slice(i); break; }
+    out += css.slice(i, at);
+    let j = at;
+    while (j < css.length && css[j] !== "{" && css[j] !== ";") j++;
+    if (j >= css.length) break;
+    if (css[j] === ";") { i = j + 1; continue; }
+    let depth = 0;
+    for (; j < css.length; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}") {
+        depth--;
+        if (depth === 0) { j++; break; }
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
+type CssHiding = { subtree: WeakSet<Element>; text: WeakMap<Element, Partial<TextHideState>> };
+const cssHidingCache = new WeakMap<object, CssHiding>();
+
+/** Collect elements targeted by unconditional hiding rules in inline <style> blocks, split into
+ * subtree hiding and inherited text hiding. */
+export function collectCssHiding(root: ParentNode): CssHiding {
+  const cached = cssHidingCache.get(root as object);
+  if (cached) return cached;
+  const result: CssHiding = { subtree: new WeakSet(), text: new WeakMap() };
   for (const style of Array.from(root.querySelectorAll("style"))) {
-    const css = (style.textContent || "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/@[^{;]+\{(?:[^{}]|\{[^{}]*\})*\}/g, "")
-      .replace(/@[^;]+;/g, "");
+    const css = stripAtRules((style.textContent || "").replace(/\/\*[\s\S]*?\*\//g, ""));
     for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!isHiddenStyle(rule[2])) continue;
-      try { root.querySelectorAll(rule[1].trim()).forEach((el) => cssHidden.add(el)); } catch { /* invalid CSS */ }
+      const info = classifyStyleDeclarations(parseStyleDeclarations(rule[2]));
+      const declaresText = Object.keys(info.text).length > 0;
+      if (!info.subtree && !declaresText) continue;
+      let matches: Element[];
+      try { matches = Array.from(root.querySelectorAll(rule[1].trim())); } catch { continue; /* invalid CSS */ }
+      for (const el of matches) {
+        if (info.subtree) result.subtree.add(el);
+        if (declaresText) {
+          result.text.set(el, { ...result.text.get(el), ...info.text });
+        }
+      }
     }
   }
-  return cssHidden;
+  cssHidingCache.set(root as object, result);
+  return result;
 }
 
-/** True when an element is hidden via attribute, hidden utility class, inline style, or unconditional stylesheet rule. */
-export function isHiddenElement(el: Element, cssHidden?: WeakSet<Element>): boolean {
+const TEXT_HIDDEN_CLASSES = new Set(["text-transparent"]);
+
+function classTokens(el: Element): string[] {
+  const cls = el.getAttribute("class");
+  return cls ? cls.trim().split(/\s+/).map((c) => c.toLowerCase()) : [];
+}
+
+/** True when an element itself and all its descendants are hidden (attribute, hidden utility class,
+ * inline style, or unconditional stylesheet rule such as display:none). */
+export function isSubtreeHiddenElement(el: Element, cssSubtree?: WeakSet<Element>): boolean {
   if (el.hasAttribute("hidden")) return true;
   if ((el.getAttribute("aria-hidden") || "").trim().toLowerCase() === "true") return true;
-  const cls = el.getAttribute("class");
-  if (cls && cls.trim().split(/\s+/).some((c) => HIDDEN_CLASSES.has(c.toLowerCase()))) return true;
-  if (isHiddenStyle(el.getAttribute("style") || "")) return true;
-  return cssHidden ? cssHidden.has(el) : false;
+  if (classTokens(el).some((c) => HIDDEN_CLASSES.has(c) && !TEXT_HIDDEN_CLASSES.has(c))) return true;
+  if (classifyInlineStyle(el.getAttribute("style") || "").subtree) return true;
+  return cssSubtree ? cssSubtree.has(el) : false;
+}
+
+/** Inherited text-visibility overrides declared on this element (stylesheet rules, classes, inline style). */
+function ownTextOverrides(el: Element, root: ParentNode | null): Partial<TextHideState> {
+  const out: Partial<TextHideState> = {};
+  if (root) Object.assign(out, collectCssHiding(root).text.get(el));
+  if (classTokens(el).some((c) => TEXT_HIDDEN_CLASSES.has(c))) out.color = true;
+  Object.assign(out, classifyInlineStyle(el.getAttribute("style") || "").text);
+  return out;
+}
+
+/** Effective inherited text visibility for an element's own text nodes. */
+export function resolveTextHideState(el: Element, inherited: TextHideState, root: ParentNode | null): TextHideState {
+  return { ...inherited, ...ownTextOverrides(el, root) };
+}
+
+export function isTextHidden(state: TextHideState): boolean {
+  return state.font || state.color || state.indent;
+}
+
+export { VISIBLE_TEXT };
+export type { TextHideState };
+
+/** Drop wrappers whose own inherited text styling hides text (font-size:0, transparent color,
+ * off-screen text-indent) and that have no remaining content, so hidden leaf elements disappear
+ * entirely while layout wrappers with visible children or images stay. */
+export function removeEmptiedTextHiddenElements(root: ParentNode, styleRoot: ParentNode | null): void {
+  for (const el of Array.from(root.querySelectorAll("*")).reverse()) {
+    if (el.childNodes.length > 0) continue;
+    if (["img", "br", "hr", "td", "th", "tr", "table", "tbody", "thead"].includes(el.tagName.toLowerCase())) continue;
+    if (isTextHidden(resolveTextHideState(el, VISIBLE_TEXT, styleRoot))) el.parentNode?.removeChild(el);
+  }
 }
 
 export function normalizePreviewText(text: string): string {
@@ -186,7 +286,7 @@ function isTrackingPixel(el: Element): boolean {
   return w === "0" || w === "1" || h === "0" || h === "1";
 }
 
-type StackItem = Node | string | { blockEnd: true } | { anchorEnd: string; lenBefore: number };
+type StackItem = Node | string | { blockEnd: true } | { anchorEnd: string; lenBefore: number } | { textNode: Text; text: TextHideState };
 
 export function previewText(raw: string, parse: PreviewParser, options: VisibleTextOptions = {}): string {
   if (!raw) return "";
@@ -203,7 +303,7 @@ export function previewText(raw: string, parse: PreviewParser, options: VisibleT
     return normalizeVisibleText(html, preserveBreaks);
   }
   const root = parse(html);
-  const cssHidden = collectCssHidden(root);
+  const css = collectCssHiding(root);
   const chunks: string[] = [];
   let visibleLength = 0;
   const pushNewlineIfNeeded = () => {
@@ -211,9 +311,14 @@ export function previewText(raw: string, parse: PreviewParser, options: VisibleT
     if (!chunks[chunks.length - 1].endsWith("\n")) chunks.push("\n");
   };
   // Iterative: deeply nested untrusted markup cannot overflow our stack.
-  const pending: StackItem[] = Array.from(root.childNodes).reverse();
+  const pending: StackItem[] = Array.from(root.childNodes, (node): StackItem => ({ textNode: node as Text, text: VISIBLE_TEXT })).reverse();
   while (pending.length) {
-    const node = pending.pop()!;
+    let node = pending.pop()!;
+    let textState = VISIBLE_TEXT;
+    if (typeof node === "object" && "textNode" in node) {
+      textState = node.text;
+      node = node.textNode;
+    }
     if (typeof node === "string") { chunks.push(node); continue; }
     if (!("nodeType" in node)) {
       if ("blockEnd" in node) {
@@ -224,6 +329,7 @@ export function previewText(raw: string, parse: PreviewParser, options: VisibleT
       continue;
     }
     if (node.nodeType === 3) {
+      if (isTextHidden(textState)) continue;
       const text = stripInvisibleUnicode(node.textContent || "");
       chunks.push(text);
       visibleLength += text.trim().length;
@@ -234,7 +340,7 @@ export function previewText(raw: string, parse: PreviewParser, options: VisibleT
     const tag = el.tagName.toLowerCase();
     if (OMIT_HTML_TAGS.has(tag) || /^(?:o|v|w):/.test(tag)) continue;
     const style = el.getAttribute("style") || "";
-    const hidden = isHiddenElement(el, cssHidden);
+    const hidden = isSubtreeHiddenElement(el, css.subtree);
     // Email preheaders are intentionally hidden, but are the publisher's
     // preferred inbox excerpt. Only consider leading, recognizable candidates;
     // never take a hidden footer or blindly include all display:none content.
@@ -291,8 +397,9 @@ export function previewText(raw: string, parse: PreviewParser, options: VisibleT
         }
       }
     }
+    const childText = resolveTextHideState(el, textState, root);
     const children = el.childNodes;
-    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    for (let i = children.length - 1; i >= 0; i--) pending.push({ textNode: children[i] as Text, text: childText });
   }
   return normalizeVisibleText(chunks.join(""), preserveBreaks);
 }
