@@ -11,7 +11,7 @@ import { PodcastSttInputError } from "./podcastSttModels.js";
 import { stripHtml } from "./xml.js";
 import { getSecret } from "./secrets.js";
 import { getAuth } from "./firebase.js";
-import { escapeHtml, safeExternalUrl } from "./html.js";
+import { escapeHtml, renderEmailMarkdown, safeExternalUrl } from "./html.js";
 import { logError } from "./errorLogger.js";
 import { processingFailureReason, reportProcessingFailure, resolveProcessingFailure } from "./processingFailures.js";
 import { podcastFailureDiagnostics } from './podcastFailureDiagnostics.js';
@@ -280,27 +280,26 @@ async function summarizeTranscript(opts: {
   return { summary: result.text.trim(), inputMode, chunks };
 }
 
-async function sendEpisodeEmail(userId: string, feed: PodcastSource, article: PodcastArticle, summary: string): Promise<void> {
+export async function sendEpisodeEmail(userId: string, feed: PodcastSource, article: PodcastArticle, summary: string): Promise<void> {
   const resendKey = await getSecret("RESEND_API_KEY");
   if (!resendKey) throw new Error("Recap email delivery failed: missing email service credential");
   const user = await getAuth().getUser(userId).catch(() => null);
   if (!user?.email) throw new Error("Recap email delivery failed: recipient lookup unavailable");
-  const renderInline = (value: string) => escapeHtml(value)
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>");
-  const html = summary.split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => line.startsWith("- ") ? `<div style="margin:0 0 6px">${renderInline(line.slice(2))}</div>` : `<p style="margin:12px 0 6px">${renderInline(line)}</p>`)
-    .join("\n");
+  const html = renderEmailMarkdown(summary);
+  const sourceUrl = safeExternalUrl(article.url);
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: "podcast@example.com",
       to: [user.email],
-      subject: `🎙️ ${feed.title} — ${article.title}`,
-      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:auto;padding:24px"><h1 style="font-size:20px">🎙️ Episode Brief</h1><div style="line-height:1.6;font-size:14px">${html}</div><p style="margin-top:24px"><a href="${escapeHtml(safeExternalUrl(article.url) || "#")}">Open original episode</a></p></div>`,
+      subject: `🎙️ ${feed.title} — ${article.title}`.replace(/[\r\n]+/g, " "),
+      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:auto;padding:24px"><h1 style="font-size:20px">🎙️ Episode Brief</h1><div style="line-height:1.6;font-size:14px">${html}</div>${sourceUrl ? `<p style="margin-top:24px"><a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open original episode</a></p>` : ""}</div>`,
+      text: [
+        "Episode Brief",
+        summary,
+        sourceUrl ? `Open original episode: ${sourceUrl}` : "",
+      ].filter(Boolean).join("\n\n"),
     }),
   });
   if (!response.ok) throw new Error(`Recap email delivery failed (${response.status})`);

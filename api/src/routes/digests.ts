@@ -41,7 +41,13 @@ import { attachRecapLease,queueRecapLease,pruneRecapRecovery } from "../lib/reca
 import { dispatchRecapJob,isRecapJob } from "../lib/recapJobs.js";
 import { recapModelBudget,RECAP_MODEL_MS } from "../lib/recapExecution.js";
 import { createRecapInputPreparer, incompleteRecapFinish, recapSourceText, renderRecapSources, type RecapInputSource } from "../lib/recapInputBudget.js";
-import { escapeHtml, safeExternalUrl } from "../lib/html.js";
+import {
+  escapeHtml,
+  isEmailMarkdownHeading,
+  renderEmailMarkdown,
+  renderEmailMarkdownLine,
+  safeExternalUrl,
+} from "../lib/html.js";
 import {
   weatherEmailHtml, stocksEmailHtml, stocksPlainText,
 } from "../lib/weather-stocks.js";
@@ -980,14 +986,9 @@ export async function sendDigestEmail(
     const renderLine = async (line: string) => {
       const trimmed = line.trim();
       if (!trimmed) return "";
-      const withInline = escapeHtml(trimmed)
-        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/\*(.+?)\*/g, "<em>$1</em>")
-        .replace(/\[\[(\d+)\]\]/g, (_match: string, n: string) => renderCitation(n));
-
-      const mdHeader = withInline.match(/^#{2,4}\s+(.+)$/);
-      if (mdHeader) return `<h3 style="font-size:14px;font-weight:700;margin:16px 0 6px">${mdHeader[1]}</h3>`;
-      if (/^\*\*.+\*\*$/.test(trimmed)) return `<h3 style="font-size:15px;font-weight:700;margin:20px 0 4px">${withInline}</h3>`;
+      if (isEmailMarkdownHeading(trimmed)) {
+        return renderEmailMarkdownLine(trimmed, { renderCitation });
+      }
 
       // Pull cited refs BEFORE we mangle the text into HTML — used to pick
       // the bullet's lead thumbnail.
@@ -1033,14 +1034,12 @@ export async function sendDigestEmail(
         thumbHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:8px;table-layout:fixed;border-collapse:collapse"><tr>${cells}</tr></table>`;
       }
 
-      const bulletMatch = withInline.match(/^(?:[-*]\s+|[•●▪‣◦·]\s*)(\S.*)$/);
       // Every bullet leads with an emoji (recap prompt) — it IS the list
       // marker, so render a hanging-indent block instead of a disc-bulleted
       // <li> (the disc + emoji read as a doubled marker). Hanging indent:
       // first line starts at the emoji, wrapped lines align under the text.
       // The thumbnail strip is a full-width sibling (outside the indent).
-      if (bulletMatch) return `<div style="margin:0 0 6px;padding-left:1.5em;text-indent:-1.5em">${bulletMatch[1]}</div>${thumbHtml}`;
-      return `<p style="margin:0 0 8px">${withInline}${thumbHtml}</p>`;
+      return renderEmailMarkdownLine(trimmed, { renderCitation, trailingHtml: thumbHtml });
     };
     const lines: string[] = [];
     for (const line of content.split("\n")) lines.push(await renderLine(line));
@@ -1071,7 +1070,7 @@ export async function sendDigestEmail(
       ? `<a href="${reader}/?digest=${digestId}&action=generate-podcast" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#666;text-decoration:none;background:#f4f4f1;border:1px solid #e4e4dd;padding:3px 9px;border-radius:999px;vertical-align:middle">🎧&nbsp;Listen</a>`
       : "";
     const widgetHtml = (header:boolean) => placedRecapWidgets(widgets, header)
-      .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data.map(location=>({...location,city:escapeHtml(location.city)}))):stocksEmailHtml(w.data)).join("");
+      .map(w=>w.renderer==="weather"?weatherEmailHtml(w.data):stocksEmailHtml(w.data)).join("");
     const htmlBody = `<!DOCTYPE html>
 <html lang="${emailLanguage}" dir="ltr"><head><title>${escapeHtml(recapLabel)}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:0 auto;padding:24px 16px;color:#111;background:#fff">
@@ -1096,7 +1095,7 @@ export async function sendDigestEmail(
       body: JSON.stringify({
         from: "digests@example.com",
         to: [recapEmailAddr],
-        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone }).format(now)}`,
+        subject: `${recapLabel} — ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone }).format(now)}`.replace(/[\r\n]+/g, " "),
         html: htmlBody,
         ...(inline.attachments.length ? { attachments: inline.attachments } : {}),
         text: [recapLabel, formattedDate, content,
@@ -1131,8 +1130,8 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
 
     const article = await queryOne(
       `SELECT a.id, a.title, a.url, a.ai_summary, a.user_id, a.feed_id, f.title AS feed_title
-       FROM articles a LEFT JOIN feeds f ON f.id = a.feed_id
-       WHERE a.id = $1 AND a.user_id = $2`,
+       FROM articles a JOIN feeds f ON f.id = a.feed_id AND f.user_id = a.user_id
+       WHERE a.id = $1 AND a.user_id = $2 AND a.content_source = 'youtube' AND f.feed_type = 'youtube'`,
       [article_id, targetUserId],
     );
 
@@ -1182,18 +1181,8 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
         if (!recapEmailAddr || !resendKey) throw new Error("Recap email delivery failed: email service or recipient unavailable");
         if (recapEmailAddr && resendKey) {
           const now = new Date();
-          const summaryHtml = article.ai_summary
-            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-            .replace(/\*(.+?)\*/g, "<em>$1</em>")
-            .split("\n")
-            .map((line: string) => {
-              const t = line.trim();
-              if (!t) return "";
-              if (t.startsWith("- ") || t.startsWith("• ")) return `<div style="margin:0 0 6px;padding-left:1.5em;text-indent:-1.5em">${t.slice(2)}</div>`;
-              if (t.startsWith("# ")) return `<h2 style="font-size:16px;font-weight:700;margin:16px 0 6px">${t.slice(2)}</h2>`;
-              return `<p style="margin:0 0 8px">${t}</p>`;
-            })
-            .join("\n");
+          const summaryHtml = renderEmailMarkdown(article.ai_summary);
+          const sourceUrl = safeExternalUrl(article.url);
 
           const formattedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: userTimeZone(userPrefs, scheduleTimeZone) }).format(now);
           const reader = readerOrigin();
@@ -1210,7 +1199,7 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
   <p style="font-size:12px;color:#888;margin:0 0 20px">${formattedDate}</p>
   <div style="line-height:1.6;font-size:14px">${summaryHtml}</div>
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
-  <p style="font-size:12px;color:#888;margin:0"><a href="${escapeHtml(safeExternalUrl(article.url) || "#")}" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Watch on YouTube</a></p>
+  ${sourceUrl ? `<p style="font-size:12px;color:#888;margin:0"><a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Watch on YouTube</a></p>` : ""}
   <p style="font-size:11px;color:#bbb;margin-top:32px">from GoodBrief · <a href="${reader}" style="color:#bbb">${new URL(reader).host}</a></p>
 </body></html>`;
 
@@ -1220,8 +1209,14 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
             body: JSON.stringify({
               from: "digests@example.com",
               to: [recapEmailAddr],
-              subject: `🎙️ ${channelName} — ${article.title}`,
+              subject: `🎙️ ${channelName} — ${article.title}`.replace(/[\r\n]+/g, " "),
               html: htmlBody,
+              text: [
+                "Episode Brief",
+                formattedDate,
+                article.ai_summary,
+                sourceUrl ? `Watch on YouTube: ${sourceUrl}` : "",
+              ].filter(Boolean).join("\n\n"),
             }),
           });
           if (!emailResponse.ok) throw new Error(`Recap email delivery failed (${emailResponse.status})`);

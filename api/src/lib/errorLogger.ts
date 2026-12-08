@@ -6,6 +6,7 @@ import { isManagedSourceError } from './managedSourceError.js';
 import { randomUUID } from 'node:crypto';
 import { adminSignal, adminAlertExecution } from './adminAlertPolicy.js';
 import { evaluateAdminAlerts } from './adminAlerts.js';
+import { escapeHtml } from './html.js';
 
 interface LogErrorOpts {
   source?: "api" | "cron" | "client" | "auth" | "pwa";
@@ -98,18 +99,19 @@ function userAlertCopy(category: string, opts: LogErrorOpts, context: Credential
     youtube: "YouTube Data API",
   };
   const provider = providerLabels[context.provider] || context.provider;
+  const providerHtml = escapeHtml(provider);
   const quota = category === "quota_exceeded";
   const missing = category === "api_key_missing";
   const heading = quota ? `${provider} quota reached` : missing ? `${provider} credential missing` : `${provider} API key needs attention`;
   const explanation = quota
-    ? `GoodBrief could not finish <b>${escapeHtml(context.feature || opts.functionName)}</b> because ${provider} reported a quota or rate limit for your API key.`
+    ? `GoodBrief could not finish <b>${escapeHtml(context.feature || opts.functionName)}</b> because ${providerHtml} reported a quota or rate limit for your API key.`
     : missing
-      ? `GoodBrief could not run <b>${escapeHtml(context.feature || opts.functionName)}</b> because no compatible ${provider} credential is saved for your account.`
-    : `GoodBrief could not use your ${provider} API key while running <b>${escapeHtml(context.feature || opts.functionName)}</b>.`;
+      ? `GoodBrief could not run <b>${escapeHtml(context.feature || opts.functionName)}</b> because no compatible ${providerHtml} credential is saved for your account.`
+    : `GoodBrief could not use your ${providerHtml} API key while running <b>${escapeHtml(context.feature || opts.functionName)}</b>.`;
   return {
-    subject: `[GoodBrief] ${heading}`,
+    subject: `[GoodBrief] ${heading}`.replace(/[\r\n]+/g, " "),
     html: `<div style="font-family:sans-serif;line-height:1.5">
-      <h2>${heading}</h2>
+      <h2>${escapeHtml(heading)}</h2>
       <p>${explanation}</p>
       ${context.model ? `<p><b>Model:</b> ${escapeHtml(context.model)}</p>` : ""}
       <p>${quota ? "Automatic work will retry when applicable. You can wait for the provider quota to reset or configure a backup model/key; manual actions can be tried again." : missing ? "Add the required personal credential, then retry the affected feature. GoodBrief will never substitute another user's or a shared provider key." : "Please test or replace the key."}</p>
@@ -168,10 +170,6 @@ async function maybeSendAlert(
     console.error("Failed to send alert email:", e);
     return { sent: false, scope, target, affectedEmail: user.email };
   }
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /** Log an error to the error_logs table. Never throws.

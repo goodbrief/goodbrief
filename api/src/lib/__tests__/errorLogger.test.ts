@@ -141,4 +141,32 @@ describe("credential-aware critical alerts", () => {
       expect.any(String), "api_key_missing", "user:user-1:own-firecrawl",
     ]);
   });
+
+  it("escapes HTML metacharacters in provider, feature and model and strips newlines from subject", async () => {
+    const error = Object.assign(new Error("Gemini error 429: quota exceeded"), {
+      provider: 'custom<"provider">\r\nBcc:other@example.com',
+      credentialContext: {
+        userId: "user-1",
+        keySource: "custom",
+        keyId: "own-custom",
+        model: 'model-"1"<img src=x>',
+        feature: 'sync-"feed"<script>x</script>',
+      },
+    });
+    await logError({
+      source: "cron",
+      functionName: "sync-all-feeds",
+      userId: "user-1",
+      message: error.message,
+      error,
+    });
+
+    const request = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1].body));
+    expect(request.subject).not.toMatch(/[\r\n]/);
+    expect(request.html).not.toContain("<script>");
+    expect(request.html).not.toContain("<img");
+    expect(request.html).toContain("custom&lt;&quot;provider&quot;&gt;");
+    expect(request.html).toContain("sync-&quot;feed&quot;&lt;script&gt;x&lt;/script&gt;");
+    expect(request.html).toContain("model-&quot;1&quot;&lt;img src=x&gt;");
+  });
 });

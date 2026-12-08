@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ quote: vi.fn() }));
 vi.mock("../marketQuotes.js", () => ({ fetchMarketQuote: mocks.quote }));
-import { fetchStockData, stocksEmailHtml, stocksPlainText } from "../weather-stocks.js";
+import { fetchStockData, stocksEmailHtml, stocksPlainText, weatherEmailHtml } from "../weather-stocks.js";
 const offHours = { kind: "futures" as const, symbol: "NQ=F", label: "Nasdaq-100 futures", proxy: true,
   price: 28010.25, change: -0.3, currency: "USD", asOf: Date.parse("2026-11-10T09:30:00Z") / 1000,
   expiresAt: Date.parse("2026-11-10T10:00:00Z") };
@@ -78,5 +78,17 @@ describe("saved recap market snapshots", () => {
     for (const content of [stocksEmailHtml(custom), stocksPlainText(custom)]) {
       expect(content).toContain("custom proxy for ^TEST"); expect(content).not.toContain("Nasdaq Composite");
     }
+  });
+  it("escapes weather city, day label, and emoji inside weatherEmailHtml", () => {
+    const html = weatherEmailHtml([{
+      city: 'Zurich & <img src=x onerror="bad">',
+      days: [{ label: "<b>Mon</b>", code: 0, emoji: '<svg onload="bad">', min: 4, max: 12 }],
+    }]);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>Mon</b>");
+    expect(html).not.toContain("<svg");
+    expect(html).toContain("Zurich &amp; &lt;img src=x onerror=&quot;bad&quot;&gt;");
+    expect(html).toContain("&lt;b&gt;Mon&lt;/b&gt;");
+    expect(html).toContain("&lt;svg onload=&quot;bad&quot;&gt;");
   });
 });

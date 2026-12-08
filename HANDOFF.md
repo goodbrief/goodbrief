@@ -1,31 +1,27 @@
 # Handoff
 
-Branch fix/preferences-known-keys starts from main 1808d68. PATCH
-/api/auth/preferences now filters top-level keys against one allowlist
-in api/src/lib/settingsFields.ts derived from settingsGroups plus
-api_keys, expected_version, last_seen_digest_id and byok_only, silently
-dropping unknown top-level keys without writing.
+Branch fix/pi-episode-email-escaping starts from main 3f3ff85. YouTube
+episode brief, podcast episode brief, and digest HTML emails now share
+one escaping markdown-lite renderer (`renderEmailMarkdown` and
+`renderEmailMarkdownLine`) in api/src/lib/html.ts. Raw HTML tags,
+attributes, and HTML links render as escaped text; markdown links require
+`safeExternalUrl`; markdown images render only escaped alt text; and
+email subjects strip CR/LF characters.
 
-Removed in the same change: the legacy recaps and recap_extras write
-guard in api/src/lib/preferenceFields.ts, the read strip in
-api/src/lib/keySettings.ts, and their dead UserPreferences fields in
-api/src/lib/userPreferences.ts, now that stored data no longer has
-those keys. Grouped routes, MCP additionalProperties:false schemas,
-edition-preference checks, widget validation, api_keys handling and
-version fencing stay unchanged.
+`POST /api/digests/youtube-recap` now requires an owned YouTube feed and
+article (`a.content_source = 'youtube'` and `f.feed_type = 'youtube'`),
+sends a plain-text body alongside HTML, and omits the source link when
+`article.url` is not a valid `http(s)` URL. `weatherEmailHtml`,
+`errorLogger.ts` (deleting its local partial escaper), and crawler error
+cards in `api/src/feeds/adapters/crawler.ts` now use `escapeHtml` from
+`api/src/lib/html.ts`. `@example.com` sender placeholders are unchanged.
 
-Carried state: legacy recap import and dead adapter hooks (recapRules,
-suppliedPhotos, UI legacyRecap) are removed; API adapterRecaps stays
-for defaults and labels; set-based listing re-pin migration is at
-tools/db/migrations/adapter-listing-repin-fast.up.sql; site/ is the
-only marketing-page source with a hashed landing.js URL; enterprise
-interest form and Markdown link checks are in tree.
+Verified locally: root lint, root and API typechecks, root and non-DB API
+unit test suites, Markdown link check, and the privacy scan over
+`origin/main..HEAD` pass. DB integration tests were skipped without a
+local Postgres instance.
 
-No public issues are open. #152 closed as completed; #39 (self-host
-install on a separate project) was closed as not planned on
-7 December 2026.
-
-Remaining work: open the PR for fix/preferences-known-keys, wait for
+Remaining work: open the PR for fix/pi-episode-email-escaping, wait for
 CI, and land via an approved identity-preserving merge path.
 
 This checkpoint describes code and CI state. It is not a release instruction.

@@ -345,9 +345,9 @@ export function weatherEmailHtml(weatherData: WeatherData[]): string {
   return `<hr style="border:none;border-top:1px solid #eee;margin:20px 0 12px">
 <p style="font-size:14px;font-weight:700;margin:0 0 8px">☀️ Weather</p>
 <table style="width:100%;border-collapse:collapse;font-size:13px;margin:0 0 4px">
-<tr style="border-bottom:1px solid #eee"><th style="text-align:left;padding:4px 8px 4px 0"></th>${weatherData[0].days.map(d => `<th style="text-align:center;padding:4px 6px;font-weight:600;font-size:12px">${d.label}</th>`).join("")}</tr>
+<tr style="border-bottom:1px solid #eee"><th style="text-align:left;padding:4px 8px 4px 0"></th>${weatherData[0].days.map(d => `<th style="text-align:center;padding:4px 6px;font-weight:600;font-size:12px">${escapeHtml(d.label)}</th>`).join("")}</tr>
 ${weatherData.map(w => {
-    let rows = `<tr style="border-bottom:${hasExtraMetrics ? "none" : "1px solid #f5f5f5"}"><td style="padding:4px 8px 4px 0;font-weight:600;white-space:nowrap">${w.city}</td>${w.days.map(d => `<td style="text-align:center;padding:4px 6px;font-size:12px">${d.emoji} ${d.min}°/${d.max}°</td>`).join("")}</tr>`;
+    let rows = `<tr style="border-bottom:${hasExtraMetrics ? "none" : "1px solid #f5f5f5"}"><td style="padding:4px 8px 4px 0;font-weight:600;white-space:nowrap">${escapeHtml(w.city)}</td>${w.days.map(d => `<td style="text-align:center;padding:4px 6px;font-size:12px">${escapeHtml(d.emoji)} ${escapeHtml(d.min)}°/${escapeHtml(d.max)}°</td>`).join("")}</tr>`;
     if (hasExtraMetrics) {
       rows += `<tr style="border-bottom:1px solid #f5f5f5"><td></td>${w.days.map(d => {
         const parts = [
@@ -357,7 +357,7 @@ ${weatherData.map(w => {
           d.uv != null ? `UV${d.uv}` : "",
           d.waterTemp != null ? `🌊${d.waterTemp}°` : "",
         ].filter(Boolean).join(" ");
-        return `<td style="text-align:center;padding:1px 6px 4px;font-size:10px;color:#666">${parts}</td>`;
+        return `<td style="text-align:center;padding:1px 6px 4px;font-size:10px;color:#666">${escapeHtml(parts)}</td>`;
       }).join("")}</tr>`;
     }
     return rows;

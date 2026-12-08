@@ -7,7 +7,7 @@ Wrap the existing summary and its source reference into a video Episode Brief. S
 
 ## When it runs
 
-Event after a successful video summary, or manual MCP using an already summarized article.
+Event after a successful video summary, or manual MCP using an already summarized YouTube episode.
 
 ## What you can change
 

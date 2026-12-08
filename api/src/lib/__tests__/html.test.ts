@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { escapeHtml, safeExternalUrl } from "../html.js";
+import {
+  escapeHtml,
+  isEmailMarkdownHeading,
+  renderEmailMarkdown,
+  renderEmailMarkdownInline,
+  renderEmailMarkdownLine,
+  safeExternalUrl,
+} from "../html.js";
 
 describe("escapeHtml", () => {
   it("escapes all five HTML-significant characters", () => {
@@ -126,5 +133,92 @@ describe("safeExternalUrl", () => {
     // WHATWG URL trims the leading space, so it parses as javascript:alert(1),
     // which is then rejected by the http(s)-only protocol check -> null.
     expect(safeExternalUrl(" javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("renderEmailMarkdown", () => {
+  it("escapes raw HTML tags, attributes and raw links as inert text", () => {
+    const html = renderEmailMarkdown([
+      '<a href="https://example.com" onclick="bad()">raw link</a>',
+      '<img src="https://example.com/pixel.png" onerror="bad()">',
+      '<div style="display:none">hidden note</div>',
+      "<script>bad()</script><style>body{display:none}</style>",
+    ].join("\n"));
+
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<style>");
+    expect(html).not.toContain('<div style="display:none">');
+    expect(html).toContain("&lt;a href=&quot;https://example.com&quot; onclick=&quot;bad()&quot;&gt;raw link&lt;/a&gt;");
+    expect(html).toContain("&lt;img src=&quot;https://example.com/pixel.png&quot; onerror=&quot;bad()&quot;&gt;");
+    expect(html).toContain("&lt;div style=&quot;display:none&quot;&gt;hidden note&lt;/div&gt;");
+    expect(html).toContain("&lt;script&gt;bad()&lt;/script&gt;&lt;style&gt;body{display:none}&lt;/style&gt;");
+  });
+
+  it("preserves headings, bullets, bold, italic, and safe http(s) markdown links", () => {
+    const html = renderEmailMarkdown([
+      "# Main Heading",
+      "## Sub Heading",
+      "**Section Heading**",
+      "- Bullet with **bold** and *italic*",
+      "* Star bullet with *italic* text",
+      "• Dot bullet with [Example](https://example.com/path?a=1&b=2)",
+      "Paragraph with **[Bold Link](https://example.com/Wiki_(test))** and [**Label**](http://example.com/item).",
+    ].join("\n"));
+
+    expect(html).toContain("<h2 ");
+    expect(html).toContain(">Main Heading</h2>");
+    expect(html).toContain(">Sub Heading</h3>");
+    expect(html).toContain("><strong>Section Heading</strong></h3>");
+    expect(html).toContain("Bullet with <strong>bold</strong> and <em>italic</em></div>");
+    expect(html).toContain("Star bullet with <em>italic</em> text</div>");
+    expect(html).toContain(
+      '<a href="https://example.com/path?a=1&amp;b=2" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Example</a>',
+    );
+    expect(html).not.toContain("&amp;amp;");
+    expect(html).toContain(
+      '<strong><a href="https://example.com/Wiki_(test)" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Bold Link</a></strong>',
+    );
+    expect(html).toContain(
+      '<a href="http://example.com/item" target="_blank" rel="noopener noreferrer" style="color:#0066cc"><strong>Label</strong></a>',
+    );
+  });
+
+  it("drops non-http(s) markdown links and markdown images to escaped text", () => {
+    const html = renderEmailMarkdown([
+      "[Run](javascript:alert(1))",
+      "[Spaced](javascript: alert(1))",
+      "[Data](data:text/html,<script>bad()</script>)",
+      "[Local](file:///etc/passwd)",
+      "[BadQuote](https://example.com/path \"onmouseover=bad()\")",
+      "![tracker](https://example.com/pixel.png)",
+      "[<img src=x>](javascript:alert(1))",
+    ].join("\n"));
+
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("data:text/html");
+    expect(html).not.toContain("file:///");
+    expect(html).toContain(">Run</p>");
+    expect(html).toContain(">Spaced</p>");
+    expect(html).toContain(">Data</p>");
+    expect(html).toContain(">Local</p>");
+    expect(html).toContain(">BadQuote</p>");
+    expect(html).toContain(">tracker</p>");
+    expect(html).toContain("&lt;img src=x&gt;");
+  });
+
+  it("supports citation rendering, trailing HTML, and resists NUL placeholder spoofing", () => {
+    const line = renderEmailMarkdownLine("- Point [[1]] \0L0\0 [Ref](https://example.com)", {
+      renderCitation: (n) => `<sup>[${n}]</sup>`,
+      trailingHtml: "<br><span>extra</span>",
+    });
+    expect(line).toContain("Point <sup>[1]</sup> L0 ");
+    expect(line).toContain('<a href="https://example.com/" target="_blank" rel="noopener noreferrer" style="color:#0066cc">Ref</a></div><br><span>extra</span>');
+    expect(isEmailMarkdownHeading("**Only Heading**")).toBe(true);
+    expect(isEmailMarkdownHeading("**One** and **Two**")).toBe(false);
+    expect(renderEmailMarkdownInline("Plain & <raw>")).toBe("Plain &amp; &lt;raw&gt;");
   });
 });

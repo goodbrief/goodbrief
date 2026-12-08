@@ -10,6 +10,7 @@ import { isSourceStopped } from "../following.js";
  */
 
 import { query, queryOne } from "../../lib/db.js";
+import { escapeHtml } from "../../lib/html.js";
 import { htmlPreview } from "../../lib/htmlPreview.js";
 import { logError } from "../../lib/errorLogger.js";
 import { callGemini, getUserPrefs } from "../../lib/gemini.js";
@@ -134,7 +135,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           await query(
             `INSERT INTO articles (user_id, feed_id, title, url, excerpt, content, published_at, content_source)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 'crawler')`,
-            [feed.user_id, feed_id, `⚠️ ${feed.title} — Crawl Error ${dateStr}`, `${targetUrl}#error-${now.getTime()}`, errMsg, `<p>⚠️ <strong>Crawl failed on ${dateStr}</strong></p><p>${errMsg}</p>`, now.toISOString()],
+            [feed.user_id, feed_id, `⚠️ ${feed.title} — Crawl Error ${dateStr}`, `${targetUrl}#error-${now.getTime()}`, errMsg, `<p>⚠️ <strong>Crawl failed on ${escapeHtml(dateStr)}</strong></p><p>${escapeHtml(errMsg)}</p>`, now.toISOString()],
           );
           return { status: "error", message: errMsg, httpStatus: 502 };
         }
@@ -167,7 +168,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
             `⚠️ ${feed.title} — Crawl Error ${dateStr}`,
             `${targetUrl}#error-${now.getTime()}`,
             errMsg,
-            `<p>⚠️ <strong>Crawl failed on ${dateStr}</strong></p><p>${errMsg}</p>`,
+            `<p>⚠️ <strong>Crawl failed on ${escapeHtml(dateStr)}</strong></p><p>${escapeHtml(errMsg)}</p>`,
             now.toISOString(),
           ],
         );
@@ -202,7 +203,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
             `⚠️ ${feed.title} — Empty Response ${dateStr}`,
             `${targetUrl}#empty-${now.getTime()}`,
             "Firecrawl returned no extractable content.",
-            `<p>⚠️ <strong>Empty response on ${dateStr}</strong></p>`,
+            `<p>⚠️ <strong>Empty response on ${escapeHtml(dateStr)}</strong></p>`,
             now.toISOString(),
           ],
         );
@@ -363,7 +364,7 @@ export async function syncCrawler(feed: FeedRow, ctx: SyncContext): Promise<Sync
           source: "api", functionName: "crawler-diff", userId: feed.user_id,
           message: `Crawler change-summary failed: ${(e as Error)?.message || e}`,
         });
-        changeHtml = `<p>⚠️ Data changed on ${dateStr}, but the AI change summary failed (${String((e as Error)?.message || e).slice(0, 140)}).</p>`;
+        changeHtml = `<p>⚠️ Data changed on ${escapeHtml(dateStr)}, but the AI change summary failed (${escapeHtml(String((e as Error)?.message || e).slice(0, 140))}).</p>`;
       }
 
       const excerpt = htmlPreview(changeHtml);
