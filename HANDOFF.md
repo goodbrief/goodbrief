@@ -1,21 +1,20 @@
 # Handoff
 
-Main now includes the client render sanitizer hardening and the ai_actions
-requirement for AI-affecting recap MCP writes.
+Main now includes the client render sanitizer hardening, the ai_actions
+requirement for AI-affecting recap MCP writes, and a per-user MCP rate limit.
 
-The recap change uses one shared missingRecapWritePermission helper for tool
-discovery and execution. set_recap_module_prompt and rollback_recap_revision
-always need ai_actions alongside settings. create and update recap edition need
-it when model, schedule, enabled, email_enabled or period_mode is set. create
-and update recap module need it when prompt_snippet is set. Other recap writes
-stay on settings. MCP docs and changelog are updated.
+The rate limit lives in api/src/lib/mcpRateLimit.ts and is enforced in
+api/src/routes/mcp.ts before a tool runs. Inside a per-user advisory-lock
+transaction, each call counts recent mcp_usage rows over a rolling 60-second
+window and inserts a pending row, which is updated to ok or error afterwards.
+Limits are 120 calls a minute and 30 write or AI calls a minute per user across
+instances. Over-limit calls return HTTP 429 with Retry-After and JSON-RPC
+-32029 without running the tool. The 30-day usage summary excludes pending
+rows. No schema change. MCP docs and changelog are updated.
 
-Decision: existing MCP connections with settings but not ai_actions lose these
-writes (maintainer-accepted).
+Verified: CI green on the PR head, including PostgreSQL integration suites.
 
-Verified: CI green on the PR head.
-
-Remaining work, decided by the maintainer: an MCP rate limit, and role
-separation for article and story chat prompts.
+Remaining work, decided by the maintainer: role separation for article and
+story chat prompts.
 
 This checkpoint describes code and CI state. It is not a release instruction.

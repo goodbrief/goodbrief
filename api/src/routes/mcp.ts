@@ -28,6 +28,11 @@ import {
 import { publicApiOrigin, publicAppOrigin } from "../lib/publicOrigins.js";
 import { RecapModuleError } from "../recapModules/types.js";
 import { executeMcpTool, listMcpTools, toolWritePermission } from "../lib/mcpTools.js";
+import {
+  acquireMcpToolRateLimit,
+  completeMcpToolUsage,
+  MCP_RATE_LIMIT_ERROR_CODE,
+} from "../lib/mcpRateLimit.js";
 import { projectMcpToolResult } from "../lib/mcpUntrustedContent.js";
 
 export const mcpRoutes = new Hono();
@@ -404,9 +409,35 @@ mcpRoutes.post("/mcp", async (c) => {
       const name = String(request?.params?.name || "");
       const isAuthoring = c.get("adapterAuthoring") && authoringTools.some(tool => tool.name === name);
       const args = request.params.arguments ?? {};
+      const writePermission = toolWritePermission(name, c.get("adapterAuthoring"));
+      const rateLimit = await acquireMcpToolRateLimit({
+        userId: access.userId,
+        tokenId: access.tokenId ?? null,
+        toolName: name || "unknown",
+        writePermission,
+      });
+      if (!rateLimit.allowed) {
+        const { denied } = rateLimit;
+        c.header("Retry-After", String(denied.retryAfterSeconds));
+        return c.json({
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: MCP_RATE_LIMIT_ERROR_CODE,
+            message: denied.message,
+            data: {
+              error_code: "RATE_LIMIT_EXCEEDED",
+              tier: denied.tier,
+              limit: denied.limit,
+              window_seconds: denied.windowSeconds,
+              retry_after_seconds: denied.retryAfterSeconds,
+              retryable: true,
+            },
+          },
+        }, 429);
+      }
       try {
         const data = await executeMcpTool(access.userId, access.scopes, name, args, access.writePermissions, c.get("adapterRecordService"), c.get("adapterAuthoring"), access.clientId);
-        const writePermission = toolWritePermission(name, c.get("adapterAuthoring"));
         const payload = data as Record<string, unknown> & Partial<Record<"feed" | "article" | "story" | "tag" | "note" | "metric", { id?: string }>>;
         const targetId = name === "create_classifieds_source" ? payload?.feed_id : isAuthoring ? payload?.proposalId : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
           .map((key) => args[key]).find((value) => typeof value === "string")
@@ -416,12 +447,14 @@ mcpRoutes.post("/mcp", async (c) => {
         const collectionKeys = name === "list_adapter_records" || name === "search_adapter_records"
           ? ["records"] : ["results", "sources", "articles", "recaps", "stories", "feeds", "tags", "notes", "messages", "metrics"];
         const count = collectionKeys.map((key) => payload?.[key]).find(Array.isArray)?.length ?? 1;
-        await query(
-          `INSERT INTO mcp_usage
-             (user_id, token_id, tool_name, status, result_count, duration_ms, write_permission, target_id)
-           VALUES ($1, $2, $3, 'ok', $4, $5, $6, $7)`,
-          [access.userId, access.tokenId, name, count, Date.now() - started, writePermission, targetId],
-        );
+        await completeMcpToolUsage({
+          usageId: rateLimit.usageId,
+          userId: access.userId,
+          status: "ok",
+          resultCount: count,
+          durationMs: Date.now() - started,
+          targetId: typeof targetId === "string" ? targetId : null,
+        });
         const projected = projectMcpToolResult(name, data);
         return c.json({
           jsonrpc: "2.0", id,
@@ -437,15 +470,15 @@ mcpRoutes.post("/mcp", async (c) => {
           // content. Keep unexpected failures diagnosable without leaking them.
           console.error("MCP tool error", { userId: access.userId, tool: name, errorType: error instanceof Error ? (error as Error).name : "UnknownError" });
         }
-        await query(
-          `INSERT INTO mcp_usage
-             (user_id, token_id, tool_name, status, duration_ms, write_permission, target_id)
-           VALUES ($1, $2, $3, 'error', $4, $5, $6)`,
-          [access.userId, access.tokenId, name || "unknown", Date.now() - started,
-            toolWritePermission(name, c.get("adapterAuthoring")),
-            isAuthoring || classifiedsTool(name) ? null : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
-              .map((key) => args[key]).find((value) => typeof value === "string") || null],
-        ).catch(() => undefined);
+        await completeMcpToolUsage({
+          usageId: rateLimit.usageId,
+          userId: access.userId,
+          status: "error",
+          resultCount: 0,
+          durationMs: Date.now() - started,
+          targetId: isAuthoring || classifiedsTool(name) ? null : ["feed_id", "article_id", "story_id", "tag_id", "note_id", "metric_id", "id"]
+            .map((key) => args[key]).find((value) => typeof value === "string") || null,
+        });
         return c.json({
           jsonrpc: "2.0", id,
           result: { content: [{ type: "text", text: safeMessage }], isError: true,
@@ -476,7 +509,7 @@ mcpUserRoutes.get("/status", async (c) => {
   );
   const usage = await queryOne(
     `SELECT count(*)::int AS calls_30d, max(created_at) AS last_call_at
-     FROM mcp_usage WHERE user_id = $1 AND created_at > now() - interval '30 days'`,
+     FROM mcp_usage WHERE user_id = $1 AND status <> 'pending' AND created_at > now() - interval '30 days'`,
     [userId],
   );
   return c.json({

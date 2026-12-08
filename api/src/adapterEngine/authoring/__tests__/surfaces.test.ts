@@ -12,8 +12,23 @@ import { validateDefinition } from "../../validate.js";
 import { samples, definition } from "./fixtures.js";
 import lines from "../../examples/classifieds.definition.json" with { type: "json" };
 
+const poolQueries = vi.hoisted(() => [] as string[]);
 vi.mock("../../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
-vi.mock("../../../lib/db.js", () => ({ getPool: vi.fn(), query: vi.fn().mockResolvedValue({ rows: [] }), queryOne: vi.fn() }));
+vi.mock("../../../lib/db.js", () => ({
+  getPool: vi.fn(() => ({
+    connect: vi.fn(async () => ({
+      query: vi.fn(async (sql: string) => {
+        poolQueries.push(sql);
+        if (sql.includes("FROM mcp_usage")) return { rows: [{ total_calls: 0, write_calls: 0, total_retry_after: null, write_retry_after: null }] };
+        if (sql.includes("INSERT INTO mcp_usage")) return { rows: [{ id: "usage-fixture" }] };
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    })),
+  })),
+  query: vi.fn().mockResolvedValue({ rows: [] }),
+  queryOne: vi.fn(),
+}));
 const owner = randomUUID();
 function client(scope = "articles:read", permissions = ["sources"]) {
   vi.mocked(queryOne).mockResolvedValue({ user_id: owner, scope, write_permissions: permissions });
@@ -28,7 +43,7 @@ function client(scope = "articles:read", permissions = ["sources"]) {
   return { app, list: async () => (await rpc("tools/list")).tools.map(t => t.name),
     call: (name: string, args = {}) => rpc("tools/call", { name, arguments: args }) };
 }
-afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { poolQueries.length = 0; vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it("mounts the authenticated authoring routes in the production router", async () => {
   const { app } = await import("../../../app.js");
@@ -54,7 +69,7 @@ it("requires both articles:read and explicit source consent for every MCP tool",
     expect(await enabled.list()).not.toContain(name);
     expect((await enabled.call(name, { confirmed: true })).isError).toBe(true);
   }
-  expect(getPool).not.toHaveBeenCalled();
+  expect(poolQueries.every(sql => /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes("pg_advisory_xact_lock") || sql.includes("mcp_usage"))).toBe(true);
 });
 
 it("rejects oversized trees, fixture counts, body bytes and combined fixtures before issuing SQL", async () => {

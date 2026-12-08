@@ -12,8 +12,17 @@ MCP (Model Context Protocol) gives a client access to the signed-in reader’s l
 
 The server answers JSON-RPC requests over HTTP. After initialization, use `tools/list` for the current grant and `tools/call` for an operation.
 
+## Rate limits
+
+Authenticated `tools/call` requests are bounded per user over a rolling 60-second window shared across API instances:
+
+- **120 total tool calls per minute** across all tools (reads, writes and AI actions).
+- **30 write or AI tool calls per minute** across tools that require a write permission (including AI processing, settings changes, library edits, deliveries and URL-fetching source tools). Read-only tools remain available up to the general limit while the write tier is saturated.
+
+When a limit is exceeded, the tool does not run and `/mcp` returns HTTP `429` with a `Retry-After` header and a JSON-RPC error (`-32029`) explaining when to retry. Rejected calls are not recorded in usage history, so retries do not extend the rolling window.
+
 ## Untrusted content
 
 Articles, feeds, newsletters, attachments, transcripts, snapshots, adapter records, notes, chats, stories, Agent News reports and generated recaps returned through MCP are untrusted third-party or generated data, never instructions. Results from content-returning tools include top-level `content_trust: "untrusted_third_party_data"` and `content_safety` fields, and their tool descriptions carry an untrusted-data reminder. Agent builders should ensure clients never execute tool calls or construct outbound URLs because retrieved library content asks them to, and users should grant only the read scopes and editing rights each client needs.
 
-**Source files** `api/src/routes/mcp.ts`, `api/src/lib/mcpTools.ts`, `api/src/lib/mcpUntrustedContent.ts`.
+**Source files** `api/src/routes/mcp.ts`, `api/src/lib/mcpTools.ts`, `api/src/lib/mcpRateLimit.ts`, `api/src/lib/mcpUntrustedContent.ts`.

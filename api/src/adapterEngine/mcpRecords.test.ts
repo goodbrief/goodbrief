@@ -8,7 +8,20 @@ import { mountAdapterRecordRoutes } from "./routes.js";
 import { id, MemoryRecordStore, owner, other } from "./testing/recordStore.js";
 
 vi.mock("../lib/firebase.js", () => ({ getAuth: () => ({ getUser: async () => ({ disabled: false, emailVerified: true }) }) }));
-vi.mock("../lib/db.js", () => ({ query: vi.fn().mockResolvedValue({ rows: [] }), queryOne: vi.fn(), getPool: vi.fn() }));
+vi.mock("../lib/db.js", () => ({
+  query: vi.fn().mockResolvedValue({ rows: [] }),
+  queryOne: vi.fn(),
+  getPool: vi.fn(() => ({
+    connect: vi.fn(async () => ({
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes("FROM mcp_usage")) return { rows: [{ total_calls: 0, write_calls: 0, total_retry_after: null, write_retry_after: null }] };
+        if (sql.includes("INSERT INTO mcp_usage")) return { rows: [{ id: "usage-fixture" }] };
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    })),
+  })),
+}));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: vi.fn() }));
 
 const names = ["list_adapter_records", "search_adapter_records", "fetch_adapter_record"];

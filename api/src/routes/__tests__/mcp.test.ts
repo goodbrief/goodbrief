@@ -12,7 +12,14 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: vi.fn() }));
 
 import { mcpRoutes, mcpUserRoutes } from "../mcp.js";
 import { requireAuth } from "../../middleware/auth.js";
-import {query,queryOne} from "../../lib/db.js";
+import { query, queryOne, queryRows } from "../../lib/db.js";
+import { hashOpaque } from "../../lib/mcpAuth.js";
+import {
+  MCP_RATE_LIMIT_ERROR_CODE,
+  MCP_RATE_LIMIT_TOTAL_PER_MINUTE,
+  MCP_RATE_LIMIT_WINDOW_SECONDS,
+  MCP_RATE_LIMIT_WRITE_PER_MINUTE,
+} from "../../lib/mcpRateLimit.js";
 import * as mcpTools from "../../lib/mcpTools.js";
 import { MCP_CONTENT_SAFETY, MCP_CONTENT_TRUST } from "../../lib/mcpUntrustedContent.js";
 
@@ -203,6 +210,14 @@ describe("MCP protocol routes", () => {
       scope: "articles:read recaps:read settings:read", write_permissions: ["library"],
     });
     vi.mocked(query, { partial: true }).mockResolvedValue({ rows: [] });
+    connect.mockImplementation(async () => ({
+      query: async (sql: string) => {
+        if (sql.includes("FROM mcp_usage")) return { rows: [{ total_calls: 0, write_calls: 0, total_retry_after: null, write_retry_after: null }] };
+        if (sql.includes("INSERT INTO mcp_usage")) return { rows: [{ id: "usage-fixture" }] };
+        return { rows: [] };
+      },
+      release: vi.fn(),
+    }));
     const execute = vi.spyOn(mcpTools, "executeMcpTool");
     const call = async (name: string, args: Record<string, unknown> = {}) => {
       const response = await mcpRoutes.request("https://api-app.goodbrief.co/mcp", {
@@ -236,6 +251,7 @@ describe("MCP protocol routes", () => {
       }
     } finally {
       execute.mockRestore();
+      connect.mockReset();
       vi.mocked(queryOne).mockReset();
       vi.mocked(query).mockReset();
     }
@@ -257,6 +273,14 @@ describe("MCP protocol routes", () => {
   it("does not log unexpected provider messages containing private signed URLs",async()=>{
     vi.mocked(queryOne).mockResolvedValue({id:"token-test",user_id:"alice",client_id:"client",scope:"articles:read",write_permissions:[]});
     vi.mocked(query, { partial: true }).mockResolvedValue({rows:[]});
+    connect.mockResolvedValueOnce({
+      query: async (sql: string) => {
+        if (sql.includes("FROM mcp_usage")) return { rows: [{ total_calls: 0, write_calls: 0, total_retry_after: null, write_retry_after: null }] };
+        if (sql.includes("INSERT INTO mcp_usage")) return { rows: [{ id: "usage-err-fixture" }] };
+        return { rows: [] };
+      },
+      release: vi.fn(),
+    });
     const execute=vi.spyOn(mcpTools,"executeMcpTool").mockRejectedValueOnce(new Error("https://private.example/file?signature=never-log-this"));
     const log=vi.spyOn(console,"error").mockImplementation(()=>{});
     try {
@@ -264,7 +288,7 @@ describe("MCP protocol routes", () => {
       expect(JSON.stringify(await response.json())).not.toContain("signature");
       expect(log).toHaveBeenCalledWith("MCP tool error",{userId:"alice",tool:"search",errorType:"Error"});
       expect(JSON.stringify(log.mock.calls)).not.toContain("never-log-this");
-    }finally{execute.mockRestore();log.mockRestore();vi.mocked(queryOne).mockReset();vi.mocked(query).mockReset();}
+    }finally{execute.mockRestore();log.mockRestore();connect.mockReset();vi.mocked(queryOne).mockReset();vi.mocked(query).mockReset();}
   });
 
   it("returns clear ai_actions permission errors for AI-affecting recap writes over JSON-RPC", async () => {
@@ -273,6 +297,14 @@ describe("MCP protocol routes", () => {
       scope: "settings:read", write_permissions: ["settings"],
     });
     vi.mocked(query, { partial: true }).mockResolvedValue({ rows: [] });
+    connect.mockImplementation(async () => ({
+      query: async (sql: string) => {
+        if (sql.includes("FROM mcp_usage")) return { rows: [{ total_calls: 0, write_calls: 0, total_retry_after: null, write_retry_after: null }] };
+        if (sql.includes("INSERT INTO mcp_usage")) return { rows: [{ id: "usage-fixture" }] };
+        return { rows: [] };
+      },
+      release: vi.fn(),
+    }));
     const post = (body: Record<string, unknown>) => mcpRoutes.request("https://api-app.goodbrief.co/mcp", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-test-only" },
@@ -314,6 +346,7 @@ describe("MCP protocol routes", () => {
         expect(result.content[0].text, name).toBe("Missing write permission: ai_actions");
       }
     } finally {
+      connect.mockReset();
       vi.mocked(queryOne).mockReset();
       vi.mocked(query).mockReset();
     }
@@ -331,5 +364,299 @@ describe("MCP protocol routes", () => {
     expect(response?.status).toBe(429);
     await expect(response?.json()).resolves.toMatchObject({ error: "slow_down" });
     expect(response?.headers.get("retry-after")).toBe("60");
+  });
+
+  it("reserves before execution, updates reserved rows on ok/error, enforces per-user limits across in-flight calls, and resets after the window", async () => {
+    type UsageRow = {
+      id: string;
+      userId: string;
+      tokenId: string | null;
+      toolName: string;
+      status: string;
+      resultCount: number;
+      durationMs: number;
+      writePermission: string | null;
+      targetId: string | null;
+      createdAt: number;
+    };
+    const usage: UsageRow[] = [];
+    let nextId = 1;
+    let nowMs = 1_700_000_000_000;
+    let failNextUpdate = false;
+
+    const aliceTokenHash = hashOpaque("synthetic-rate-alice");
+    const bobTokenHash = hashOpaque("synthetic-rate-bob");
+    vi.mocked(queryOne).mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("FROM mcp_oauth_tokens")) {
+        const userId = params?.[0] === bobTokenHash ? "bob" : params?.[0] === aliceTokenHash ? "alice" : null;
+        if (!userId) return null;
+        return {
+          id: `token-${userId}`, user_id: userId, client_id: "client", client_name: "test",
+          scope: "articles:read recaps:read stories:read settings:read",
+          write_permissions: ["library", "sources", "ai_actions"],
+        };
+      }
+      return null;
+    });
+
+    // Simulate PostgreSQL per-user advisory-locked reservation transactions.
+    const lockTails = new Map<string, Promise<void>>();
+    connect.mockImplementation(async () => {
+      let pendingInsert: UsageRow | null = null;
+      let releaseLock: (() => void) | null = null;
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql === "BEGIN") return { rows: [], rowCount: 0 };
+          if (sql.includes("pg_advisory_xact_lock")) {
+            const key = String(params?.[0] || "");
+            const previous = lockTails.get(key) ?? Promise.resolve();
+            let done!: () => void;
+            const current = new Promise<void>(resolve => { done = resolve; });
+            lockTails.set(key, previous.then(() => current));
+            await previous;
+            releaseLock = done;
+            return { rows: [], rowCount: 1 };
+          }
+          if (sql.includes("FROM mcp_usage")) {
+            const userId = String(params?.[0] || "");
+            const windowMs = Number(params?.[1] || MCP_RATE_LIMIT_WINDOW_SECONDS) * 1000;
+            const recent = usage.filter(row => row.userId === userId && row.createdAt > nowMs - windowMs);
+            const recentWrites = recent.filter(row => row.writePermission !== null);
+            const oldestTotal = recent.reduce<number | null>((min, row) => min === null ? row.createdAt : Math.min(min, row.createdAt), null);
+            const oldestWrite = recentWrites.reduce<number | null>((min, row) => min === null ? row.createdAt : Math.min(min, row.createdAt), null);
+            return {
+              rows: [{
+                total_calls: recent.length,
+                write_calls: recentWrites.length,
+                total_retry_after: oldestTotal === null ? null : Math.ceil((oldestTotal + windowMs - nowMs) / 1000),
+                write_retry_after: oldestWrite === null ? null : Math.ceil((oldestWrite + windowMs - nowMs) / 1000),
+              }],
+              rowCount: 1,
+            };
+          }
+          if (sql.includes("INSERT INTO mcp_usage")) {
+            pendingInsert = {
+              id: `usage-${nextId++}`,
+              userId: String(params?.[0] || ""),
+              tokenId: (params?.[1] as string | null) ?? null,
+              toolName: String(params?.[2] || ""),
+              status: String(params?.[3] || ""),
+              resultCount: 0,
+              durationMs: 0,
+              writePermission: (params?.[4] as string | null) ?? null,
+              targetId: null,
+              createdAt: nowMs,
+            };
+            return { rows: [{ id: pendingInsert.id }], rowCount: 1 };
+          }
+          if (sql === "COMMIT") {
+            if (pendingInsert) {
+              usage.push(pendingInsert);
+              pendingInsert = null;
+            }
+            releaseLock?.();
+            releaseLock = null;
+            return { rows: [], rowCount: 0 };
+          }
+          if (sql === "ROLLBACK") {
+            pendingInsert = null;
+            releaseLock?.();
+            releaseLock = null;
+            return { rows: [], rowCount: 0 };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+        release: vi.fn(),
+      };
+    });
+
+    vi.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
+      if (sql.includes("UPDATE mcp_usage")) {
+        if (failNextUpdate) {
+          failNextUpdate = false;
+          throw new Error("transient update error");
+        }
+        const row = usage.find(entry => entry.id === params?.[4] && entry.userId === params?.[5]);
+        if (row) {
+          row.status = String(params?.[0] || "");
+          row.resultCount = Number(params?.[1] ?? 0);
+          row.durationMs = Number(params?.[2] ?? 0);
+          row.targetId = (params?.[3] as string | null) ?? null;
+        }
+      }
+      return { rows: [], rowCount: 1 };
+    }) as typeof query);
+
+    const execute = vi.spyOn(mcpTools, "executeMcpTool");
+    const sendCall = (name: string, args: Record<string, unknown> = {}, id = 1, token = "synthetic-rate-alice") => mcpRoutes.request("https://api-app.goodbrief.co/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+    });
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // 1. Reservation happens BEFORE tool execution, and completion UPDATES that exact row to ok.
+      let releaseSlowTool!: () => void;
+      const slowGate = new Promise<void>(resolve => { releaseSlowTool = resolve; });
+      let sawPendingDuringRun = false;
+      execute.mockImplementationOnce(async () => {
+        sawPendingDuringRun = usage.length === 1
+          && usage[0].status === "pending"
+          && usage[0].userId === "alice"
+          && usage[0].tokenId === "token-alice"
+          && usage[0].toolName === "save_article"
+          && usage[0].writePermission === "library";
+        await slowGate;
+        return { article: { id: "art-1" } };
+      });
+      const slowPromise = sendCall("save_article", { url: "https://example.com/a" }, 1);
+      // Wait for reservation to commit and executeMcpTool to start.
+      await vi.waitFor(() => expect(sawPendingDuringRun).toBe(true));
+
+      // 2. Error path updates the reserved row in place to status='error' with target_id and still counts it.
+      execute.mockRejectedValueOnce(new Error("Article not found"));
+      const errRes = await sendCall("fact_check_article", { article_id: "art-missing" }, 2);
+      expect(errRes.status).toBe(200);
+      await expect(errRes.json()).resolves.toMatchObject({
+        result: { isError: true, content: [{ text: "Article not found" }] },
+      });
+      expect(usage).toHaveLength(2);
+      expect(usage[1]).toMatchObject({
+        userId: "alice",
+        tokenId: "token-alice",
+        toolName: "fact_check_article",
+        status: "error",
+        resultCount: 0,
+        writePermission: "library",
+        targetId: "art-missing",
+      });
+
+      // 3. Final UPDATE failure does not fail the tool response and keeps the reserved call counted.
+      failNextUpdate = true;
+      execute.mockResolvedValueOnce({ results: [{ id: "r1" }, { id: "r2" }] });
+      const updateErrRes = await sendCall("summarize_article", { article_id: "art-2" }, 3);
+      expect(updateErrRes.status).toBe(200);
+      expect(usage).toHaveLength(3);
+      expect(usage[2]).toMatchObject({ toolName: "summarize_article", status: "pending", writePermission: "library" });
+
+      // Release the first slow call and verify its reserved row is updated to ok (still 3 rows total).
+      releaseSlowTool();
+      const slowRes = await slowPromise;
+      expect(slowRes.status).toBe(200);
+      expect(usage).toHaveLength(3);
+      expect(usage[0]).toMatchObject({
+        userId: "alice",
+        tokenId: "token-alice",
+        toolName: "save_article",
+        status: "ok",
+        resultCount: 1,
+        writePermission: "library",
+        targetId: "art-1",
+      });
+
+      // 4. Fill remaining write slots (counting the in-flight/completed/error/pending-failed-update rows).
+      execute.mockResolvedValue({ ok: true });
+      const writeTools = [
+        "generate_recap",
+        "fact_check_article",
+        "summarize_article",
+        "save_article",
+        "preview_publication_source",
+      ];
+      for (let i = 3; i < MCP_RATE_LIMIT_WRITE_PER_MINUTE; i++) {
+        const res = await sendCall(writeTools[i % writeTools.length], {}, i + 1);
+        expect(res.status).toBe(200);
+      }
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_WRITE_PER_MINUTE);
+      expect(usage).toHaveLength(MCP_RATE_LIMIT_WRITE_PER_MINUTE);
+
+      // Next write/AI call is rejected without executing the tool or recording a usage row.
+      nowMs += 10_000;
+      const writeBlocked = await sendCall("generate_recap", {}, 99);
+      expect(writeBlocked.status).toBe(429);
+      expect(writeBlocked.headers.get("retry-after")).toBe("50");
+      await expect(writeBlocked.json()).resolves.toMatchObject({
+        jsonrpc: "2.0",
+        id: 99,
+        error: {
+          code: MCP_RATE_LIMIT_ERROR_CODE,
+          message: expect.stringContaining("rate limit exceeded"),
+          data: { error_code: "RATE_LIMIT_EXCEEDED", tier: "write", limit: MCP_RATE_LIMIT_WRITE_PER_MINUTE, retryable: true },
+        },
+      });
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_WRITE_PER_MINUTE);
+      expect(usage).toHaveLength(MCP_RATE_LIMIT_WRITE_PER_MINUTE);
+
+      // Read tools continue to work until the general limit is reached.
+      const remainingReads = MCP_RATE_LIMIT_TOTAL_PER_MINUTE - MCP_RATE_LIMIT_WRITE_PER_MINUTE;
+      for (let i = 0; i < remainingReads; i++) {
+        const res = await sendCall("list_articles", {}, 200 + i);
+        expect(res.status).toBe(200);
+      }
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_TOTAL_PER_MINUTE);
+      expect(usage).toHaveLength(MCP_RATE_LIMIT_TOTAL_PER_MINUTE);
+
+      // Over the general limit, reads are also rejected without executing or logging usage.
+      const readBlocked = await sendCall("list_articles", {}, 400);
+      expect(readBlocked.status).toBe(429);
+      expect(readBlocked.headers.get("retry-after")).toBe("50");
+      await expect(readBlocked.json()).resolves.toMatchObject({
+        jsonrpc: "2.0",
+        id: 400,
+        error: {
+          code: MCP_RATE_LIMIT_ERROR_CODE,
+          message: expect.stringContaining("rate limit exceeded"),
+          data: { error_code: "RATE_LIMIT_EXCEEDED", tier: "total", limit: MCP_RATE_LIMIT_TOTAL_PER_MINUTE, retryable: true },
+        },
+      });
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_TOTAL_PER_MINUTE);
+      expect(usage).toHaveLength(MCP_RATE_LIMIT_TOTAL_PER_MINUTE);
+
+      // Limits are per user: another account is unaffected while alice is rate-limited.
+      const bobAllowed = await sendCall("generate_recap", {}, 450, "synthetic-rate-bob");
+      expect(bobAllowed.status).toBe(200);
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_TOTAL_PER_MINUTE + 1);
+
+      // Repeated rejected attempts do not extend the window; once the window expires, calls succeed again.
+      nowMs += MCP_RATE_LIMIT_WINDOW_SECONDS * 1000;
+      const writeAfterReset = await sendCall("save_article", {}, 500);
+      expect(writeAfterReset.status).toBe(200);
+      const readAfterReset = await sendCall("search", {}, 501);
+      expect(readAfterReset.status).toBe(200);
+      expect(execute).toHaveBeenCalledTimes(MCP_RATE_LIMIT_TOTAL_PER_MINUTE + 3);
+    } finally {
+      execute.mockRestore();
+      log.mockRestore();
+      connect.mockReset();
+      vi.mocked(queryOne).mockReset();
+      vi.mocked(query).mockReset();
+    }
+  });
+
+  it("excludes pending mcp_usage rows from the 30-day usage summary on GET /status", async () => {
+    vi.mocked(requireAuth).mockImplementationOnce(async (c, next) => {
+      c.set("userId", "alice");
+      await next();
+    });
+    vi.mocked(queryOne)
+      .mockResolvedValueOnce({ approved: true })
+      .mockResolvedValueOnce({ enabled: true })
+      .mockResolvedValueOnce({ calls_30d: 4, last_call_at: "2026-12-08T00:00:00Z" });
+    vi.mocked(queryRows).mockResolvedValueOnce([]);
+    try {
+      const response = await mcpUserRoutes.request("/status");
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        enabled: true,
+        usage: { calls_30d: 4, last_call_at: "2026-12-08T00:00:00Z" },
+      });
+      const usageCall = vi.mocked(queryOne).mock.calls.find(([sql]) => sql.includes("FROM mcp_usage"));
+      expect(usageCall?.[0]).toContain("status <> 'pending'");
+      expect(usageCall?.[1]).toEqual(["alice"]);
+    } finally {
+      vi.mocked(queryOne).mockReset();
+      vi.mocked(queryRows).mockReset();
+    }
   });
 });
