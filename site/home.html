@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GoodBrief – the signals that matter to you, from every source you follow</title>
-  <meta name="description" content="Find the signals that matter to you across the sources you follow. Open the saved article behind each claim, or explore the same library through MCP.">
+  <title>GoodBrief – a brief you can check, from every source you follow</title>
+  <meta name="description" content="Open-source, self-hosted reader for newsletters, feeds and podcasts. GoodBrief writes a cited brief of the sources you follow, and every claim links to the saved article.">
   <link rel="canonical" href="https://goodbrief.co/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="GoodBrief – the signals that matter to you, from every source you follow">
-  <meta property="og:description" content="A cited brief of the signals that matter to you, from the sources you follow. Check the evidence, or give an agent access to the same library.">
+  <meta property="og:title" content="GoodBrief – a brief you can check, from every source you follow">
+  <meta property="og:description" content="A cited brief of the sources you follow. Open the saved article behind each claim, or let an AI agent search the same library through MCP. Open source, MIT licensed.">
   <meta property="og:url" content="https://goodbrief.co/">
   <meta property="og:image" content="https://goodbrief.co/og.png">
   <meta property="og:image:width" content="1200">
@@ -16,7 +16,7 @@
   <meta property="og:image:type" content="image/png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://goodbrief.co/og.png">
-  <meta name="twitter:title" content="GoodBrief – the signals that matter to you, from every source you follow">
+  <meta name="twitter:title" content="GoodBrief – a brief you can check, from every source you follow">
   <link rel="icon" href="/favicon.ico">
   <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "url": "https://goodbrief.co/",
       "applicationCategory": "NewsApplication",
       "operatingSystem": "Web",
-      "description": "Find the signals that matter to you across the sources you follow. Open the saved article behind each claim, or explore the same library through MCP.",
+      "description": "Open-source, self-hosted reader for newsletters, feeds and podcasts. GoodBrief writes a cited brief of the sources you follow, and every claim links to the saved article.",
       "license": "https://github.com/goodbrief/goodbrief/blob/main/LICENSE",
       "codeRepository": "https://github.com/goodbrief/goodbrief",
       "sameAs": "https://github.com/goodbrief/goodbrief"
@@ -48,6 +48,38 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can I check where a claim in a brief came from?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. A saved edition keeps numbered references. Open one to read the saved article behind the claim."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I keep newsletters out of my inbox?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Create a newsletter source and copy its receiving address into the publisher’s subscription form."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I bring my feeds or saved pages from another reader?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Import an OPML feed list, or a Pocket HTML export or a Feedly board export."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can my AI agent search what I follow?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Connect Claude, ChatGPT or another MCP client, approve the reads it needs, and search saved articles, transcripts and notes. Each connection has its own grants."
+          }
+        },
         {
           "@type": "Question",
           "name": "Do I need a model key to read feeds?",
@@ -66,26 +98,10 @@
         },
         {
           "@type": "Question",
-          "name": "What happens when a story stays quiet?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "The check stays in the story’s run history. When the evidence meets your publication rule, GoodBrief saves a sourced update."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can an agent send a report without managing feeds?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. A delivery grant lets a client append a report to an existing Agent News channel. Creating a channel requires a separate sources grant."
-          }
-        },
-        {
-          "@type": "Question",
           "name": "Can I run GoodBrief myself?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "GoodBrief runs on Google Cloud, and a step-by-step Google Cloud install guide is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license."
+            "text": "Yes. You install GoodBrief in your own Google Cloud project with the step-by-step Google Cloud install guide, or paste the install prompt into a coding agent. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license. Google Cloud services and the model provider you connect can incur charges."
           }
         }
       ]
@@ -350,10 +366,10 @@
   <main class="wrap" id="main">
     <section class="hero" aria-labelledby="headline">
       <div>
-        <h1 id="headline">The signals that <em>matter to you,</em> <span>from every source</span> you follow.</h1>
-        <p class="lead">GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, then writes a cited brief of the signals that matter to you. Every claim links back to the saved article, and your agents can work the same library through MCP.</p>
+        <h1 id="headline">A brief <em>you can check,</em> <span>from every source</span> you follow.</h1>
+        <p class="lead">Too many newsletters, and not enough time. GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, saves each one, and writes a cited brief. Every claim links back to the saved article, so you can check it. Your AI agents can search the same library through MCP.</p>
         <div class="actions">
-          <a class="button primary" href="https://docs.goodbrief.co/">Read the docs <span aria-hidden="true">→</span></a>
+          <a class="button primary" href="https://docs.goodbrief.co/self-host/install-guide/">Google Cloud install guide <span aria-hidden="true">→</span></a>
           <a class="button" href="https://github.com/goodbrief/goodbrief">Source on GitHub <span aria-hidden="true">↗</span></a>
         </div>
         <p class="access">Open source, MIT licensed.</p>
@@ -533,33 +549,36 @@
     <section class="how" aria-labelledby="how-title">
       <h2 id="how-title">How it works</h2>
       <ol class="flow">
-        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><h3>Follow a source</h3><p>Subscribe to a feed, give a newsletter its own address or set a page to watch.</p></li>
+        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><h3>Follow a source</h3><p>Subscribe to a feed, give a newsletter its own address so it stays out of your inbox, or set a page to watch.</p></li>
         <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-library"/></svg></span><h3>Keep the evidence</h3><p>Each arrival becomes a saved item. Search the library and reopen the passage you need.</p></li>
-        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-brief"/></svg></span><h3>Put it to work</h3><p>Read a cited brief, follow a developing story or give an MCP client access to the same records.</p></li>
+        <li><span class="symbol" aria-hidden="true"><svg class="icon"><use href="#i-brief"/></svg></span><h3>Read a brief you can check</h3><p>Open a numbered reference to read the saved source, follow a developing story, or let an MCP client search the same records.</p></li>
       </ol>
     </section>
 
     <section class="directory" aria-labelledby="features-title">
-      <div class="intro"><h2 id="features-title">Ten things it does</h2><p>Start with a source and follow its evidence through a briefing, a question or an agent’s report.</p></div>
+      <div class="intro"><h2 id="features-title">What it does</h2><p>From a saved source to a brief you can check, a question you keep watching, or an agent’s report.</p></div>
       <div class="features">
-        <div class="feature" id="feature-library"><h3>One library holds your sources</h3><p>RSS and Atom feeds, newsletters, YouTube channels, podcasts and PDF publications share a reader. Add X account timelines or news queries with your own X access.</p><div class="links"><a href="https://docs.goodbrief.co/sources/">Source guide</a><a href="#demo" data-demo="panel-library">View library ↑</a></div></div>
-        <div class="feature" id="feature-edition"><h3>Briefs link to the evidence</h3><p>A morning edition gathers eligible arrivals in What’s New. Open a numbered reference to read the source, or have the edition delivered by email.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/morning/">Morning briefing guide</a><a href="#demo" data-demo="panel-edition">View citations ↑</a></div></div>
+        <div class="feature" id="feature-edition"><h3>A brief you can check</h3><p>A morning edition gathers eligible arrivals in What’s New. Each claim carries a numbered reference: open it to read the saved source, or have the edition delivered by email.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/morning/">Morning briefing guide</a><a href="#demo" data-demo="panel-edition">View citations ↑</a></div></div>
+        <div class="feature" id="feature-library"><h3>Newsletters, feeds and saved pages in one library</h3><p>RSS and Atom feeds, newsletters, YouTube channels, podcasts and PDF publications share a reader. Give each newsletter its own receiving address, and import an OPML feed list, a Pocket export or a Feedly board export. Add X account timelines or news queries with your own X access.</p><div class="links"><a href="https://docs.goodbrief.co/sources/">Source guide</a><a href="#demo" data-demo="panel-library">View library ↑</a></div></div>
+        <div class="feature" id="feature-grants"><h3>Ask your agent what your feeds said</h3><p>Connect Claude, ChatGPT or another MCP client to the same library. Ask what your feeds and newsletters said this week, and open the saved passages behind the answer. Each client gets its own grants, which you review in the browser and can revoke later in Settings → Connections.</p><div class="links"><a href="https://docs.goodbrief.co/mcp/connect/">Connect an MCP client</a><a href="#demo" data-demo="panel-grants">View grants ↑</a></div></div>
+        <div class="feature" id="feature-search"><h3>Search reaches back through history</h3><p>Find a term across retained articles, transcripts, chats and indexed documents. Open the matching passage to check a quotation in context.</p><div class="links"><a href="https://docs.goodbrief.co/processing/search/">Passage search guide</a><a href="#demo" data-demo="panel-search">View results ↑</a></div></div>
         <div class="feature" id="feature-recap"><h3>Your question sets the brief</h3><p>Give a recurring edition its own prompt, weekdays and local hour. Choose which sources participate and whether that edition goes to email.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/cookbook/weekly-topic-brief/">Weekly briefing guide</a><a href="#demo" data-demo="panel-recap">View schedule ↑</a></div></div>
         <div class="feature" id="feature-stories"><h3>Stories can have quiet days</h3><p>Define a question, its evidence and what would change the answer. A followed story records quiet checks and publishes a sourced update when your rule is met.</p><div class="links"><a href="https://docs.goodbrief.co/processing/followed-stories/">Followed stories guide</a><a href="#demo" data-demo="panel-stories">View story ↑</a></div></div>
         <div class="feature" id="feature-chat"><h3>You can question an article</h3><p>Ask article chat about a passage, compare the answer with the saved text and keep your conclusion as a note attached to the article.</p><div class="links"><a href="https://docs.goodbrief.co/processing/articles/">Article analysis guide</a><a href="#demo" data-demo="panel-chat">View chat ↑</a></div></div>
-        <div class="feature" id="feature-tracker"><h3>A page change becomes a record</h3><p>Choose fields to extract from a webpage and capture a baseline. Later checks show which values moved and when.</p><div class="links"><a href="https://docs.goodbrief.co/sources/change-trackers/">Change tracker guide</a><a href="#demo" data-demo="panel-tracker">View tracker ↑</a></div></div>
         <div class="feature" id="feature-media"><h3>Episodes become readable briefs</h3><p>Transcribe a podcast or analyze a video with a compatible model. Request narration for a saved edition to hear it in your private podcast feed.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/media-to-player/">Episode delivery guide</a><a href="#demo" data-demo="panel-media">View episode ↑</a></div></div>
-        <div class="feature" id="feature-search"><h3>Search reaches back through history</h3><p>Find a term across retained articles, transcripts, chats and indexed documents. Open the matching passage to check a quotation in context.</p><div class="links"><a href="https://docs.goodbrief.co/processing/search/">Passage search guide</a><a href="#demo" data-demo="panel-search">View results ↑</a></div></div>
-        <div class="feature" id="feature-grants"><h3>Each agent gets its own permissions</h3><p>Connect a client through the Model Context Protocol (MCP). Review its grants in the browser and revoke the connection later in Settings → Connections.</p><div class="links"><a href="https://docs.goodbrief.co/mcp/scopes/">Connection grants guide</a><a href="#demo" data-demo="panel-grants">View grants ↑</a></div></div>
+        <div class="feature" id="feature-tracker"><h3>A page change becomes a record</h3><p>Choose fields to extract from a webpage and capture a baseline. Later checks show which values moved and when.</p><div class="links"><a href="https://docs.goodbrief.co/sources/change-trackers/">Change tracker guide</a><a href="#demo" data-demo="panel-tracker">View tracker ↑</a></div></div>
         <div class="feature" id="feature-report"><h3>Agent research comes back to the reader</h3><p>An external agent can read a collection and send its cited report to an Agent News channel. Include that channel in a later edition for reader or email delivery.</p><div class="links"><a href="https://docs.goodbrief.co/workflows/catalog/agent-roundtrip/">Report delivery guide</a><a href="#demo" data-demo="panel-report">View report ↑</a></div></div>
       </div>
     </section>
 
     <section class="chooser" aria-labelledby="workflow-title">
-      <div class="intro"><h2 id="workflow-title">Pick a workflow</h2><p>Choose a guide by the result you want to keep.</p></div>
+      <div class="intro"><h2 id="workflow-title">Where do you want to start?</h2><p>Pick the guide for what you want to do.</p></div>
       <table aria-labelledby="workflow-title">
         <thead><tr><th scope="col">If you want to…</th><th scope="col">Start here</th></tr></thead>
         <tbody>
+          <tr><td>Keep newsletters out of your inbox</td><td><a href="https://docs.goodbrief.co/workflows/catalog/newsletter/">Receive a newsletter</a></td></tr>
+          <tr><td>Bring your feeds from another reader</td><td><a href="https://docs.goodbrief.co/workflows/catalog/subscription-import/">Import subscriptions from OPML</a></td></tr>
+          <tr><td>Bring saved pages from Pocket or a Feedly board</td><td><a href="https://docs.goodbrief.co/workflows/catalog/saved-pages/">Save pages and import bookmarks</a></td></tr>
           <tr><td>Read a feed before connecting a model</td><td><a href="https://docs.goodbrief.co/start/first-source/">Follow your first source</a></td></tr>
           <tr><td>Get a cited review every Friday</td><td><a href="https://docs.goodbrief.co/workflows/cookbook/weekly-topic-brief/">Build a weekly topic edition</a></td></tr>
           <tr><td>Find out when a webpage changes</td><td><a href="https://docs.goodbrief.co/workflows/cookbook/page-change/">Monitor a version table</a></td></tr>
@@ -570,8 +589,8 @@
     </section>
 
     <div class="about">
-      <section><h2>Why it exists</h2><p>Following hundreds of feeds, reading newsletters and listening to hours of podcasts can take more time than acting on what you learn. GoodBrief reads and listens for you, then puts the findings in one brief. Each claim links to its source, so you can open the original when a detail matters.</p></section>
-      <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. GoodBrief runs on Google Cloud, and a step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a> is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
+      <section><h2>Why it exists</h2><p>Newsletters pile up unread, and feeds, podcasts and videos keep arriving. GoodBrief reads and listens for you, then puts the findings in one brief. Each claim links to its saved source, so you can open the original when a detail matters.</p></section>
+      <section><h2>Open source and access</h2><p>GoodBrief is MIT licensed. You install it in your own Google Cloud project with the step-by-step <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a>, or paste the <a href="https://docs.goodbrief.co/self-host/install-prompt/">install prompt</a> into a coding agent. It targets Google Cloud only; to use another cloud, fork it and port it yourself. Google Cloud services and the model provider you connect can incur charges.</p><p>Use <a href="https://github.com/goodbrief/goodbrief/issues">GitHub Issues</a> for bugs and feature requests. The project accepts issues only and closes external pull requests. Report vulnerabilities privately through the <a href="https://github.com/goodbrief/goodbrief/security/policy">security policy</a>.</p></section>
     </div>
     <section class="enterprise" aria-labelledby="enterprise-title">
       <div class="enterprise-card">
@@ -626,11 +645,13 @@
     <section class="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Frequently asked questions</h2>
       <div>
-        <details open><summary>Do I need a model key to read feeds?</summary><p>You can follow and read public RSS feeds without a model key. Writing a brief uses your own model credentials. Transcription and narration each need a provider that supports the task.</p></details>
+        <details open><summary>Can I check where a claim in a brief came from?</summary><p>Yes. A saved edition keeps numbered references. Open one to read the saved article behind the claim.</p></details>
+        <details><summary>Can I keep newsletters out of my inbox?</summary><p>Yes. Create a newsletter source and copy its receiving address into the publisher’s subscription form. <a href="https://docs.goodbrief.co/workflows/catalog/newsletter/">Receive a newsletter</a>.</p></details>
+        <details><summary>Can I bring my feeds or saved pages from another reader?</summary><p>Yes. Import an OPML feed list, or a Pocket HTML export or a Feedly board export. <a href="https://docs.goodbrief.co/workflows/catalog/subscription-import/">Import subscriptions from OPML</a> · <a href="https://docs.goodbrief.co/workflows/catalog/saved-pages/">Save pages and import bookmarks</a>.</p></details>
+        <details><summary>Can my AI agent search what I follow?</summary><p>Yes. Connect Claude, ChatGPT or another MCP client, approve the reads it needs, and search saved articles, transcripts and notes. Each connection has its own grants. <a href="https://docs.goodbrief.co/mcp/connect/">Connect an MCP client</a>.</p></details>
+        <details><summary>Do I need a model key to read feeds?</summary><p>You can follow and read public RSS feeds without a model key. Writing a brief uses your own model credentials. Transcription and narration each need a provider that supports the task.</p></details>
         <details><summary>Can I choose which sources enter a brief?</summary><p>Yes. Set recap participation on each source and choose the prompt and schedule for a recurring edition.</p></details>
-        <details><summary>What happens when a story stays quiet?</summary><p>The check stays in the story’s run history. When the evidence meets your publication rule, GoodBrief saves a sourced update.</p></details>
-        <details><summary>Can an agent send a report without managing feeds?</summary><p>Yes. A delivery grant lets a client append a report to an existing Agent News channel. Creating a channel requires a separate sources grant.</p></details>
-        <details><summary>Can I run GoodBrief myself?</summary><p>GoodBrief runs on Google Cloud, and a step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a> is in the docs. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license.</p></details>
+        <details><summary>Can I run GoodBrief myself?</summary><p>Yes. You install GoodBrief in your own Google Cloud project with the step-by-step Google Cloud <a href="https://docs.goodbrief.co/self-host/install-guide/">install guide</a>, or paste the <a href="https://docs.goodbrief.co/self-host/install-prompt/">install prompt</a> into a coding agent. It targets Google Cloud only; to use another cloud, fork it and port it yourself under the MIT license. Google Cloud services and the model provider you connect can incur charges.</p></details>
       </div>
     </section>
   </main>

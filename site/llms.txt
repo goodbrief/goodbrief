@@ -1,6 +1,6 @@
 # GoodBrief
 
-> GoodBrief reads your feeds, newsletters, videos, podcasts and X accounts, then writes a cited brief of the signals that matter to you.
+> GoodBrief is an open-source, self-hosted reader for the feeds, newsletters, videos, podcasts and X accounts you follow. It saves each item and writes a cited brief, and every claim links back to the saved article.
 
 - [GoodBrief](https://goodbrief.co/)
 - [Read the docs](https://docs.goodbrief.co/)

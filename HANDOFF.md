@@ -1,26 +1,23 @@
 # Handoff
 
-Main includes #178 (docs and marketing discovery changes), landed by
-fast-forward from `docs/agent-search-discovery` on top of 05a6149, the
-HANDOFF rewrite after #175 and #176.
+Main includes #179 (landing page wording), landed by fast-forward from
+`site/landing-wording` on top of dab4347 (#178).
 
-Docs site: a small Starlight footer override adds a "GoodBrief project site"
-link to https://goodbrief.co/ under the pagination on every page. The shared
-Head component adds `og:image` and `twitter:image` pointing at the existing
-marketing share image on goodbrief.co, so no image is duplicated. The docs
-`llms.txt` and `llms-full.txt` start with a short description of GoodBrief
-taken from the docs overview and a link to the project site, ahead of the
-existing untrusted-content note.
+What changed in `site/home.html`: the h1 is now "A brief you can check, from
+every source you follow." The lead opens with newsletter overload. The primary
+button links to the Google Cloud install guide. The feature cards are
+reordered so the cited brief, the combined library and the MCP question come
+first. The starter table adds newsletter intake and the OPML, Pocket and
+Feedly-board imports. The FAQ and its JSON-LD are rewritten to match. Title,
+meta, og and structured-data descriptions say open source and self-hosted.
+`site/llms.txt` matches. The docs changelog has an entry. No CSS, script or
+app code changed.
 
-Marketing site source (`site/robots.txt`): names the AI search and training
-crawlers that the docs robots.txt already names, each with `Allow: /`. The
-site test for robots.txt matches. Nothing in this change touches the app
-hostname or its crawler block.
+Claims were checked against the docs and the importer code. There is no
+Omnivore importer and no published cost figure, so neither is claimed. Google
+Cloud stays the only install.
 
-Verified: CI green on the #178 head; docs build and link check, and the
-landing-page tests pass locally.
-
-Not done: longer meta descriptions on docs pages with short ones. An MCP
-registry listing was not approved.
+Verified: site tests pass locally, JSON-LD parses, the visible FAQ matches the
+JSON-LD, and CI is green on the #179 head.
 
 This checkpoint describes code and CI state. It is not a release instruction.
