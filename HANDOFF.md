@@ -1,23 +1,24 @@
 # Handoff
 
-Main includes #179 (landing page wording), landed by fast-forward from
-`site/landing-wording` on top of dab4347 (#178).
+Main includes #180 (public-hygiene wording), landed by fast-forward from
+`docs/public-hygiene-wording` on top of 4ad9f17 (#179, landing page wording).
 
-What changed in `site/home.html`: the h1 is now "A brief you can check, from
-every source you follow." The lead opens with newsletter overload. The primary
-button links to the Google Cloud install guide. The feature cards are
-reordered so the cited brief, the combined library and the MCP question come
-first. The starter table adds newsletter intake and the OPML, Pocket and
-Feedly-board imports. The FAQ and its JSON-LD are rewritten to match. Title,
-meta, og and structured-data descriptions say open source and self-hosted.
-`site/llms.txt` matches. The docs changelog has an entry. No CSS, script or
-app code changed.
+What changed in #180: the "Public hygiene (mandatory)" section of `AGENTS.md`
+now also bans the maintainer's own agent or bot names and their run schedules,
+production record IDs (post, feed, user or other UUIDs from a real deployment)
+and machine-local paths from agent or maintainer machines in commits, issues,
+PRs, commit messages, logs and fixtures. It says to refer to the owner as "the
+maintainer". A new bullet notes that issue and PR edits keep a public revision
+history, so text is scrubbed before posting rather than edited afterwards, and
+that agents relaying reports from other agents rewrite them neutrally before
+filing. The last checklist item of `.github/pull_request_template.md` mentions
+bot or agent names, production IDs and local paths. No code changed.
 
-Claims were checked against the docs and the importer code. There is no
-Omnivore importer and no published cost figure, so neither is claimed. Google
-Cloud stays the only install.
+Earlier, #179 reworded `site/home.html` and `site/llms.txt` around a brief you
+can check, with matching FAQ, JSON-LD and docs changelog entries.
 
-Verified: site tests pass locally, JSON-LD parses, the visible FAQ matches the
-JSON-LD, and CI is green on the #179 head.
+Verified: the markdown link check passes, and CI is green on the #180 head.
+
+Remaining work: none planned. Open items are tracked in the issue list.
 
 This checkpoint describes code and CI state. It is not a release instruction.

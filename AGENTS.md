@@ -69,9 +69,16 @@ it. Keep it below 16 KiB; implementation detail belongs in `docs/`.
 
 - Never commit or paste into an issue, PR, commit message, log or fixture: real
   names, email addresses (use example.com), user IDs, account/project/zone IDs,
-  hostnames of a real deployment, signed URLs, tokens, keys, `.env*` files,
-  database dumps, provider payloads or the maintainer's prompts and sources.
-  Use placeholders and synthetic data. Test fixtures are synthetic.
+  production record IDs (post, feed, user or other UUIDs from a real
+  deployment), names of the maintainer's own agents or bots and their run
+  schedules, machine-local paths (for example `/workspace/...` or `/home/...`)
+  from agent or maintainer machines, hostnames of a real deployment, signed
+  URLs, tokens, keys, `.env*` files, database dumps, provider payloads or the
+  maintainer's prompts and sources. Use placeholders and synthetic data, and
+  refer to the owner as "the maintainer". Test fixtures are synthetic.
+- Issue and PR edits keep a public revision history, so scrub text before
+  posting rather than editing afterwards. Agents that relay reports from other
+  agents rewrite them neutrally before filing.
 - Run `bash scripts/hooks/install.sh` once per clone. The pre-push hook scans the
   outgoing commits (content, file names, commit messages, author identities).
   Never bypass it (`--no-verify`) and never disable CI scans. If a scan fires,
