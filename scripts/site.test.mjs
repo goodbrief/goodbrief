@@ -153,7 +153,7 @@ test("page and script reference only allowed origins and make no network calls",
 });
 
 test("robots policy allows crawling and identifies the sitemap", () => {
-  assert.equal(read("robots.txt"), "User-agent: *\nAllow: /\n\nSitemap: https://goodbrief.co/sitemap.xml\n");
+  assert.equal(read("robots.txt"), "User-agent: *\nAllow: /\n\nUser-agent: GPTBot\nAllow: /\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: ClaudeBot\nAllow: /\n\nUser-agent: Claude-SearchBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nUser-agent: Google-Extended\nAllow: /\n\nSitemap: https://goodbrief.co/sitemap.xml\n");
 });
 
 test("sitemap is valid XML and lists only the apex homepage", async () => {

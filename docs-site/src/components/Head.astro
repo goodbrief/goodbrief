@@ -14,6 +14,13 @@ const schema = Astro.url.pathname === '/' ? {
 } : { '@context': 'https://schema.org', '@type': 'TechArticle', headline: title, description, url };
 ---
 {tags.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
+{!missing && <>
+  <meta property="og:image" content="https://goodbrief.co/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:type" content="image/png" />
+  <meta name="twitter:image" content="https://goodbrief.co/og.png" />
+</>}
 {!missing && <meta name="twitter:title" content={title} />}
 {!missing && <meta name="twitter:description" content={description} />}
 {missing ? <meta name="robots" content="noindex" /> :

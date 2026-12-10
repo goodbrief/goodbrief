@@ -11,7 +11,10 @@ export default defineConfig({
   integrations: [starlight({
     title: 'GoodBrief',
     favicon: '/favicon.svg',
-    components: { Head: './src/components/Head.astro', PageTitle: './src/components/AnswerTitle.astro' },
+    components: {
+      Head: './src/components/Head.astro', PageTitle: './src/components/AnswerTitle.astro',
+      Footer: './src/components/Footer.astro',
+    },
     sidebar: [
       { label: 'Getting started', items: [
         { label: 'Overview', link: '/' }, 'start/first-source', 'start/first-briefing',

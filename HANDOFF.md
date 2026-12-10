@@ -1,30 +1,26 @@
 # Handoff
 
-Main is 7042916. It includes #175 (visible content inside font-size:0 newsletter
-layout wrappers) and #176 (safe newsletter layout attributes kept in HTML
-sanitizing). Both are merged; #176 was landed by fast-forward from
-`fix/newsletter-layout-attrs`.
+Main includes #178 (docs and marketing discovery changes), landed by
+fast-forward from `docs/agent-search-discovery` on top of 05a6149, the
+HANDOFF rewrite after #175 and #176.
 
-Cause of the cut-off newsletter: DOMPurify runs `ALLOWED_URI_REGEXP` on every
-attribute outside its URI-safe list, so the ingest sanitizer's http(s)/mailto-only
-regexp in `api/src/lib/emailHtml.ts` also dropped presentational `width`,
-`height`, `align`, `valign` and similar attributes. Without `<img width=...>`
-two large images render at intrinsic size and widen the layout to about 1040px
-in an 800px pane.
+Docs site: a small Starlight footer override adds a "GoodBrief project site"
+link to https://goodbrief.co/ under the pagination on every page. The shared
+Head component adds `og:image` and `twitter:image` pointing at the existing
+marketing share image on goodbrief.co, so no image is duplicated. The docs
+`llms.txt` and `llms-full.txt` start with a short description of GoodBrief
+taken from the docs overview and a link to the project site, ahead of the
+existing untrusted-content note.
 
-Fix (#176): `api/src/lib/layoutAttributes.ts` adds one `uponSanitizeAttribute`
-hook, shared by the server sanitizer and the web sanitizer
-(`src/lib/markdownUtils.ts`). It keeps those layout attributes only when the
-value is a number, percentage, pixel length, allowed keyword or colour. Strict
-mode and URL-attribute checks are unchanged. Regression tests cover both
-sanitizers.
+Marketing site source (`site/robots.txt`): names the AI search and training
+crawlers that the docs robots.txt already names, each with `Allow: /`. The
+site test for robots.txt matches. Nothing in this change touches the app
+hostname or its crawler block.
 
-Verified: CI green on the PR heads of #175 and #176.
+Verified: CI green on the #178 head; docs build and link check, and the
+landing-page tests pass locally.
 
-Stored issues keep their old sanitized HTML until rebuilt. The content of the
-three affected newsletter issues (670-672, two stored copies each) was rebuilt
-from the raw emails after the fix, so their images carry width attributes again.
-
-Remaining work: none planned. Open items are tracked in the issue list.
+Not done: longer meta descriptions on docs pages with short ones. An MCP
+registry listing was not approved.
 
 This checkpoint describes code and CI state. It is not a release instruction.
