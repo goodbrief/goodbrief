@@ -42,6 +42,7 @@ it.each(["GET", "HEAD"])("rejects a malformed audio capability before database a
   vi.stubEnv("EDGE_GATE", "");
   const response = await app.request("/api/podcast/audio/00000000-0000-4000-8000-000000000000/invalid", { method });
   expect(response.status).toBe(404);
+  expect(response.headers.get("location")).toBeNull();
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
 

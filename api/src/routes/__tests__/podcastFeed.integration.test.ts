@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { createServer, request as httpRequest } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 const database = process.env.MCP_TEST_DATABASE_URL;
-const state = vi.hoisted(() => ({ pool: null as Pool | null, getUser: vi.fn(async () => ({ disabled: false, emailVerified: true })), lookup: vi.fn(), rows: vi.fn(), serve: vi.fn() }));
+const state = vi.hoisted(() => ({ pool: null as Pool | null, getUser: vi.fn(async () => ({ disabled: false, emailVerified: true })), lookup: vi.fn(), rows: vi.fn(), sign: vi.fn() }));
 vi.mock("../../lib/firebase.js", () => ({ getAuth: () => ({ getUser: state.getUser }) }));
 vi.mock("../../lib/db.js", () => ({
   getPool: () => state.pool,
@@ -15,7 +15,7 @@ vi.mock("../../lib/secrets.js", () => ({ getSecret: async () => "test-edge-token
 vi.mock("../../lib/podcastProcessing.js", () => ({ processPodcastEpisode: vi.fn(), publicProcessingError: () => "Processing failed" }));
 vi.mock("../../lib/recapAudioStorage.js", async (original) => ({
   ...await original<typeof import("../../lib/recapAudioStorage.js")>(),
-  serveRecapAudioObject: state.serve,
+  signRecapAudioUrl: state.sign,
 }));
 vi.mock("../../middleware/auth.js", async () => ({
   ...(await vi.importActual<typeof import("../../middleware/auth.js")>("../../middleware/auth.js")),
@@ -138,32 +138,71 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
     }
   });
-  it("checks the current feed and episode before opening audio for HEAD or GET", async () => {
-    state.serve.mockReset().mockImplementation(async (_key: string, req: Request) =>
-      new Response(req.method === "HEAD" ? null : "01", { status: req.method === "HEAD" ? 200 : 206 }));
-    const feed = await app.request(canonical, { headers: edge });
-    const xml = await feed.text();
-    const enclosure = xml.match(/<enclosure url="([^"]+)"/)?.[1];
-    expect(enclosure).toContain(`/audio/${first}/`);
-    expect(enclosure).not.toContain(alice);
-    expect((await app.request(enclosure!, { method: "HEAD", headers: edge })).status).toBe(200);
-    expect((await app.request(enclosure!, { headers: { ...edge, Range: "bytes=0-1" } })).status).toBe(206);
-    expect(state.serve).toHaveBeenLastCalledWith("alice/episode.wav", expect.any(Request));
-    state.serve.mockClear();
-    expect((await app.request(enclosure!.replace(first, second), { headers: edge })).status).toBe(404);
-    await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [revoked]);
+  it("checks the current feed and episode before signing audio for HEAD or GET", async () => {
+    const signedUrl = "https://storage.example.com/signed?X-Goog-Signature=test-signature";
+    const spies = [
+      vi.spyOn(console, "log").mockImplementation(() => {}),
+      vi.spyOn(console, "info").mockImplementation(() => {}),
+      vi.spyOn(console, "warn").mockImplementation(() => {}),
+      vi.spyOn(console, "error").mockImplementation(() => {}),
+    ];
+    state.sign.mockReset().mockResolvedValue(signedUrl);
     try {
-      expect((await app.request(enclosure!, { headers: edge })).status).toBe(404);
-      expect(state.serve).not.toHaveBeenCalled();
+      const feed = await app.request(canonical, { headers: edge });
+      const xml = await feed.text();
+      const enclosure = xml.match(/<enclosure url="([^"]+)"/)?.[1];
+      expect(enclosure).toContain(`/audio/${first}/`);
+      expect(enclosure).not.toContain(alice);
+
+      for (const [method, extra] of [["HEAD", {}], ["GET", { Range: "bytes=0-1" }]] as const) {
+        const res = await app.request(enclosure!, { method, headers: { ...edge, ...extra } });
+        expect(res.status).toBe(302);
+        expect(res.headers.get("Location")).toBe(signedUrl);
+        expect(res.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
+        expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+        expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow, noarchive");
+        expect(await res.text()).toBe("");
+      }
+      expect(state.sign).toHaveBeenLastCalledWith("alice/episode.wav");
+
+      state.sign.mockClear();
+      expect((await app.request(enclosure!.replace(first, second), { headers: edge })).status).toBe(404);
+      expect(state.sign).not.toHaveBeenCalled();
+
+      await state.pool.query("UPDATE digests SET audio_url=$1 WHERE id=$2", ["gs://goodbrief-podcast/bob/episode.wav", first]);
+      try {
+        expect((await app.request(enclosure!, { headers: edge })).status).toBe(404);
+        expect(state.sign).not.toHaveBeenCalled();
+      } finally {
+        await state.pool.query("UPDATE digests SET audio_url=$1 WHERE id=$2", ["https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav", first]);
+      }
+
+      state.sign.mockRejectedValueOnce(new Error(`signing detail ${signedUrl}`));
+      const failed = await app.request(enclosure!, { headers: edge });
+      expect(failed.status).toBe(503);
+      expect(failed.headers.get("Location")).toBeNull();
+      expect(failed.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
+
+      state.sign.mockClear();
+      await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [revoked]);
+      try {
+        expect((await app.request(enclosure!, { headers: edge })).status).toBe(404);
+        expect(state.sign).not.toHaveBeenCalled();
+      } finally {
+        await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
+      }
+
+      const logged = spies.flatMap(spy => spy.mock.calls.flatMap(args => args.map(String)));
+      for (const entry of logged) expect(entry).not.toContain(signedUrl);
     } finally {
-      await state.pool.query("UPDATE profiles SET podcast_feed_token=$1 WHERE user_id='alice'", [alice]);
+      spies.forEach(spy => spy.mockRestore());
     }
   });
   it.each(["unapproved", "disabled", "unverified", "unavailable", "cleanup pending"])("checks the %s owner for RSS and audio", async condition => {
     const feed = await app.request(canonical, { headers: edge });
     const enclosure = (await feed.text()).match(/<enclosure url="([^"]+)"/)?.[1];
     expect(enclosure).toBeTruthy();
-    state.serve.mockClear();
+    state.sign.mockClear();
     state.rows.mockClear();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31_000);
@@ -184,7 +223,7 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
         expect((await app.request(enclosure!, { headers: edge, method })).status).toBe(expected);
       }
       expect(state.rows).not.toHaveBeenCalled();
-      expect(state.serve).not.toHaveBeenCalled();
+      expect(state.sign).not.toHaveBeenCalled();
       const expectedOwners = condition === "disabled" || condition === "unverified" ? ["bob"] : ["alice", "bob"];
       const codes = await state.pool.query("SELECT user_id FROM mcp_oauth_codes WHERE used_at IS NULL ORDER BY user_id");
       const tokens = await state.pool.query("SELECT user_id FROM mcp_oauth_tokens WHERE revoked_at IS NULL ORDER BY user_id");

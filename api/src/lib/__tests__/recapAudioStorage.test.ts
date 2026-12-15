@@ -1,28 +1,37 @@
-import { Readable } from "node:stream";
+import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const storage = vi.hoisted(() => ({ bucket: vi.fn(), getMetadata: vi.fn(), createReadStream: vi.fn(), file: vi.fn() }));
+const storage = vi.hoisted(() => ({ bucket: vi.fn(), file: vi.fn(), getSignedUrl: vi.fn() }));
 vi.mock("@google-cloud/storage", () => ({
   Storage: class { bucket = storage.bucket; },
 }));
-import { privateRecapAudioReference, recapAudioObject, recapAudioProof, serveRecapAudioObject, verifyRecapAudioProof } from "../recapAudioStorage.js";
+import {
+  RECAP_AUDIO_SIGNED_URL_TTL_MS,
+  privateRecapAudioReference,
+  recapAudioObject,
+  recapAudioProof,
+  signRecapAudioUrl,
+  verifyRecapAudioProof,
+} from "../recapAudioStorage.js";
 
 describe("private recap audio storage", () => {
   const key = "test-user/episode.mp3";
-  const request = (method: string, range?: string) =>
-    new Request("https://example.com/podcast", { method, headers: range ? { Range: range } : {} });
+  const signedUrl = "https://storage.example.com/signed?X-Goog-Signature=test-signature";
+
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubEnv("STORAGE_BUCKET_AUDIO", undefined);
     storage.bucket.mockReturnValue(storage);
     storage.file.mockReturnValue(storage);
-    storage.getMetadata.mockResolvedValue([{ size: "10" }]);
-    storage.createReadStream.mockImplementation((range?: { start: number; end: number }) =>
-      Readable.from([Buffer.from("0123456789").subarray(range?.start ?? 0, range ? range.end + 1 : 10)]));
+    storage.getSignedUrl.mockResolvedValue([signedUrl]);
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
-  it("retains the original gs and HTTPS audio references and reads only the selected bucket", async () => {
+  it("retains the original gs and HTTPS audio references and signs only the selected bucket", async () => {
     for (const value of [undefined, "", "example-audio"]) {
       vi.stubEnv("STORAGE_BUCKET_AUDIO", value);
       const bucket = value || "goodbrief-podcast";
@@ -33,7 +42,7 @@ describe("private recap audio storage", () => {
         const otherBucket = value ? "goodbrief-podcast" : "example-audio";
         expect(recapAudioObject(`${prefix}${otherBucket}/${key}`, "test-user")).toBeNull();
       }
-      expect((await serveRecapAudioObject(key, request("HEAD"))).status).toBe(200);
+      expect(await signRecapAudioUrl(key)).toBe(signedUrl);
       expect(storage.bucket).toHaveBeenLastCalledWith(bucket);
       expect(storage.file).toHaveBeenLastCalledWith(key);
     }
@@ -56,36 +65,63 @@ describe("private recap audio storage", () => {
     expect(verifyRecapAudioProof("synthetic-feed", "second", proof)).toBe(false);
   });
 
-  it("supports HEAD without opening a media stream", async () => {
-    const result = await serveRecapAudioObject(key, request("HEAD"));
-    expect(result.status).toBe(200);
-    expect(result.headers.get("content-length")).toBe("10");
-    expect(result.headers.get("accept-ranges")).toBe("bytes");
-    expect(result.headers.get("cache-control")).toContain("no-store");
-    expect(result.headers.get("content-type")).toBe("audio/mpeg");
-    expect(result.body).toBeNull();
-    expect(storage.createReadStream).not.toHaveBeenCalled();
+  it.each([
+    ["test-user/episode.mp3", "audio/mpeg"],
+    ["test-user/episode.wav", "audio/wav"],
+  ])("signs %s with V4 read options, a 1-hour expiry and pinned content type", async (object, mime) => {
+    const now = Date.UTC(2026, 5, 1, 12, 0, 0);
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    vi.stubEnv("STORAGE_BUCKET_AUDIO", "example-audio");
+
+    expect(RECAP_AUDIO_SIGNED_URL_TTL_MS).toBe(60 * 60 * 1000);
+    const result = await signRecapAudioUrl(object);
+    expect(result).toBe(signedUrl);
+    expect(storage.bucket).toHaveBeenCalledWith("example-audio");
+    expect(storage.file).toHaveBeenCalledWith(object);
+    expect(storage.getSignedUrl).toHaveBeenCalledWith({
+      version: "v4",
+      action: "read",
+      expires: now + 60 * 60 * 1000,
+      responseType: mime,
+    });
   });
 
-  it.each([["bytes=0-1", "01", "bytes 0-1/10"], ["bytes=7-", "789", "bytes 7-9/10"],
-    ["bytes=-2", "89", "bytes 8-9/10"], ["bytes=8-100", "89", "bytes 8-9/10"]])(
-    "streams a single requested range %s", async (range, body, contentRange) => {
-      const result = await serveRecapAudioObject(key, request("GET", range));
-      expect(result.status).toBe(206);
-      expect(result.headers.get("content-range")).toBe(contentRange);
-      expect(result.headers.get("content-length")).toBe(String(body.length));
-      expect(await result.text()).toBe(body);
-    },
-  );
+  it("rejects malformed object keys before calling Cloud Storage", async () => {
+    await expect(signRecapAudioUrl("test-user/../other.wav")).rejects.toThrow("Invalid recap audio object");
+    await expect(signRecapAudioUrl("test-user/episode.txt")).rejects.toThrow("Invalid recap audio object");
+    expect(storage.bucket).not.toHaveBeenCalled();
+    expect(storage.getSignedUrl).not.toHaveBeenCalled();
+  });
 
-  it("streams the complete object and rejects unsatisfiable reads", async () => {
-    const ok = await serveRecapAudioObject(key, request("GET"));
-    expect(await ok.text()).toBe("0123456789");
-    expect(ok.status).toBe(200);
-    storage.createReadStream.mockClear();
-    const range = await serveRecapAudioObject(key, request("GET", "bytes=10-"));
-    expect(range.status).toBe(416);
-    expect(range.headers.get("content-range")).toBe("bytes */10");
-    expect(storage.createReadStream).not.toHaveBeenCalled();
+  it("produces a real V4 signed URL completely offline with a throwaway RSA key", async () => {
+    vi.stubEnv("STORAGE_BUCKET_AUDIO", "example-audio");
+    vi.stubGlobal("fetch", () => { throw new Error("Offline signing must not touch the network"); });
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    const { Storage: RealStorage } = await vi.importActual<typeof import("@google-cloud/storage")>("@google-cloud/storage");
+    const realClient = new RealStorage({
+      projectId: "example-project",
+      credentials: {
+        client_email: "signer@example.com",
+        private_key: privateKey,
+      },
+    });
+
+    const url = await signRecapAudioUrl("test-user/episode.wav", realClient);
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://storage.googleapis.com");
+    expect(parsed.pathname).toBe("/example-audio/test-user/episode.wav");
+    expect(parsed.searchParams.get("X-Goog-Algorithm")).toBe("GOOG4-RSA-SHA256");
+    expect(parsed.searchParams.get("X-Goog-Credential")).toMatch(/^signer@example\.com\/\d{8}\/auto\/storage\/goog4_request$/);
+    expect(parsed.searchParams.get("X-Goog-SignedHeaders")).toBe("host");
+    const expires = Number(parsed.searchParams.get("X-Goog-Expires"));
+    expect(expires).toBeGreaterThanOrEqual(3595);
+    expect(expires).toBeLessThanOrEqual(3600);
+    expect(parsed.searchParams.get("response-content-type")).toBe("audio/wav");
+    expect(parsed.searchParams.get("X-Goog-Signature")).toMatch(/^[0-9a-f]{512}$/);
   });
 });
