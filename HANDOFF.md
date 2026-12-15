@@ -1,24 +1,13 @@
 # Handoff
 
-Main includes #180 (public-hygiene wording), landed by fast-forward from
-`docs/public-hygiene-wording` on top of 4ad9f17 (#179, landing page wording).
+Branch `fix/recap-audio-signed-redirect` sits on `dee6b11` (#180) and addresses #181.
 
-What changed in #180: the "Public hygiene (mandatory)" section of `AGENTS.md`
-now also bans the maintainer's own agent or bot names and their run schedules,
-production record IDs (post, feed, user or other UUIDs from a real deployment)
-and machine-local paths from agent or maintainer machines in commits, issues,
-PRs, commit messages, logs and fixtures. It says to refer to the owner as "the
-maintainer". A new bullet notes that issue and PR edits keep a public revision
-history, so text is scrubbed before posting rather than edited afterwards, and
-that agents relaying reports from other agents rewrite them neutrally before
-filing. The last checklist item of `.github/pull_request_template.md` mentions
-bot or agent names, production IDs and local paths. No code changed.
+What changed: `GET` and `HEAD /api/podcast/audio/:digestId/:proof` in `api/src/routes/podcast.ts` now return `302` with a one-hour V4 signed Cloud Storage read URL from `signRecapAudioUrl` in `api/src/lib/recapAudioStorage.ts` (`responseType` pinned to `recapAudioMime(key)`), keeping private no-store headers on the redirect. Existing route checks stay in order before signing, signing errors return `503` with a fixed bounded warning, and the streaming/range path (`serveRecapAudioObject`, `recapAudioRange`) is removed. Feed XML, enclosure URLs, proof verification, and the `@example.com` placeholder in `podcast.ts` are unchanged. Unit and route tests cover V4 options, offline V4 signing, redirects, rejected paths without signing, signing failures, and no signed-URL logging. Architecture, deployment-settings, and changelog docs are updated.
 
-Earlier, #179 reworded `site/home.html` and `site/llms.txt` around a brief you
-can check, with matching FAQ, JSON-LD and docs changelog entries.
+Verified: API typecheck, build, non-database Vitest suites, root ESLint, markdown link check, recap module check, and outgoing privacy/secret scans pass. Database integration tests were skipped locally without PostgreSQL and need CI.
 
-Verified: the markdown link check passes, and CI is green on the #180 head.
+Decisions: one-hour V4 TTL matches `routes/storage.ts` for ranged playback, with one redirect path and no streaming fallback.
 
-Remaining work: none planned. Open items are tracked in the issue list.
+Remaining work: open the PR and run full CI. Before release, the release preparer must confirm the API runtime identity can sign URLs.
 
 This checkpoint describes code and CI state. It is not a release instruction.
