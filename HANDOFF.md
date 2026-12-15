@@ -1,13 +1,13 @@
 # Handoff
 
-Branch `fix/recap-audio-signed-redirect` sits on `dee6b11` (#180) and addresses #181.
+Branch `feat/recap-audio-formats-184` is based on `22446e5`. Implementation commit `eba7a66` addresses #184.
 
-What changed: `GET` and `HEAD /api/podcast/audio/:digestId/:proof` in `api/src/routes/podcast.ts` now return `302` with a one-hour V4 signed Cloud Storage read URL from `signRecapAudioUrl` in `api/src/lib/recapAudioStorage.ts` (`responseType` pinned to `recapAudioMime(key)`), keeping private no-store headers on the redirect. Existing route checks stay in order before signing, signing errors return `503` with a fixed bounded warning, and the streaming/range path (`serveRecapAudioObject`, `recapAudioRange`) is removed. Feed XML, enclosure URLs, proof verification, and the `@example.com` placeholder in `podcast.ts` are unchanged. Unit and route tests cover V4 options, offline V4 signing, redirects, rejected paths without signing, signing failures, and no signed-URL logging. Architecture, deployment-settings, and changelog docs are updated.
+Read-aloud and three-host discussion now share one on-demand pipeline. Edition revisions store formats and pronunciation overrides. Owner-wide dictionary edits have independent versions and rollback. Settings and MCP use the same validation. Weekly startup discussions default to early-stage sections first and an 85% coverage target.
 
-Verified: API typecheck, build, non-database Vitest suites, root ESLint, markdown link check, recap module check, and outgoing privacy/secret scans pass. Database integration tests were skipped locally without PostgreSQL and need CI.
+The generation request requires a format kind. Scripts must pass speaker, order, coverage, numeric and grounding checks. Both formats normalize speech and verify each turn against a transcript. A failed or inconclusive turn stops publication. Per-format leases and saved status prevent duplicate work.
 
-Decisions: one-hour V4 TTL matches `routes/storage.ts` for ranged playback, with one redirect path and no streaming fallback.
+The upgrade preserves existing read-aloud IDs and enclosure proofs. A disposable PostgreSQL test exercised upgrade, rollback and re-upgrade with feed and signed redirect checks. See `tools/db/migrations/recap-audio-formats.md` for the coordinated schema and client change.
 
-Remaining work: open the PR and run full CI. Before release, the release preparer must confirm the API runtime identity can sign URLs.
+Local typechecks, lint, tests, builds, startup smoke, recap contracts, documentation and dependency checks passed. Desktop and mobile browser checks used offline providers. The staged tree passed privacy and secret scans.
 
-This checkpoint describes code and CI state. It is not a release instruction.
+PR review and head CI remain pending at this checkpoint. The CSS comparison runs in cloud CI. English speech checks can refuse valid text. Voice quality, cost and timing with real providers remain unverified. No merge or release is included.
