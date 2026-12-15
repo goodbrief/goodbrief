@@ -9,7 +9,7 @@ answer: "GoodBrief uses personal provider credentials for user-initiated and sch
 | Read public RSS directly | A reachable feed. Basic intake and reading do not need a model key. |
 | Generate a recap or story | A personal model route with the required capability and budget. |
 | Analyze native video | A video-capable model. Shared YouTube metadata access is separate from paid analysis. |
-| Process podcast audio or narrate | A supported transcription route for a show, or a speech-output route for narration. |
+| Process podcast audio or narrate | Transcription for a show. Both speech and transcription for generated episodes, plus a text model for discussions. |
 | Poll X or use a retrieval provider | Your own X, Bright Data or Firecrawl credentials as applicable. |
 
 Bright Data Web Unlocker is available for configured feed, article/image and crawler retrieval. Set the personal API key and zone in **Settings → Connections → Provider keys** (`/?panel=connections&sub=provider-keys#brightdata-key-settings`). An empty zone uses `web_unlocker1`. A missing key prevents that retrieval.

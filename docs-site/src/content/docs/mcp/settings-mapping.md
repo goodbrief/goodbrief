@@ -12,7 +12,7 @@ The panel IDs below identify Settings destinations. The proposed names provide a
 | `list_audio_voices`, `generate_recap_audio` | Recaps · `recaps` / editions | `recap_list_audio_voices`, `recap_generate_audio` |
 | `generate_recap`, `generate_episode_recap` | Recaps · `recaps` / editions | `recap_generate`, `recap_generate_episode` |
 | `get_recap_status` | Recaps · `recaps` / editions | `recap_get_status` |
-| Edition, module and revision tools | Recaps · `recaps` / editions and sections | Both verb-first and `recap_` names are available. [Per-tool mapping](/mcp/recap-tools/) |
+| Edition, pronunciation dictionary, module and revision tools | Recaps · `recaps` / editions and sections | Both verb-first and `recap_` names are available. [Per-tool mapping](/mcp/recap-tools/) |
 | `list_feeds`, `add_feed`, `update_feed` | Sources & feeds · `sources` | `source_list`, `source_add`, `source_update` |
 | `get_source_health`, `update_source_health_settings`, `apply_source_health_decisions` | Sources & feeds · `sources` | `source_get_health`, `source_update_health`, `source_apply_health_decisions` |
 | `list_user_notifications` | Notifications & delivery · `delivery` | `delivery_list_notifications` |
@@ -38,4 +38,4 @@ Call `get_user_settings` with `{}` and `settings:read` to read the allowlisted l
 
 Other projected keys are `theme`, `colorMode`, `model_preferences`, `custom_prompts`, `ai_fallback`, `llm_caps` and `top_stories_enabled`. Defaults are returned in `defaults.models`, `defaults.prompts` and `defaults.recap_prompts`. Credentials, grants and administrative fields are excluded. Use the edition and module tools for versioned configuration and history. The legacy aggregate write retains its existing `settings` **and** `ai_actions` requirements.
 
-Use `list_recap_editions` and `list_recap_modules` for recurring recap settings. The aggregate names `settings_update` and `update_user_settings` reject `recaps` and `recap_extras`. Save the edition’s schedule, model and delivery with `update_recap_edition`. Use `set_recap_module_prompt` and `update_recap_module` for its sections.
+Use `list_recap_editions` and `list_recap_modules` for recurring recap settings. The aggregate names `settings_update` and `update_user_settings` reject `recaps` and `recap_extras`. Save the edition’s audio, schedule, model and delivery with `update_recap_edition`. Use `set_recap_module_prompt` and `update_recap_module` for its sections.

@@ -1,3 +1,4 @@
+import { defaultAudio } from "../recapAudio/config.js";
 import type { Pool } from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROMPTS } from "../lib/prompts.js";
@@ -43,11 +44,11 @@ const expectedDefaultModules=(prompt:string)=>[
 ];
 const expectedDefaultSnapshot={
   evening:{
-    edition:{key:"evening",label:"Evening recap",enabled:true,schedule:{hour:17,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    edition:{audio:defaultAudio("evening"),key:"evening",label:"Evening recap",enabled:true,schedule:{hour:17,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
     modules:expectedDefaultModules(DEFAULT_PROMPTS.evening),
   },
   morning:{
-    edition:{key:"morning",label:"Morning briefing",enabled:true,schedule:{hour:7,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    edition:{audio:defaultAudio("morning"),key:"morning",label:"Morning briefing",enabled:true,schedule:{hour:7,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
     modules:expectedDefaultModules(DEFAULT_PROMPTS.morning),
   },
 };

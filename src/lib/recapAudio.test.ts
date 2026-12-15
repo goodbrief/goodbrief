@@ -14,13 +14,13 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     controller = new AbortController();
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-  const run = (start = true) => reconcileRecapAudio("recap", { start, signal: controller.signal });
+  const run = (start = true) => reconcileRecapAudio("recap", { kind:"read_aloud", start, signal: controller.signal });
 
   it("accepts saved audio and sends one authenticated POST", async () => {
-    fetchMock.mockResolvedValue(response({ audio_url: "saved.wav" }));
-    expect(await run()).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    fetchMock.mockResolvedValue(response({kind:"read_aloud",ready:true}));
+    expect(await run()).toEqual({ state: "ready" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]).toMatchObject(["/api/digests/recap/generate-audio", { method: "POST", headers: { Authorization: "Bearer user-token" } }]);
+    expect(fetchMock.mock.calls[0]).toMatchObject(["/api/digests/recap/generate-audio", { method: "POST", body: JSON.stringify({kind:"read_aloud"}), headers: { Authorization: "Bearer user-token" } }]);
   });
   it.each(["network", "body", "gateway", "malformed", "empty"])("recovers persisted success after %s failure", async (mode) => {
     if (mode === "network") fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
@@ -28,42 +28,51 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     else if (mode === "gateway") fetchMock.mockResolvedValueOnce(new Response("gateway", { status: 504 }));
     else if (mode === "malformed") fetchMock.mockResolvedValueOnce(new Response("not json"));
     else fetchMock.mockResolvedValueOnce(response({}));
-    fetchMock.mockResolvedValueOnce(response({ audio_url: "saved.wav" }));
-    expect(await run()).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",ready:true}]}));
+    expect(await run()).toEqual({ state: "ready" });
     expect(fetchMock.mock.calls.map(([, opts]) => opts.method)).toEqual(["POST", "GET"]);
+  });
+  it("shows a persisted discussion failure even when read-aloud is ready", async () => {
+    fetchMock.mockResolvedValueOnce(response({ audio: [
+      {kind:"read_aloud",ready:true},
+      {kind:"discussion",ready:false,in_progress:false,failure:"Turn 3 was inconclusive."},
+    ] }));
+    expect(await reconcileRecapAudio("recap", {kind:"discussion",start:false,signal:controller.signal}))
+      .toEqual({state:"failed",message:"Turn 3 was inconclusive."});
+    expect(fetchMock.mock.calls.map(([,opts])=>opts.method)).toEqual(["GET"]);
   });
   it("waits beyond the old 90-second limit on a 409, without restarting", async () => {
     fetchMock.mockResolvedValueOnce(response({ in_progress: true }, 409));
-    for (let i = 0; i < 13; i++) fetchMock.mockResolvedValueOnce(response({ audio_generation_in_progress: true }));
-    fetchMock.mockResolvedValueOnce(response({ audio_url: "saved.wav" }));
+    for (let i = 0; i < 13; i++) fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",in_progress:true}]}));
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",ready:true}]}));
     const result = run();
     await vi.advanceTimersByTimeAsync(130_000);
-    expect(await result).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    expect(await result).toEqual({ state: "ready" });
     expect(fetchMock.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
   });
   it("does not replay rate-limited POSTs", async () => {
     fetchMock.mockResolvedValueOnce(response({ error: "Rate limited" }, 429));
-    fetchMock.mockResolvedValueOnce(response({ audio_generation_in_progress: false }));
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",in_progress:false}]}));
     expect(await run()).toEqual({ state: "failed", message: "Rate limited" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("only reports an explicit server failure after checking saved state", async () => {
     fetchMock.mockResolvedValueOnce(response({ error: "Provider rejected generation", generation_failed: true }, 500));
-    fetchMock.mockResolvedValueOnce(response({ audio_generation_in_progress: false }));
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",in_progress:false}]}));
     expect(await run()).toEqual({ state: "failed", message: "Provider rejected generation" });
   });
   it("saved success wins even over an explicit failure response", async () => {
     fetchMock.mockResolvedValueOnce(response({ error: "DB response lost", generation_failed: true }, 500));
-    fetchMock.mockResolvedValueOnce(response({ audio_url: "saved.wav" }));
-    expect(await run()).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",ready:true}]}));
+    expect(await run()).toEqual({ state: "ready" });
   });
   it("unknown POST outcome stays unconfirmed, not failed or retried", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    fetchMock.mockResolvedValueOnce(response({ audio_generation_in_progress: false }));
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",in_progress:false}]}));
     expect(await run()).toEqual({ state: "unconfirmed" });
   });
   it("reopening/checking status is read-only and allows an explicit retry after idle", async () => {
-    fetchMock.mockResolvedValue(response({ audio_generation_in_progress: false }));
+    fetchMock.mockResolvedValue(response({audio:[{kind:"read_aloud",in_progress:false}]}));
     expect(await run(false)).toEqual({ state: "idle" });
     expect(fetchMock.mock.calls[0][1].method).toBe("GET");
   });
@@ -75,11 +84,11 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
   it("keeps status unknown against an older API without the status field", async () => {
-    fetchMock.mockResolvedValue(response({ audio_url: null }));
+    fetchMock.mockResolvedValue(response({}));
     expect(await run(false)).toEqual({ state: "unconfirmed" });
   });
   it("stops polling on unmount and suppresses late results", async () => {
-    fetchMock.mockResolvedValue(response({ audio_generation_in_progress: true }));
+    fetchMock.mockResolvedValue(response({audio:[{kind:"read_aloud",in_progress:true}]}));
     const result = run(false);
     await vi.advanceTimersByTimeAsync(1);
     controller.abort();
@@ -89,18 +98,18 @@ describe("recap audio reconciliation through the real HTTP client", () => {
   });
   it("does not poll hidden tabs and resumes on visibility", async () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    fetchMock.mockResolvedValue(response({ audio_url: "saved.wav" }));
+    fetchMock.mockResolvedValue(response({audio:[{kind:"read_aloud",ready:true}]}));
     const result = run(false);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fetchMock).not.toHaveBeenCalled();
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(await result).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    expect(await result).toEqual({ state: "ready" });
   });
   it("bounds the entire watch without declaring failure", async () => {
-    fetchMock.mockResolvedValue(response({ audio_generation_in_progress: true }));
+    fetchMock.mockResolvedValue(response({audio:[{kind:"read_aloud",in_progress:true}]}));
     // Return a fresh response because its body can only be consumed once.
-    fetchMock.mockImplementation(async () => response({ audio_generation_in_progress: true }));
+    fetchMock.mockImplementation(async () => response({audio:[{kind:"read_aloud",in_progress:true}]}));
     const result = run(false);
     await vi.advanceTimersByTimeAsync(31 * 60_000);
     expect(await result).toEqual({ state: "unconfirmed" });
@@ -111,9 +120,9 @@ describe("recap audio reconciliation through the real HTTP client", () => {
       ok: true,
       text: () => new Promise((_resolve, reject) => opts.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))),
     }));
-    fetchMock.mockResolvedValueOnce(response({ audio_url: "saved.wav" }));
+    fetchMock.mockResolvedValueOnce(response({audio:[{kind:"read_aloud",ready:true}]}));
     const result = run();
     await vi.advanceTimersByTimeAsync(90_000);
-    expect(await result).toEqual({ state: "ready", audioUrl: "saved.wav" });
+    expect(await result).toEqual({ state: "ready" });
   });
 });

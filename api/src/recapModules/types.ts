@@ -28,10 +28,11 @@ export type WidgetConfig = { selection?: "shared" | "explicit" } & (
   | { tickers: TickerItem[]; timeframe?: StockTimeframe; timeframe2?: StockTimeframe|null });
 export interface DeclarativeModule { filter?: Predicate; selector?: ImageSelector; template?: string; prompt_snippet?: string }
 export interface EditionInput {
+  audio?: import("../recapAudio/config.js").EditionAudio;
   key: string; label: string; enabled?: boolean; schedule?: {hour:number; days:number[]}|null;
   email_enabled?: boolean; period_mode?: "default"|"since_last_run"; deduplicate?: boolean; model?: string|null;
 }
-export interface RecapEdition extends Required<EditionInput> { id:string; version:number; created_at:string; updated_at:string }
+export interface RecapEdition extends Required<Omit<EditionInput,"audio">> { audio?: EditionInput["audio"]; id:string; version:number; created_at:string; updated_at:string }
 export interface ModuleInput {
   key:string; title:string; emoji?:string|null; kind:Kind; renderer:Renderer; enabled?:boolean; position?:number;
   placement?:Placement; inputs?:InputBinding; prompt_snippet?:string|null; always_include?:boolean;
@@ -41,7 +42,7 @@ export interface ModuleInput {
 export interface RecapModule extends Required<ModuleInput> { id:string; edition_id:string; version:number; updated_at:string }
 export interface EditionDraft { edition:EditionInput; modules:ModuleInput[] }
 export type Actor = "ui"|"migration"|"rollback"|`mcp:${string}`;
-export interface Revision { id:string; edition_id:string; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
+export interface Revision { id:string; edition_id:string|null; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
 export type RecapItem = RecapArticle & { record_type?: "article"|"attachment"|"adapter_record"; record?:Record<string,unknown> };
 export interface PreviewOptions { window?:{start:string;end:string}; draft?:EditionDraft }
 export interface PreviewAccess { includeDeduplication?:boolean; redactFeedDisplay?:boolean }

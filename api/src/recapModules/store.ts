@@ -1,17 +1,24 @@
+import { defaultAudio, defaultDictionary, type Pronunciation } from "../recapAudio/config.js";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../lib/db.js";
 import { checkActor, checkId, validateEdition, validateModule } from "./validate.js";
 import { limits } from "./registry.js";
 import { invalid, RecapModuleError, type Actor, type RecapEdition, type RecapModule, type Revision, type InputBinding } from "./types.js";
 
-const editionFields=["key","label","enabled","schedule","email_enabled","period_mode","deduplicate","model"] as const;
+const editionFields=["key","label","enabled","schedule","email_enabled","period_mode","deduplicate","model","audio"] as const;
 const moduleFields=["key","title","emoji","kind","renderer","enabled","position","placement","inputs","prompt_snippet","always_include","image_selector","widget_config","custom_ref"] as const;
 type Db = Pick<PoolClient,"query"> | Pick<Pool,"query">;
 export function notFound():never {throw new RecapModuleError("not_found","Recap resource not found");}
 export function conflict():never {throw new RecapModuleError("conflict","Recap settings have changed");}
 export function capacity():never {throw new RecapModuleError("limit","Recap configuration limit reached");}
-export const editionInput=(row:RecapEdition)=>Object.fromEntries(editionFields.map(k=>[k,row[k]]));
+export function editionInput(row:RecapEdition) {
+  const edition=withAudio(row);
+  return Object.fromEntries(editionFields.map(k=>[k,edition[k]]));
+}
 export const moduleInput=(row:RecapModule)=>Object.fromEntries(moduleFields.map(k=>[k,row[k]]));
+function withAudio(row:RecapEdition) {
+  return {...row, audio:row.audio ?? defaultAudio(row.key,row.label,row.schedule)};
+}
 const editionColumns=["id","version","created_at","updated_at",...editionFields].join(",");
 const moduleColumns=["id","edition_id","version","updated_at",...moduleFields].join(",");
 const revisionColumns="id,edition_id,module_id,action,before,after,actor,created_at";
@@ -19,14 +26,14 @@ const revisionColumns="id,edition_id,module_id,action,before,after,actor,created
 export class RecapStore {
   constructor(readonly uid:string,readonly db:Db=getPool()) {if(!uid)invalid("Owner required");}
   async editions():Promise<RecapEdition[]> {
-    return (await this.db.query(`SELECT ${editionColumns} FROM recap_editions WHERE user_id=$1 ORDER BY key`,[this.uid])).rows;
+    return (await this.db.query(`SELECT ${editionColumns} FROM recap_editions WHERE user_id=$1 ORDER BY key`,[this.uid])).rows.map(withAudio);
   }
   async edition(key:string):Promise<RecapEdition>{
     if(typeof key!=="string"||key.length>80)invalid("Invalid edition identifier");
     // Use the UUID index for ids and the owner/key index for slugs.
     const column=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(key)?"id":"key";
     if(column==="id")checkId(key);
-    return (await this.db.query(`SELECT ${editionColumns} FROM recap_editions WHERE user_id=$1 AND ${column}=$2`,[this.uid,key])).rows[0]??notFound();
+    return withAudio((await this.db.query(`SELECT ${editionColumns} FROM recap_editions WHERE user_id=$1 AND ${column}=$2`,[this.uid,key])).rows[0]??notFound());
   }
   async modules(id:string):Promise<RecapModule[]> {
     checkId(id);
@@ -71,16 +78,23 @@ export class RecapStore {
       invalid("Disable the final edition to pause all scheduled recaps.");
     await this.db.query(`DELETE FROM ${module?"recap_modules":"recap_editions"} WHERE user_id=$1 AND id=$2`,[this.uid,id]);
   }
-  async audit(editionId:string,moduleId:string|null,action:string,before:unknown,after:unknown,actor:Actor) {
+  async audit(editionId:string|null,moduleId:string|null,action:string,before:unknown,after:unknown,actor:Actor) {
     return (await this.db.query(`INSERT INTO recap_module_revisions (user_id,edition_id,module_id,action,before,after,actor) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${revisionColumns}`,
       [this.uid,editionId,moduleId,action,JSON.stringify(before),JSON.stringify(after),actor])).rows[0] as Revision;
+  }
+  async dictionary():Promise<{version:number;entries:Pronunciation[]}> {
+    // The latest owner-wide revision is the dictionary. Profile locking serializes writes.
+    const {rows}=await this.db.query(`SELECT after FROM recap_module_revisions
+      WHERE user_id=$1 AND edition_id IS NULL ORDER BY (after->>'version')::int DESC LIMIT 1`,[this.uid]);
+    return rows[0]?.after ?? {version:1,entries:defaultDictionary};
   }
   async revision(id:string):Promise<Revision> {
     checkId(id);
     return (await this.db.query(`SELECT ${revisionColumns} FROM recap_module_revisions WHERE user_id=$1 AND id=$2`,[this.uid,id])).rows[0]??notFound();
   }
-  async revisions(options:{editionId?:string;moduleId?:string;cursor?:string}){
+  async revisions(options:{dictionary?:boolean;editionId?:string;moduleId?:string;cursor?:string}){
     const args:unknown[]=[this.uid],conditions=["user_id=$1"];
+    if(options.dictionary)conditions.push("edition_id IS NULL");
     for(const [column,id] of [["edition_id",options.editionId],["module_id",options.moduleId]]){
       if(id){checkId(id);args.push(id);conditions.push(`${column}=$${args.length}`);}
     }

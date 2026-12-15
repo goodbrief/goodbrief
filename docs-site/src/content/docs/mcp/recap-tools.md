@@ -23,7 +23,7 @@ To compare an edit, supply both `edition_id` and a complete `draft` to preview. 
 
 ## Write tools
 
-Each call requires the `settings` edit category. Writes that change AI behavior, prompts, models, schedules, delivery or revision state additionally require `ai_actions`: `set_recap_module_prompt` and `rollback_recap_revision` (and their `recap_` aliases) always require both `settings` and `ai_actions` for discovery and execution; `create_recap_edition` and `update_recap_edition` stay listed under `settings` and require `ai_actions` whenever `model`, `schedule`, `enabled`, `email_enabled` or `period_mode` is included; and `create_recap_module` and `update_recap_module` stay listed under `settings` and require `ai_actions` whenever `prompt_snippet` or `custom_ref.declarative.prompt_snippet` (including `null`) is included. Reordering, module enable/disable, input bindings, image selectors, deletes and label/key/deduplicate-only edition edits stay on `settings` alone. The authenticated OAuth client supplies the revision actor. Creation and versioned updates take editable fields directly in the arguments object. For an update, send only the changed fields plus the ID and `expected_version`. Narrow setters replace one field or binding in the current module.
+Each call requires the `settings` edit category. Writes that change AI behavior, prompts, models, schedules, delivery or revision state additionally require `ai_actions`: `set_recap_module_prompt` and `rollback_recap_revision` (and their `recap_` aliases) always require both `settings` and `ai_actions` for discovery and execution; `create_recap_edition` and `update_recap_edition` stay listed under `settings` and require `ai_actions` whenever `audio`, `model`, `schedule`, `enabled`, `email_enabled` or `period_mode` is included; and `create_recap_module` and `update_recap_module` stay listed under `settings` and require `ai_actions` whenever `prompt_snippet` or `custom_ref.declarative.prompt_snippet` (including `null`) is included. Reordering, module enable/disable, input bindings, image selectors, deletes and label/key/deduplicate-only edition edits stay on `settings` alone. The authenticated OAuth client supplies the revision actor. Creation and versioned updates take editable fields directly in the arguments object. For an update, send only the changed fields plus the ID and `expected_version`. Narrow setters replace one field or binding in the current module.
 
 | Tool and equivalent alias | Example arguments | Result |
 | --- | --- | --- |
@@ -41,6 +41,14 @@ Each call requires the `settings` edit category. Writes that change AI behavior,
 | `rollback_recap_revision` · `recap_rollback_revision` | `{"revision_id":"<id-31>"}` | New revision recording restoration of the chosen before state |
 
 Disable the final edition to pause all scheduled recaps. `delete_recap_edition` and `delete_recap_module` declare `destructiveHint` so MCP clients can surface a warning, while returning a deletion revision that `rollback_recap_revision` can restore.
+
+## Podcast audio
+
+Read `get_recap_edition` and keep both entries in `audio.formats`. Each carries `kind`, `enabled`, `prompt`, `hosts` (name, role, voice), `section_order` and integer `coverage_target` (1–100). Read-aloud uses one narrator, full coverage and an optional delivery style. Discussion requires three named speakers with voice IDs and a nonempty script prompt. Set `audio.pronunciations` to an array of token and spoken word pairs. Send the complete edited `audio` object with `edition_id` and `expected_version` to `update_recap_edition`. Creating or editing audio settings requires both `settings` and `ai_actions`.
+
+Call `get_recap_dictionary` (alias `recap_get_dictionary`) with `{}` and `settings:read`. Keep the returned entries and append or edit pairs like `{"token":"Lab7","spoken":"Lab seven"}`. Call `update_recap_dictionary` (alias `recap_update_dictionary`) with the full `entries` array and `expected_version`. This replacement requires both write grants. The dictionary allows up to 256 unique tokens. Edition overrides take precedence. Use `list_recap_revisions` without an edition filter to find global edits and `rollback_recap_revision` to undo one.
+
+With AI actions, call `generate_recap_audio` with `{"recap_id":"<recap-id>","kind":"discussion"}` or `"kind":"read_aloud"`. The previous ID-only call is rejected. Success returns `kind`, `ready` and `already_existed`. With `recaps:read`, inspect `list_recaps` and its `recordings` entries for `ready`, `in_progress` and `failure` before retrying. A failed or inconclusive verification identifies the turn and prevents publication.
 
 ## Error responses
 

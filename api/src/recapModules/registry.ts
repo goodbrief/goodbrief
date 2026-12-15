@@ -29,7 +29,14 @@ export const selectorSchema = obj({from:array(choice(imageSources),6,1,true),rec
   filter:pred,max_per_item:num(1,24),max_total:num(1,48),dedupe:choice(["url","none"]),caption_template:str(1000),mode:choice(["gallery","thumbnails"])},
   ["from","max_per_item","max_total","dedupe","mode"]);
 export const scheduleSchema = obj({hour:num(0,23),days:array(num(0,6),7,0,true)},["hour","days"]);
-export const editionSchema = obj({key:slug,label:str(160,1),enabled:bool,schedule:nullable(scheduleSchema),email_enabled:bool,period_mode:choice(["default","since_last_run"]),deduplicate:bool,model:nullable(str(200,1))},["key","label"]);
+export const pronunciationSchema = array(obj({token:str(64,1),spoken:str(120,1)},["token","spoken"]),256);
+const hostSchema = obj({name:str(60,1),role:str(240,1),voice:{...str(160),pattern:"^[a-zA-Z0-9_-]*$"}},["name","role","voice"]);
+const formatSchema = obj({
+  kind:choice(["read_aloud","discussion"]),enabled:bool,prompt:str(8000),hosts:array(hostSchema,3,1),
+  section_order:array(str(100,1),40,0,true),coverage_target:num(1,100),
+},["kind","enabled","prompt","hosts","section_order","coverage_target"]);
+export const audioSchema = obj({formats:array(formatSchema,2,2),pronunciations:pronunciationSchema},["formats","pronunciations"]);
+export const editionSchema = obj({audio:audioSchema,key:slug,label:str(160,1),enabled:bool,schedule:nullable(scheduleSchema),email_enabled:bool,period_mode:choice(["default","since_last_run"]),deduplicate:bool,model:nullable(str(200,1))},["key","label"]);
 const time = choice(["1d","1w","ytd","5y"]);
 const selection = choice(["shared", "explicit"]);
 export const weatherSchema = obj({selection,locations:array(obj({id:str(128,1),city:str(160,1),lat:num(-90,90,"number"),lon:num(-180,180,"number"),

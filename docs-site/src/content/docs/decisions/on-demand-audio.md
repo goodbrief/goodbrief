@@ -7,7 +7,7 @@ A reader may use email for most editions and want audio for only one. Automatica
 
 ## Decision
 
-Request audio from an existing recap, store the generated recording and make it available to the private podcast feed.
+Request a format from an existing recap. Verify every spoken turn before saving the episode to the private feed. Each format has its own generation lock and enclosure.
 
 ## Consequences
 

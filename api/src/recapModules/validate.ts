@@ -1,7 +1,9 @@
+import { databaseText } from "../lib/controlCharacters.js";
+import { defaultAudio, type EditionAudio, type Pronunciation } from "../recapAudio/config.js";
 import { marketWatchlistError } from "../lib/marketSettings.js";
 import { validateTemplate } from "./template.js";
 import { validateControl, uuid, type Schema as ControlSchema } from "../lib/mcpControlSchema.js";
-import { compatible, editionSchema, moduleSchema, selectorSchema, weatherSchema, marketSchema, type Schema } from "./registry.js";
+import { audioSchema, pronunciationSchema, compatible, editionSchema, moduleSchema, selectorSchema, weatherSchema, marketSchema, type Schema } from "./registry.js";
 import { allowedRecordPath, validatePredicate } from "./predicate.js";
 import { invalid, kinds, type Actor, type EditionInput, type ModuleInput, type ImageSelector, type WidgetConfig } from "./types.js";
 
@@ -12,9 +14,35 @@ export function checkId(value:unknown) { check(value,uuid); }
 export function checkActor(value:unknown):asserts value is Actor {
   if(typeof value!=="string"||! /^(?:ui|migration|rollback|mcp:[A-Za-z0-9._:-]{1,150})$/.test(value)) invalid("Invalid revision actor");
 }
+export function validatePronunciations(entries: unknown): asserts entries is Pronunciation[] {
+  checkWithPredicates(entries, pronunciationSchema);
+  const seen = new Set<string>();
+  for (const {token, spoken} of entries as Pronunciation[]) {
+    if (seen.has(token) || /^(?:[$£€₹]\d|\d+(?:[bBmMkKtT]|[bBmMtT][nN])$)/.test(token) || !/^[\p{L}\d@.$€£₹&_/–—-]+$/u.test(token) || !/[\p{L}$€£₹]/u.test(token) ||
+        !/^[\p{L}][\p{L}\p{M} '’-]*$/u.test(spoken) || spoken.trim() !== spoken)
+      invalid("Use unique pronunciation tokens and spoken words only");
+    seen.add(token);
+  }
+}
+export function validateAudio(audio: unknown): asserts audio is EditionAudio {
+  checkWithPredicates(audio, audioSchema);
+  const {formats, pronunciations} = audio as EditionAudio;
+  validatePronunciations(pronunciations);
+  if (new Set(formats.map(f => f.kind)).size !== formats.length) invalid("Use one format of each kind");
+  for (const f of formats) {
+    const discussion = f.kind === "discussion";
+    if (f.hosts.length !== (discussion ? 3 : 1) || new Set(f.hosts.map(h => h.name.trim().toLowerCase())).size !== f.hosts.length ||
+        f.hosts.some(h => !h.name.trim() || h.name !== h.name.trim() || !h.role.trim() || (discussion && !h.voice)) ||
+        (discussion ? !f.prompt.trim() : f.coverage_target !== 100 || f.prompt.length > 300) ||
+        f.section_order.some(s => !s.trim() || s !== s.trim()) || ![f.prompt,...f.section_order,...f.hosts.flatMap(h=>[h.name,h.role])].every(databaseText))
+      invalid("Check host names, roles, voices, prompt, section order and coverage");
+  }
+}
 export function validateEdition(value:unknown):Required<EditionInput> {
   checkWithPredicates(value,editionSchema);
-  return {enabled:true,schedule:null,email_enabled:false,period_mode:"default",deduplicate:false,model:null,...value as EditionInput};
+  const input = value as EditionInput;
+  if (input.audio !== undefined) validateAudio(input.audio);
+  return {audio:defaultAudio(input.key,input.label,input.schedule),enabled:true,schedule:null,email_enabled:false,period_mode:"default",deduplicate:false,model:null,...value as EditionInput};
 }
 function validateSelector(selector: ImageSelector, renderer?: string) {
   checkWithPredicates(selector, selectorSchema);

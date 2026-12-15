@@ -80,7 +80,7 @@ Generate a test/custom recap using saved settings and locks. Tests may send a la
 
 ## generate_recap_audio
 
-Generate audio for an owned recap with the saved voice/model. Uses the normal ownership check and generation lock. May consume paid quota. Inspect the recap before retrying after a timeout.
+Generate and verify one enabled format for an owned recap. May consume script, speech and transcription quota. Inspect list_recaps before retrying.
 
 **Discovery grants** `ai_actions`
 
@@ -97,10 +97,18 @@ Generate audio for an owned recap with the saved voice/model. Uses the normal ow
       "type": "string",
       "maxLength": 36,
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "read_aloud",
+        "discussion"
+      ]
     }
   },
   "required": [
-    "recap_id"
+    "recap_id",
+    "kind"
   ],
   "additionalProperties": false
 }
@@ -108,7 +116,7 @@ Generate audio for an owned recap with the saved voice/model. Uses the normal ow
 
 </details>
 
-<!-- Discovery fingerprint: 04656bfbb57e1b71e7534beea038362fc5d7dd732157dab5748b2ead5097581f -->
+<!-- Discovery fingerprint: 61a797ab41e9ca857ca97da13a74ad92fefc7874f1151a6587b95c5b3d1b0aaa -->
 
 ## process_podcast_episode
 

@@ -1,0 +1,9 @@
+# Upgrade recap audio formats
+
+Fresh databases use [the schema baseline](../../dev/schema.sql). For an existing database, take a backup and drain recap, audio and settings traffic, including any in-flight speech requests. Keep writers stopped until the API and reader use the same schema and request contract. The upgrade takes an exclusive lock on digests and copies the audio metadata in one transaction. Allow time for the copy and validation. A busy lock aborts after two seconds.
+
+Run [the upgrade](recap-audio-formats.up.sql) with a schema owner that can create tables and indexes in public, using a PostgreSQL client configured to stop on errors. Confirm the runtime role has SELECT, INSERT and UPDATE on the new table through the owner’s [default grants](../roles.sql). Verify the count of read-aloud rows with a non-null audio URL against the pre-upgrade count. The migration checks each recording’s ID, reference, size, duration and lease before retiring the copied columns. No object, feed token, signature algorithm, email placeholder or search function changes.
+
+The new table belongs to its parent digest and cascades on deletion. The read-aloud episode keeps the digest ID as its GUID and enclosure identity. A discussion has an independent ID. Existing editions without audio settings use the same seeds as new editions. Owner-wide dictionary revisions have no edition ID.
+
+For rollback, drain traffic again and run [the downgrade](recap-audio-formats.down.sql) before restoring the previous application. It reconstructs the four previous columns from read-aloud rows. Keep the additive tables, fields and revisions in place so a later upgrade preserves discussion recordings and settings. The previous application cannot serve discussions or edit audio settings. Keep recap configuration writes and revision rollback paused while on that version. Reapply the upgrade before resuming the new application.

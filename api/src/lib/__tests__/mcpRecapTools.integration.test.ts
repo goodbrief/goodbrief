@@ -1,12 +1,14 @@
+import { TtsInputBudgetError } from "../ttsAudio.js";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 import { createEdition } from "../../recapModules/index.js";
 import { hashOpaque } from "../mcpAuth.js";
 import { mcpRoutes } from "../../routes/mcp.js";
 
-const state = vi.hoisted(() => ({ db: null as Pool, generate: vi.fn() }));
+const state = vi.hoisted(() => ({ db: null as Pool, generate: vi.fn(), episode:vi.fn() }));
+vi.mock("../tts.js",()=>({generateEpisode:state.episode}));
 vi.mock("../db.js", () => ({
   getPool: () => state.db,
   query: (sql: string, params: unknown[]) => state.db.query(sql, params),
@@ -51,6 +53,7 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
       [hashOpaque(access), hashOpaque(randomUUID()), hashOpaque(settingsOnlyAccess), hashOpaque(randomUUID())]);
   });
 
+  beforeEach(async()=>{await state.db.query("TRUNCATE mcp_usage");}); // Independent call windows in the disposable fixture.
   it("edits, previews a draft with real matches, and rolls back with the authenticated client recorded", async () => {
     const { settings } = await call("get_user_settings");
     expect(settings.recap_output_language).toBe("en");
@@ -130,6 +133,55 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
       expect(denied.isError, name).toBe(true);
       expect(denied.content[0].text, name).toBe("Missing write permission: ai_actions");
     }
+  });
+
+  it("requires a format through MCP and surfaces a refused turn without storage or private text",async()=>{
+    const recap_id=randomUUID();
+    await state.db.query("INSERT INTO digests(id,user_id,content,period_start,period_end) VALUES($1,'fixture-owner','Example.',now(),now())",[recap_id]);
+    for(const args of [{recap_id},{recap_id,kind:"other"},{recap_id,kind:"read_aloud",user_id:"fixture-other"}]){
+      expect((await result("generate_recap_audio",args)).isError).toBe(true);
+    }
+    expect(state.episode).not.toHaveBeenCalled();
+    const args={recap_id,kind:"read_aloud"};
+    state.episode.mockRejectedValueOnce(new TtsInputBudgetError("turn 4 failed verification (inconclusive)."));
+    expect((await result("generate_recap_audio",args)).content[0].text).toContain("turn 4");
+    const saved=(await call("list_recaps")).recaps.find(r=>r.id===recap_id);
+    expect(saved.recordings[0].failure).toContain("turn 4");
+    expect(saved.recordings[0]).not.toHaveProperty("audio_url");
+    state.episode.mockResolvedValueOnce({audioUrl:"private.wav",durationSeconds:60,fileSize:900});
+    expect(await call("generate_recap_audio",args)).toMatchObject({kind:"read_aloud",ready:true});
+    expect(await call("generate_recap_audio",args)).toMatchObject({already_existed:true});
+    expect(state.episode).toHaveBeenCalledTimes(2);
+  });
+
+  it("versions formats and both pronunciation layers with closed, AI-gated writes", async()=>{
+    const edition=await call("create_recap_edition",{key:"weekly_startups",label:"Weekly startups"});
+    const {audio,id:edition_id,version:expected_version}=edition;
+    const discussion=audio.formats[1];
+    expect(discussion.hosts.map(h=>h.voice)).toEqual(["Kore","Charon","Gacrux"]);
+    expect(discussion.enabled).toBe(true);
+    discussion.prompt="Ask short follow-up questions.";
+    audio.pronunciations=[{token:"Test42",spoken:"Test forty two"}];
+    const args={edition_id,expected_version,audio};
+    expect((await result("update_recap_edition",args,settingsOnlyAccess)).isError).toBe(true);
+    for(const patch of [{coverage_target:101},{prompt:" "},{hosts:discussion.hosts.slice(0,2)},
+        {hosts:discussion.hosts.map(h=>({...h,name:"Same"}))},{enabled:"true"},{key:"unexpected"}]){
+      const bad=await result("update_recap_edition",{...args,audio:{...audio,formats:[audio.formats[0],{...discussion,...patch}]}});
+      expect(bad.structuredContent.code).toBe("validation");
+    }
+    expect((await call("recap_update_edition",args)).audio).toEqual(audio);
+    expect((await result("update_recap_edition",args)).structuredContent.code).toBe("conflict");
+    const saved=await call("get_recap_dictionary");
+    const update={expected_version:saved.version,entries:[...saved.entries,{token:"Test42",spoken:"Test four two"}]};
+    expect((await result("update_recap_dictionary",update,settingsOnlyAccess)).isError).toBe(true);
+    for(const entry of [{token:"Test42",spoken:"again"},{token:"other",spoken:"$30"},{token:"other",spoken:"safe",owner:"other"}]){
+      expect((await result("update_recap_dictionary",{...update,entries:[...update.entries,entry]})).structuredContent.code).toBe("validation");
+    }
+    expect((await call("recap_update_dictionary",update)).version).toBe(saved.version+1);
+    expect((await result("update_recap_dictionary",update)).structuredContent.code).toBe("conflict");
+    const rev=(await call("list_recap_revisions")).revisions.find(r=>r.action==="dictionary");
+    await call("rollback_recap_revision",{revision_id:rev.id});
+    expect(await call("recap_get_dictionary")).toEqual({...saved,version:saved.version+2});
   });
 
   it("returns HTTP-equivalent validation, not_found, conflict and capacity codes through JSON-RPC", async () => {

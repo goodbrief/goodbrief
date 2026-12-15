@@ -14,12 +14,12 @@ const write = new Set(["settings"]);
 const writeAi = new Set(["settings", "ai_actions"]);
 const aiOnly = new Set(["ai_actions"]);
 const none = new Set<string>();
-const configReads = ["list_recap_module_types", "list_recap_editions", "get_recap_edition", "list_recap_modules",
+const configReads = ["get_recap_dictionary", "list_recap_module_types", "list_recap_editions", "get_recap_edition", "list_recap_modules",
   "get_recap_module", "list_recap_revisions"];
 const settingsOnlyWrites = ["create_recap_edition", "update_recap_edition", "delete_recap_edition",
   "create_recap_module", "update_recap_module", "reorder_recap_modules", "set_recap_module_enabled",
   "delete_recap_module", "bind_recap_module_inputs", "set_recap_module_image_selector"];
-const aiWrites = ["set_recap_module_prompt", "rollback_recap_revision"];
+const aiWrites = ["update_recap_dictionary", "set_recap_module_prompt", "rollback_recap_revision"];
 const writes = [...settingsOnlyWrites, ...aiWrites];
 
 describe("recap tool grants", () => {

@@ -1,5 +1,5 @@
 import * as recap from "../recapModules/index.js";
-import { bindingSchema, editionSchema, moduleSchema, selectorSchema, type Schema } from "../recapModules/registry.js";
+import { bindingSchema, editionSchema, pronunciationSchema, moduleSchema, selectorSchema, type Schema } from "../recapModules/registry.js";
 import { uuid as controlUuid, validateControl, type Schema as ControlSchema } from "./mcpControlSchema.js";
 import type { McpScope, McpWritePermission } from "./mcpAuth.js";
 import type { ToolDefinition } from "./mcpTools.js";
@@ -20,7 +20,7 @@ const uuid = { type: "string", pattern: controlUuid.pattern, maxLength: controlU
 const module = { module_id: uuid };
 const predicateDefs = recap.listModuleTypes()[0].schema.$defs;
 
-const editionAiFields = ["model", "schedule", "enabled", "email_enabled", "period_mode"] as const;
+const editionAiFields = ["audio", "model", "schedule", "enabled", "email_enabled", "period_mode"] as const;
 
 function hasEditionAiField(args: Args): boolean {
   return editionAiFields.some(field => Object.hasOwn(args, field) && args[field] !== undefined);
@@ -61,13 +61,18 @@ function register(
 
 register("list_recap_module_types", false, "List module kinds, renderers, schemas and limits. Custom entries describe declarative Custom and registered Custom code.", obj({}),
   () => ({ types: recap.listModuleTypes() }));
+register("get_recap_dictionary", false, "Read your versioned pronunciation dictionary. Edition audio.pronunciations override matching tokens.", obj({}),
+  owner => recap.getDictionary(owner));
+register("update_recap_dictionary", true, "Replace your global pronunciation dictionary at its current version. Requires settings and ai_actions.",
+  obj({ entries: pronunciationSchema, expected_version: version }, ["entries","expected_version"]),
+  (owner, a, actor) => recap.updateDictionary(owner, a as Parameters<typeof recap.updateDictionary>[1], actor), {aiActions:true});
 register("list_recap_editions", false, "List your configured recap editions.", obj({}),
   async owner => ({ editions: await recap.listEditions(owner) }));
-register("get_recap_edition", false, "Read an edition by UUID or key, including its current version.", obj(edition, ["edition_id"]),
+register("get_recap_edition", false, "Read an edition by UUID or key, including audio formats, pronunciation overrides and current version.", obj(edition, ["edition_id"]),
   (owner, a) => recap.getEdition(owner, a.edition_id as string));
-register("create_recap_edition", true, "Create an edition with a unique key and optional schedule and delivery settings. Setting model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.", editionSchema,
+register("create_recap_edition", true, "Create an edition with a unique key and optional schedule and delivery settings. Setting audio, model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.", editionSchema,
   (owner, a, actor) => recap.createEdition(owner, a as unknown as recap.EditionInput, actor), { aiActions: hasEditionAiField });
-register("update_recap_edition", true, "Patch supplied edition fields at the version returned by get_recap_edition. Changing model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.",
+register("update_recap_edition", true, "Patch supplied edition fields at the version returned by get_recap_edition. Changing audio, model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.",
   obj({ ...editionSchema.properties, ...edition, expected_version: version }, ["edition_id", "expected_version"]),
   (owner, { edition_id, expected_version, ...patch }, actor) => recap.updateEdition(owner, edition_id as string, patch, expected_version as number, actor), { aiActions: hasEditionAiField });
 register("delete_recap_edition", true, "Remove an edition and its modules. Disable the final edition to pause it. The returned deletion revision can restore an edition.", obj(edition, ["edition_id"]),

@@ -10,7 +10,8 @@ import { assertDigestRunSucceeded,digestRunIsPending } from "@/lib/api";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Sunrise, Sunset, RefreshCw, Sparkles, ExternalLink, Search, MessageSquareText, Youtube, Headphones, Check, Loader2, ChevronDown, Link as LinkIcon } from "lucide-react";
 import { http } from "@/lib/http";
-import { reconcileRecapAudio } from "@/lib/recapAudio";
+import { Button } from "@/components/ui/button";
+import { reconcileRecapAudio, type RecapAudioStatus } from "@/lib/recapAudio";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
@@ -155,8 +156,7 @@ interface DigestRow {
   article_count: number;
   created_at: string;
   custom_prompt?: string;
-  audio_url?: string;
-  audio_generation_in_progress?: boolean;
+  audio?: RecapAudioStatus[];
   read_at?: string;
 }
 
@@ -170,8 +170,7 @@ interface Digest {
   articleCount: number;
   createdAt: string;
   customPrompt?: string | null;
-  audioUrl?: string | null;
-  audioInProgress?: boolean;
+  audio: RecapAudioStatus[];
   readAt: string | null;
 }
 
@@ -453,11 +452,12 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
     audioRequests.current.clear();
   }, []);
 
-  const generatePodcastEpisode = useCallback(async (digestId: string, opts?: { fromDeepLink?: boolean; observeOnly?: boolean }) => {
-    if (audioRequests.current.has(digestId)) return;
+  const generatePodcastEpisode = useCallback(async (digestId: string, format: RecapAudioStatus["kind"], opts?: { fromDeepLink?: boolean; observeOnly?: boolean }) => {
+    const key = digestId + "/" + format;
+    if (audioRequests.current.has(key)) return;
     const controller = new AbortController();
-    audioRequests.current.set(digestId, controller);
-    setGeneratingAudioFor((prev) => new Set(prev).add(digestId));
+    audioRequests.current.set(key, controller);
+    setGeneratingAudioFor((prev) => new Set(prev).add(key));
     // Immediate feedback so the user knows something is happening — especially when arriving
     // via an email deep link and the digest entry might be off-screen.
     if (!opts?.observeOnly) toast({
@@ -483,13 +483,14 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
       tryScroll();
     }
     try {
-      const result = await reconcileRecapAudio(digestId, { start: !opts?.observeOnly, signal: controller.signal });
+      const result = await reconcileRecapAudio(digestId, { kind: format, start: !opts?.observeOnly, signal: controller.signal });
       if (controller.signal.aborted) return;
       setDigests((prev) => prev.map((d) => d.id === digestId
-        ? { ...d, audioInProgress: false, ...(result.state === "ready" ? { audioUrl: result.audioUrl } : {}) } : d));
+        ? { ...d, audio: d.audio.map(item => item.kind === format ? { ...item, in_progress:false,
+            ready:item.ready || result.state === "ready", failure:result.state === "failed" ? result.message : undefined } : item) } : d));
       setAudioNeedsCheck((prev) => {
         const next = new Set(prev);
-        if (result.state === "unconfirmed") next.add(digestId); else next.delete(digestId);
+        if (result.state === "unconfirmed") next.add(key); else next.delete(key);
         return next;
       });
       if (result.state === "ready") toast({ title: "🎧 Podcast episode ready", description: "Find this recap in your podcast app.", duration: 6000 });
@@ -497,10 +498,10 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
       else if (result.state === "idle") toast({ title: "No active audio generation", description: "No saved episode was found. You can explicitly start generation again." });
       else toast({ title: "Audio status not yet confirmed", description: "The episode may still finish. Check its status here or in your podcast feed; no duplicate generation was started." });
     } finally {
-      if (audioRequests.current.get(digestId) === controller) audioRequests.current.delete(digestId);
+      if (audioRequests.current.get(key) === controller) audioRequests.current.delete(key);
       if (!controller.signal.aborted) setGeneratingAudioFor((prev) => {
           const next = new Set(prev);
-          next.delete(digestId);
+          next.delete(key);
           return next;
         });
     }
@@ -516,8 +517,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
     articleCount: d.article_count,
     createdAt: d.created_at,
     customPrompt: d.custom_prompt || null,
-    audioUrl: d.audio_url || null,
-    audioInProgress: d.audio_generation_in_progress === true,
+    audio: d.audio ?? [],
     readAt: (savedRead.current.get(d.id)?.version ?? 0) > requestReadVersion ? savedRead.current.get(d.id)!.readAt : d.read_at || null,
   });
 
@@ -573,14 +573,16 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
   // Resume existing work on reopening the page without issuing another POST.
   useEffect(() => {
     for (const digest of digests) {
-      if (!digest.audioUrl && digest.audioInProgress) void generatePodcastEpisode(digest.id, { observeOnly: true });
+      for (const item of digest.audio) if (!item.ready && item.in_progress)
+        void generatePodcastEpisode(digest.id, item.kind, { observeOnly: true });
     }
   }, [digests, generatePodcastEpisode]);
 
   useEffect(() => {
     const resume = () => {
       if (document.visibilityState === "hidden") return;
-      for (const id of audioNeedsCheck) void generatePodcastEpisode(id, { observeOnly: true });
+      for (const digest of digests) for (const item of digest.audio)
+        if (audioNeedsCheck.has(digest.id + "/" + item.kind)) void generatePodcastEpisode(digest.id, item.kind, { observeOnly: true });
     };
     window.addEventListener("online", resume);
     window.addEventListener("focus", resume);
@@ -590,7 +592,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [audioNeedsCheck, generatePodcastEpisode]);
+  }, [digests, audioNeedsCheck, generatePodcastEpisode]);
 
   useEffect(() => {
     if (loading || !hasMore || digestId) return;
@@ -614,7 +616,7 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
   }, [digests, digestId]);
 
   // Auto-trigger podcast generation from URL params (?digest=<id>&action=generate-podcast)
-  // Used by the "Generate podcast episode" button in digest emails.
+  // The Listen link in recap emails targets read-aloud only.
   useEffect(() => {
     if (digests.length === 0) return;
     if (action !== "generate-podcast") return;
@@ -622,7 +624,8 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
     const digest = digests.find((d) => d.id === digestId);
     if (!digest) return;
     setAction(null); // consume action, keep the reusable recap destination
-    if (!digest.audioUrl) generatePodcastEpisode(digestId, { fromDeepLink: true, observeOnly: digest.audioInProgress });
+    const narration = digest.audio.find(item => item.kind === "read_aloud");
+    if (narration && !narration.ready) generatePodcastEpisode(digestId, narration.kind, { fromDeepLink: true, observeOnly: narration.in_progress });
   }, [digests, generatePodcastEpisode, action, digestId, setAction]);
 
   const generateCustomRecap = async (request: CustomRecapRequest): Promise<boolean> => {
@@ -862,29 +865,26 @@ export default function WhatsNew({ onOpenArticle }: { onOpenArticle?: (id: strin
 
                 </div> : <p className="line-clamp-3 max-w-[110ch] text-sm leading-relaxed text-article-excerpt"><RichText text={recapPreview(digest.data.text)} refs={digest.data.refs} onOpenArticle={onOpenArticle}/></p>}
 
-                {/* Generate podcast episode button */}
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   {!digestId && <button onClick={()=>toggleExpanded(digest)} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" aria-expanded={isExpanded(digest.id)}><ChevronDown className={`h-3.5 w-3.5 ${isExpanded(digest.id)?"rotate-180":""}`}/>{isExpanded(digest.id)?"Collapse":"Read recap"}</button>}
                   <button onClick={()=>toggleRead(digest)} disabled={savingRead.has(digest.id)} aria-label={`${digest.readAt ? "Mark unread" : "Mark read"}: ${recapTitle(digest)}`} className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50">{savingRead.has(digest.id) ? "Saving…" : digest.readAt ? "Mark unread" : "Mark read"}</button>
-                  {digest.audioUrl ? (
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full bg-green-500/10 text-green-700 dark:text-green-400">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Episode in your podcast feed</span>
-                    </div>
-                  ) : generatingAudioFor.has(digest.id) ? (
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full bg-primary/10 text-primary">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Preparing episode / checking saved audio…</span>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => generatePodcastEpisode(digest.id, { observeOnly: audioNeedsCheck.has(digest.id) })}
-                      className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-full border border-border hover:bg-primary/10 hover:text-primary hover:border-primary/30 transition-colors"
-                    >
-                      <Headphones className="w-3.5 h-3.5" />
-                      <span>{audioNeedsCheck.has(digest.id) ? "Check audio status" : "Generate podcast episode"}</span>
-                    </button>
-                  )}
+                  {digest.audio.map(item => {
+                    const key = digest.id + "/" + item.kind;
+                    const label = item.kind === "read_aloud" ? "read-aloud" : "discussion";
+                    const checking = audioNeedsCheck.has(key);
+                    const pending = generatingAudioFor.has(key) || item.in_progress;
+                    if (item.ready) return <span key={key} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Check className="w-3.5 h-3.5" />{label === "discussion" ? "Discussion" : "Read-aloud"} in your podcast feed
+                    </span>;
+                    return <div key={key}>
+                      <Button variant="outline" size="sm" disabled={pending}
+                        onClick={() => generatePodcastEpisode(digest.id, item.kind, { observeOnly: checking })}>
+                        {pending ? <Loader2 className="animate-spin" /> : <Headphones />}
+                        {pending ? `Preparing ${label}…` : checking ? `Check ${label} status` : `Generate ${label} episode`}
+                      </Button>
+                      {!pending && item.failure && <p role="alert" className="text-sm text-destructive">{item.failure}</p>}
+                    </div>;
+                  })}
                 </div>
               </div>
             ))}

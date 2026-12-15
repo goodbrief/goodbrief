@@ -9,6 +9,17 @@ New profiles start with daily morning and evening editions at 07:00 and 17:00 in
 
 A migrated section can explicitly include its selected feeds when their source type is off. This binding still respects feed participation and the requested source types of a one-off recap.
 
+## Podcast formats
+
+Open **Recaps → Editions → Edit edition → Podcast formats and pronunciation**. Enable each format you want to generate from saved recaps. Saving a setting never orders a recording. Use **Version history** to undo an edition edit. Disabling a format leaves saved audio available.
+
+- **Read-aloud** reads the complete recap. Leave the voice blank to use the saved speech preference. A delivery style requires a compatible Gemini 3.8 speech model.
+- **Discussion** starts enabled for weekly startup editions. The default panel uses Kore, Charon and Gacrux. Set three distinct speaker names, roles and voice IDs supported by the selected provider, then edit the discussion prompt. The default target is 85% of sections and items. The script check estimates item coverage from shared terms and checks figures against the cited section. A separate model review checks claims and attribution.
+- Enter heading fragments in priority order, one per line. Unmatched sections keep their relative order. The startup discussion starts with pre-seed, seed, Series A and Series B.
+- **Recaps → Editions → Pronunciation dictionary** edits your defaults for all editions. Enter one case-sensitive token and spoken form per line, for example `GMV = G M V`. Keep currency and unit entries when editing. Set a matching token under **Pronunciation overrides for this edition** to change it locally. Each dictionary save has its own version and rollback history.
+
+[Generate and verify a recording](/delivery/podcast-feed/) · [Edit audio with MCP](/mcp/recap-tools/#podcast-audio)
+
 ## Choose a section
 
 | Kind | Renderers | When to use it |
@@ -84,7 +95,7 @@ Arbitrary user code has no execution path. A future design could run WASM inside
 
 ## Try an edit through MCP
 
-1. Connect with `settings:read` (plus `articles:read` for preview) to inspect and the `settings` edit category to save, plus `ai_actions` when setting edition schedule, delivery, enabled or model fields, editing module prompt snippets or rolling back revisions. Call `list_recap_module_types` with `{}`. Use `create_recap_edition` with `{"key":"sample_digest","label":"Sample digest","enabled":false}` to prepare an unscheduled example.
+1. Connect with `settings:read` (plus `articles:read` for preview) to inspect and the `settings` edit category to save, plus `ai_actions` when setting edition audio, schedule, delivery, enabled or model fields, editing module prompt snippets or rolling back revisions. Call `list_recap_module_types` with `{}`. Use `create_recap_edition` with `{"key":"sample_digest","label":"Sample digest","enabled":false}` to prepare an unscheduled example.
 2. Call `create_recap_module` with the returned `edition_id`, `"key":"main"`, `"title":"Briefing"`, `"kind":"prose"`, `"renderer":"prose_sections"`, `"always_include":true` and `"prompt_snippet":"Group the news by theme."`. Keep its returned ID and version.
 3. Call `preview_recap_edition` with the edition ID and a full `draft` containing the edition's editable fields and the ordered module inputs. Change the draft snippet to “Lead with the newest finding.” Omit stored IDs, timestamps and versions from draft objects. Inspect `system_prompt`, `user_message_preview`, `prompt_diff_vs_saved`, module match counts, sample titles and `rendered_widgets`. Preview uses the previous 24 hours by default or a start/end window up to 31 days. It performs no generation, delivery or configuration write.
 4. Save the reviewed wording with `update_recap_module`, passing `module_id`, `expected_version` and `prompt_snippet`. On a conflict, fetch the module again and review the newer changes before retrying.

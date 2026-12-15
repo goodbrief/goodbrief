@@ -42,11 +42,13 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       CREATE TABLE profiles(user_id text PRIMARY KEY,podcast_feed_token text,preferences jsonb,approved boolean DEFAULT true);
       CREATE TABLE mcp_oauth_codes(user_id text, used_at timestamptz);
       CREATE TABLE mcp_oauth_tokens(user_id text, revoked_at timestamptz);
-      CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,audio_url text,
-        audio_duration_seconds int,audio_file_size int,content text);
+      CREATE TABLE digests(id text PRIMARY KEY,user_id text,digest_type text,created_at timestamptz,content text);
+      CREATE TABLE recap_audio(id text PRIMARY KEY,digest_id text,kind text,audio_url text,duration_seconds int,file_size int);
       INSERT INTO profiles VALUES('alice','${alice}'),('bob','${bob}');
-      INSERT INTO digests VALUES('${first}','alice','morning','2026-03-08T04:30:00Z','https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav',90,100,'{}'),
-        ('${second}','bob','evening',now(),'gs://goodbrief-podcast/bob/episode.mp3',60,200,'{}');`);
+      INSERT INTO digests VALUES('${first}','alice','morning','2026-03-08T04:30:00Z','{}'),
+        ('${second}','bob','evening',now(),'{}');
+      INSERT INTO recap_audio VALUES('${first}','${first}','read_aloud','https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav',90,100),
+        ('${second}','${second}','read_aloud','gs://goodbrief-podcast/bob/episode.mp3',60,200);`);
     state.lookup.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows[0] || null);
     state.rows.mockImplementation(async (sql, args) => (await state.pool.query(sql, args)).rows);
   });
@@ -169,12 +171,12 @@ describe.skipIf(!database)("Personal podcast RSS behind the edge proxy", () => {
       expect((await app.request(enclosure!.replace(first, second), { headers: edge })).status).toBe(404);
       expect(state.sign).not.toHaveBeenCalled();
 
-      await state.pool.query("UPDATE digests SET audio_url=$1 WHERE id=$2", ["gs://goodbrief-podcast/bob/episode.wav", first]);
+      await state.pool.query("UPDATE recap_audio SET audio_url=$1 WHERE id=$2", ["gs://goodbrief-podcast/bob/episode.wav", first]);
       try {
         expect((await app.request(enclosure!, { headers: edge })).status).toBe(404);
         expect(state.sign).not.toHaveBeenCalled();
       } finally {
-        await state.pool.query("UPDATE digests SET audio_url=$1 WHERE id=$2", ["https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav", first]);
+        await state.pool.query("UPDATE recap_audio SET audio_url=$1 WHERE id=$2", ["https://storage.googleapis.com/goodbrief-podcast/alice/episode.wav", first]);
       }
 
       state.sign.mockRejectedValueOnce(new Error(`signing detail ${signedUrl}`));

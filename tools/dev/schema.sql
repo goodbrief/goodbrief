@@ -656,10 +656,6 @@ CREATE TABLE public.digests (
     article_count integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     custom_prompt text,
-    audio_url text,
-    audio_duration_seconds integer,
-    audio_file_size integer,
-    audio_generation_started_at timestamp with time zone,
     read_at timestamp with time zone
 );
 
@@ -3220,7 +3216,7 @@ CREATE TABLE public.recap_editions (
     user_id text NOT NULL REFERENCES public.profiles(user_id) ON DELETE CASCADE,
     key text NOT NULL, label text NOT NULL, enabled boolean NOT NULL,
     schedule jsonb, email_enabled boolean NOT NULL, period_mode text NOT NULL,
-    deduplicate boolean NOT NULL, model text, version integer NOT NULL DEFAULT 1,
+    deduplicate boolean NOT NULL, model text, audio jsonb, version integer NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, key), UNIQUE (user_id, id)
 );
@@ -3237,12 +3233,24 @@ CREATE TABLE public.recap_modules (
 CREATE INDEX recap_modules_owner_order ON public.recap_modules(user_id, edition_id, position, id);
 CREATE TABLE public.recap_module_revisions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL REFERENCES public.profiles(user_id) ON DELETE CASCADE,
-    edition_id uuid NOT NULL, module_id uuid, action text NOT NULL, before jsonb, after jsonb,
+    edition_id uuid, module_id uuid, action text NOT NULL, before jsonb, after jsonb,
     actor text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX recap_revisions_owner ON public.recap_module_revisions(user_id, created_at DESC, id DESC);
 CREATE INDEX recap_revisions_edition ON public.recap_module_revisions(user_id, edition_id, created_at DESC, id DESC);
 CREATE INDEX recap_revisions_module ON public.recap_module_revisions(user_id, module_id, created_at DESC, id DESC);
+CREATE INDEX recap_dictionary_version ON public.recap_module_revisions
+    (user_id, ((after->>'version')::integer) DESC) WHERE edition_id IS NULL;
+
+CREATE TABLE public.recap_audio (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    digest_id uuid NOT NULL REFERENCES public.digests(id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('read_aloud', 'discussion')),
+    audio_url text, duration_seconds integer, file_size integer,
+    started_at timestamptz, failure text,
+    UNIQUE (digest_id, kind)
+);
+
 ALTER TABLE public.digests ADD COLUMN modules_snapshot jsonb;
 -- End recap module migration.
 

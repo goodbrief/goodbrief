@@ -1,3 +1,4 @@
+import { audioStatusSql } from "../recapAudio/episodes.js";
 import { allFieldsCompatible, latestIssueRecord, listingRecordParents, recordFields } from "../adapterEngine/listingHistory.js";
 import { bindingParents, recordArticleGuard, recordParents } from "../adapterEngine/persistence.js";
 import { recordFilterSql } from "../adapterEngine/recordSearch.js";
@@ -394,7 +395,7 @@ export async function executeReadTool(userId: string, scopes: Set<string>, name:
     extra.settings_note = "Per-source recap controls are also subject to the user's global recap filters. processing_settings contains stored overrides; omitted fields use application/user defaults.";
   } else if (name === "list_recaps") {
     sql = `SELECT id,digest_type,left(content,1200) AS content,length(content)>1200 AS content_truncated,
-      period_start,period_end,article_count,created_at,read_at,is_test,jsonb_build_array(-${epoch("created_at")},id) AS _cursor
+      period_start,period_end,article_count,created_at,read_at,is_test,${audioStatusSql},jsonb_build_array(-${epoch("created_at")},id) AS _cursor
       FROM digests WHERE user_id=$1`;
     key = "recaps";
   } else if (name === "list_stories") {

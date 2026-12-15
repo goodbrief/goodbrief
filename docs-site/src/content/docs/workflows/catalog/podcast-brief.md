@@ -15,7 +15,7 @@ Episode switch and email, per-show summary instructions, account language, model
 
 ## From an MCP client
 
-`process_podcast_episode` drives the podcast-specific path. `list_recaps`, `fetch`, `generate_recap_audio` retrieve or narrate the saved result. See the [tool reference](/mcp/tools/) for arguments and permissions.
+`process_podcast_episode` drives the podcast-specific path. Use `list_recaps` and `fetch` to retrieve the saved result. To narrate it, call `generate_recap_audio` with `recap_id` and `"kind":"read_aloud"`. See the [tool reference](/mcp/tools/) for arguments and permissions.
 
 ## Try it
 

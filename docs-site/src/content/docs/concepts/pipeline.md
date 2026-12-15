@@ -11,7 +11,7 @@ answer: "GoodBrief saves an owned article when a source delivers an item, then r
 | Readiness | The completed summary can qualify in the window when it became ready. |
 | Selection | Source participation, type and editorial policy decide whether it reaches the writing step. |
 | Publication | The saved edition retains references and coverage details. Open the episode from its citation. |
-| Delivery | Read the edition, enable its email option or explicitly request narration of a saved recap. |
+| Delivery | Read the edition, enable its email option or request a read-aloud or discussion episode for a saved recap. |
 
 A show can also publish its own [Episode Brief](/workflows/catalog/podcast-brief/). That output has its own trigger. [Trace a whole episode to a player](/workflows/catalog/media-to-player/).
 
