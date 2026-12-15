@@ -18,7 +18,7 @@ import { LLMKeyRequiredError } from "../lib/llmCredentials.js";
 import { LLMBudgetError } from "../lib/llmUsage.js";
 import crypto from "node:crypto";
 import { publicPodcastEnclosureUrl, publicPodcastFeedUrl } from "../lib/publicPodcastUrl.js";
-import { recapAudioHeaders, recapAudioMime, recapAudioObject, recapAudioProof, serveRecapAudioObject, verifyRecapAudioProof } from "../lib/recapAudioStorage.js";
+import { recapAudioHeaders, recapAudioMime, recapAudioObject, recapAudioProof, signRecapAudioUrl, verifyRecapAudioProof } from "../lib/recapAudioStorage.js";
 
 export const podcastRoutes = new Hono();
 
@@ -245,7 +245,16 @@ podcastRoutes.on(["GET", "HEAD"], "/audio/:digestId/:proof", async (c) => {
   if (status === "unavailable") return new Response(null, { status: 503, headers: recapAudioHeaders });
   if (status === "inactive") return notFound();
   const key = recapAudioObject(episode.audio_url, episode.user_id);
-  return key ? serveRecapAudioObject(key, c.req.raw) : notFound();
+  if (!key) return notFound();
+  try {
+    const url = await signRecapAudioUrl(key);
+    const headers = new Headers(recapAudioHeaders);
+    headers.set("Location", url);
+    return new Response(null, { status: 302, headers });
+  } catch {
+    console.warn("Recap audio signing failed");
+    return new Response(null, { status: 503, headers: recapAudioHeaders });
+  }
 });
 
 /* ─── RSS Feed (feed capability required) ────────────────────────────────── */
