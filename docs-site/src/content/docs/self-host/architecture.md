@@ -50,7 +50,7 @@ Cloud SQL for PostgreSQL holds account approvals, feeds, articles, recaps and ru
 | Imports and attachments | Staged imports, note and article attachments, and publication originals. |
 | Parser inputs | Temporary PDFs that the API deletes after processing. |
 | Cached images | Source images served through the API’s public image route. |
-| Generated audio | Private recap audio streamed through the API to the reader and podcast clients. |
+| Generated audio | Private recap audio in Cloud Storage; after checking the episode capability, the API redirects podcast clients to a short-lived signed read URL. |
 | Identity backups and recovery | Account directory exports, including write-once copies, and separately encrypted credential-recovery snapshots from Firebase Authentication’s Identity Toolkit API. |
 
 For article attachments, the API checks ownership and issues a short-lived signed upload URL. The client uploads directly to Cloud Storage, then asks the API to validate the bytes and save a private copy. For signed downloads, the API checks ownership before issuing a read URL. Note uploads can also pass through the API. With a Cloud Run service identity, the Storage library uses IAM Service Account Credentials to sign URLs.
