@@ -1,13 +1,11 @@
 # Handoff
 
-Branch `feat/recap-audio-formats-184` is based on `22446e5`. Commit `01a4a67` expands the public global pronunciation seed and upgrade migration for #184 on PR #185.
+Branch `fix/recap-discussion-script-retry` starts at `8a5c616`. Commit `5d427e7` addresses the discussion script failure reported after #184.
 
-Custom discussion settings and pronunciation entries live in PostgreSQL. Unconfigured editions default to read-aloud only; discussion stays disabled until an owner configures a prompt and two to six hosts with voices in Settings or MCP. No edition name or schedule enables discussion automatically.
+Discussion requests now constrain the model to the configured host names, the indices of nonempty input sections and a turn count between the number of hosts and the speech chunk limit. Local validation still checks speaker participation, section order, figures and coverage. A short script reports the minimum turn count. A script with enough turns that omits a host identifies the missing speakers.
 
-Table `recap_pronunciations` seeds generic global currency, unit (including `bps`) and common abbreviation readings (`user_id IS NULL`) identically in `tools/db/seeds/recap-pronunciations.sql` and `tools/db/migrations/recap-audio-formats.up.sql`, overlaid with owner rows and suppressions (`currency`, `unit`, `term`, `handle`). The speech normalizer and transcript checks use only database rows with no code fallback, and account erasure preserves global defaults.
+A completed, parsed script that fails validation gets one corrective request using the same settings and recap. The lease is checked before each request. The correction uses the validation reason. Rejected model text stays out of the prompt. Incomplete responses, malformed JSON and request errors stop generation. An accepted script goes through the existing grounding review before synthesis. Read-aloud follows its existing direct narration path.
 
-See `tools/db/migrations/recap-audio-formats.md` for the reversible migration. No production migration was applied.
+API typecheck, build, startup import and local database suites passed. Offline generation tests exercised both provider request builders, the retry cap, lease loss and the read-aloud path. The podcast format guide and changelog describe the correction. The database format and installation steps are unchanged.
 
-Local typechecks, lint, unit tests, builds, startup smoke, recap contracts, docs build, link checks and privacy/secret scans passed. Cloud PostgreSQL 15 integration suites verified the global seed normalization path, migration upgrade/rollback/re-upgrade, owner overrides, account erasure, enclosures and MCP dictionary tools.
-
-Remaining work: review, merge and operator deployment with owner-specific configuration outside this repo. Live voice quality, latency and cost remain unverified. No blockers.
+The branch is prepared for PR review. Check the PR head for CI status before landing.
