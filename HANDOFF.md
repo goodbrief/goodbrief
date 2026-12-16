@@ -1,9 +1,11 @@
 # Handoff
 
-PR #187 continues on `fix/recap-discussion-script-retry`. Commit `de65227` revises discussion timeouts from the previously green checkpoint `ae398ed`.
+Branch `fix/recap-source-figure-extraction` starts at `208ff3b`. Commit `a722057` separates discussion evidence from speech validation.
 
-The background recap worker has seventy minutes of work time within its seventy-five-minute lease and eighty-minute job timeout. Script generation and its optional validation retry share the time before the grounding and speech reserves. A script can take up to thirty-five minutes. If it uses the full allowance, ten minutes remain for grounding before the twenty-five minutes reserved for sequential synthesis and transcript verification. An earlier script finish gives grounding more time.
+Discussion checks figures from each cited heading and item using the same number, currency and unit expansion as spoken turns. Unspoken abbreviations, symbols and identifiers can stay in the source. An unreadable figure reports the source section and stops before a correction call. Unsafe speech and unsupported figures identify the turn and remain eligible for one script correction. Neither failure reaches synthesis while unresolved.
 
-Standard-model discussions run inside the twenty-five-minute API work budget. They keep ten minutes for speech and reserve ten for review. The first script call retains its three-minute floor within the time left. Read-aloud continues directly to speech verification.
+Discussion and read-aloud now handle common abbreviations, versions, letter-number names, year phrases, times and slash separators. A short pair such as `9/4` reads as “nine slash four” without assuming a date order or fraction. The saved dictionary overrides built-in terms and edition entries take precedence. Unknown acronyms and stray symbols still block speech.
 
-Offline generation tests cover the full script allowance, the grounding cutoff, a shorter retry deadline and both model calls in a standard request. API and frontend typechecks, the offline API suite, lint and documentation checks passed locally. The PR records verification details. Check final-head CI before landing.
+Offline speech, generation and application suites passed with database-dependent checks skipped. The public pronunciation seed retained its readings and figures in a comparison with the base commit. Both workspaces passed typecheck and build. Lint passed with warnings. Documentation, landing page and privacy checks passed locally.
+
+Check final-head CI before the maintainer reviews and merges. Release is separate. The live test after release is a real discussion generation through transcript verification.
