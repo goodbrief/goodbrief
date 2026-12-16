@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
 import { recapAudioProof } from "../lib/recapAudioStorage.js";
+import { speechNormalizer } from "./speech.js";
+import { validatePronunciations } from "../recapModules/validate.js";
 import { podcastRoutes } from "../routes/podcast.js";
 
 const state = vi.hoisted(() => ({ db: null as Pool, sign: vi.fn(async () => "https://storage.example.com/recording") }));
@@ -53,11 +55,15 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
     await db.query(migration("up"));
 
     // Verify generic global dictionary rows were seeded and owner rows survive downgrade + re-upgrade.
-    const seeded = await db.query<{ token: string; category: string }>(
-      "SELECT token, category FROM recap_pronunciations WHERE user_id IS NULL",
+    const seeded = await db.query<{ token: string; spoken: string; category: "currency" | "unit" | "term" | "handle" }>(
+      "SELECT token, spoken, category FROM recap_pronunciations WHERE user_id IS NULL ORDER BY category, token",
     );
-    expect(seeded.rows.length).toBeGreaterThan(0);
-    expect(seeded.rows.every((row) => row.category === "currency" || row.category === "unit")).toBe(true);
+    expect(seeded.rows).toHaveLength(68);
+    expect(seeded.rows.every((row) => ["currency", "unit", "term"].includes(row.category))).toBe(true);
+    expect(() => validatePronunciations(seeded.rows)).not.toThrow();
+    expect(speechNormalizer(seeded.rows)("The CEO of an AI startup in the US led an IPO.")).toBe(
+      "The C E O of an A I startup in the U S led an I P O.",
+    );
     await db.query(
       "INSERT INTO recap_pronunciations (user_id, token, spoken, category) VALUES ('fixture', 'Lab7', 'Lab seven', 'term')",
     );
@@ -89,6 +95,9 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
       });
 
       await db.query(migration("up"));
+      expect(
+        (await db.query("SELECT count(*)::int AS n FROM recap_pronunciations WHERE user_id IS NULL")).rows[0].n,
+      ).toBe(68);
       expect(
         (await db.query("SELECT token FROM recap_pronunciations WHERE user_id = 'fixture'")).rows,
       ).toEqual([{ token: "Lab7" }]);

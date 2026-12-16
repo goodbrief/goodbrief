@@ -209,7 +209,11 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     expect((await result("update_recap_edition", args)).structuredContent.code).toBe("conflict");
 
     const saved = await call("get_recap_dictionary");
+    expect(saved.entries).toHaveLength(68);
     expect(saved.entries.some((e: { token: string; category: string }) => e.token === "€" && e.category === "currency")).toBe(true);
+    expect(speechNormalizer(saved.entries)("The CEO of an AI startup in the US led an IPO.")).toBe(
+      "The C E O of an A I startup in the U S led an I P O.",
+    );
 
     // Emptying the dictionary refuses currency normalization; re-inserting through MCP restores it.
     const emptied = await call("update_recap_dictionary", { expected_version: saved.version, entries: [] });

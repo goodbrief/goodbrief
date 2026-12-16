@@ -53,7 +53,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap account erasure with 
       recap_module_revisions: target.history.revisions.length,
     });
     const globalCount = (await pool.query("SELECT count(*)::int AS n FROM recap_pronunciations WHERE user_id IS NULL")).rows[0].n;
-    expect(globalCount).toBeGreaterThan(0);
+    expect(globalCount).toBe(68);
     expect((await getDictionary(kept)).entries.some((entry) => entry.token === "Lab7")).toBe(true);
     await expect(listEditions(erased)).rejects.toMatchObject({code: "not_found"});
     await expect(getModule(erased, target.module.id)).rejects.toMatchObject({ code: "not_found" });

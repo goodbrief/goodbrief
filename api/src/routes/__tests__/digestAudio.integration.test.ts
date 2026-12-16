@@ -17,6 +17,7 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
   c.set("userId", c.req.header("Authorization") || "alice"); await next();
 } }));
 import { digestsRoutes } from "../digests.js";
+import { speechNormalizer } from "../../recapAudio/speech.js";
 const app = new Hono().route("/digests", digestsRoutes);
 const digestId = "00000000-0000-4000-8000-000000000010";
 const post = (user = "alice",kind="read_aloud") => app.request(`/digests/${digestId}/generate-audio`, { method: "POST", headers: { Authorization: user,"Content-Type":"application/json" },body:JSON.stringify({kind}) });
@@ -34,6 +35,11 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
   });
   it("persists success using the exact timestamp and returns status without the lease", async () => {
     expect((await post()).status).toBe(200);
+    const { dictionary } = state.generate.mock.calls[0][0];
+    expect(dictionary).toHaveLength(68);
+    expect(speechNormalizer(dictionary)("The CEO of an AI startup in the US led an IPO.")).toBe(
+      "The C E O of an A I startup in the U S led an I P O.",
+    );
     const response = await app.request(`/digests/${digestId}`);
     expect(await response.json()).toMatchObject({ audio: [{kind:"read_aloud",ready:true,in_progress:false}] });
     const row = (await state.pool.query("SELECT * FROM recap_audio")).rows[0];

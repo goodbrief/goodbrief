@@ -290,7 +290,7 @@ export function DictionaryEditor({
       >
         <PronunciationsEditor
           label="Pronunciations for all editions"
-          help="Global database defaults are preloaded for currencies and units. Edit, add or remove entries for your account. Use spoken words only and start handles with @."
+          help="Global database defaults are preloaded for currencies, units and common abbreviations. Edit, add or remove entries for your account. Use spoken words only and start handles with @."
           entries={entries}
           onChange={setEntries}
         />

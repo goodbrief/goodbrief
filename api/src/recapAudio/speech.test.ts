@@ -1,8 +1,18 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { checkTranscript, speechNormalizer } from "./speech.js";
 import type { AudioFormat, Pronunciation } from "./config.js";
+import { validatePronunciations } from "../recapModules/validate.js";
 import { renderVerified } from "./render.js";
 import { orderedSections, validateScript } from "./script.js";
+
+function parseGlobalSeedRows(sql: string): Pronunciation[] {
+  const rows: Pronunciation[] = [];
+  for (const match of sql.matchAll(/\(NULL,\s*'([^']+)',\s*'([^']+)',\s*'(currency|unit|term|handle)'\)/g)) {
+    rows.push({ token: match[1], spoken: match[2], category: match[3] as Pronunciation["category"] });
+  }
+  return rows;
+}
 
 const fixtureDictionary: Pronunciation[] = [
   { token: "$", spoken: "dollars", category: "currency" },
@@ -246,5 +256,56 @@ describe("grounded panel", () => {
     const expanded = sections.map((s) => ({ ...s, items: [...s.items, "A separate technology report."] }));
     expect(() => validateScript(turns, expanded, format, say)).toThrow("coverage");
     expect(validateScript(turns, expanded, { ...format, coverage_target: 50 }, say)).toHaveLength(3);
+  });
+});
+
+describe("public global pronunciation seed", () => {
+  const freshSeedSql = readFileSync(new URL("../../../tools/db/seeds/recap-pronunciations.sql", import.meta.url), "utf8");
+  const upgradeSql = readFileSync(
+    new URL("../../../tools/db/migrations/recap-audio-formats.up.sql", import.meta.url),
+    "utf8",
+  );
+  const freshEntries = parseGlobalSeedRows(freshSeedSql);
+  const upgradeEntries = parseGlobalSeedRows(upgradeSql);
+
+  it("keeps the fresh-install seed and upgrade migration identical and valid", () => {
+    expect(freshEntries).toHaveLength(68);
+    expect(upgradeEntries).toEqual(freshEntries);
+    expect(() => validatePronunciations(freshEntries)).not.toThrow();
+  });
+
+  it("normalizes common acronyms, units and currencies using only the public seed", () => {
+    const seededSay = speechNormalizer(freshEntries);
+    expect(seededSay("The CEO of an AI startup in the US led an IPO.")).toBe(
+      "The C E O of an A I startup in the U S led an I P O.",
+    );
+    expect(seededSay("EUR 50 million and USD 25 million plus US$1.2bn in the EU and US.")).toBe(
+      "fifty million euros and twenty five million U S dollars plus one point two billion U S dollars in the E U and U S.",
+    );
+    expect(seededSay("Yields moved +25 bps, or 10-20 bps, quoted in bps.")).toBe(
+      "Yields moved plus twenty five basis points, or ten to twenty basis points, quoted in basis points.",
+    );
+    expect(seededSay("Pre-seed/Seed and pre-seed / seed rounds for A/B, A-B, A–B and A—B tests.")).toBe(
+      "Pre seed and seed and pre seed and seed rounds for A and B, A to B, A to B and A to B tests.",
+    );
+    expect(seededSay("5G, 4G, 3D, 2D, 10-Q and 10-K filings.")).toBe(
+      "five G, four G, three D, two D, ten Q and ten K filings.",
+    );
+    expect(seededSay("GMV, VC, VCs, ARR, MRR, CFO, CTO, SaaS, M&A, EBITDA, B2B, B2C, ROI and R&D.")).toBe(
+      "G M V, V C, V Cs, A R R, M R R, C F O, C T O, sass, M and A, ebitda, B to B, B to C, R O I and R and D.",
+    );
+    expect(seededSay("Q1, Q2, Q3 and Q4 across the U.S., U.K., US, UK and EU.")).toBe(
+      "first quarter, second quarter, third quarter and fourth quarter across the U S, U K, U S, U K and E U.",
+    );
+    expect(() => seededSay("5Q4")).toThrow(/pronunciation/);
+    expect(() => seededSay("Unknown QQZ acronym.")).toThrow(/pronunciation/);
+
+    const bpsExpected = seededSay("Spreads widened 25 bps in bond markets today.");
+    expect(checkTranscript(bpsExpected, "Spreads widened 25 basis points in bond markets today.", seededSay)).toBe(
+      "pass",
+    );
+    expect(checkTranscript(bpsExpected, "Spreads widened 25 percent in bond markets today.", seededSay)).toBe(
+      "mismatch",
+    );
   });
 });
