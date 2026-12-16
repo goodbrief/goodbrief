@@ -1,4 +1,5 @@
 import { ApiError, http } from "@/lib/http";
+import { recapAudioLeaseMs } from "../../api/src/lib/recapExecution";
 
 export interface RecapAudioStatus {
   kind: "read_aloud" | "discussion";
@@ -12,7 +13,6 @@ export type RecapAudioOutcome =
   | { state: "idle" | "unconfirmed" };
 
 const POLL_MS = 10_000;
-const WATCH_MS = 31 * 60_000;
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -37,7 +37,9 @@ export async function reconcileRecapAudio(
       const result = await http.post<RecapAudioStatus>(`${path}/generate-audio`, {kind: options.kind}, { timeoutMs: 90_000, retry: false });
       if (options.signal.aborted) return { state: "unconfirmed" };
       if (result?.kind === options.kind && result.ready === true) return { state: "ready" };
-      uncertain = true; // A malformed/empty success response does not prove success or failure.
+      if (!(result?.kind === options.kind && result.in_progress === true)) {
+        uncertain = true; // A malformed/empty success response does not prove success or failure.
+      }
     } catch (error) {
       if (error instanceof ApiError) {
         const body = error.body as { in_progress?: boolean; generation_failed?: boolean } | undefined;
@@ -48,7 +50,7 @@ export async function reconcileRecapAudio(
     }
   }
 
-  const deadline = Date.now() + WATCH_MS;
+  const deadline = Date.now() + recapAudioLeaseMs(options.kind);
   let failedReads = 0;
   while (!options.signal.aborted && Date.now() < deadline) {
     // Background/suspended tabs should not keep hitting the API.

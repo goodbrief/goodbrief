@@ -212,6 +212,7 @@ export async function generateEpisode(opts: {
   dictionary: Pronunciation[];
   overrides: Pronunciation[];
   scriptModel?: string;
+  deadlineMs?: number;
   checkLease: () => Promise<void>;
 }) {
   const { digestId, userId, format } = opts;
@@ -234,6 +235,7 @@ export async function generateEpisode(opts: {
           format,
           normalize,
           opts.checkLease,
+          opts.deadlineMs,
         )
       : [
           {

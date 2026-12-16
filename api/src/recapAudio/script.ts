@@ -1,9 +1,26 @@
 import { isEmailMarkdownHeading } from "../lib/html.js";
 import { fenceUntrustedData, withUntrustedSystemRule } from "../lib/promptFence.js";
 import { callLLM, type LLMRequest } from "../lib/llm.js";
+import {
+  RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS,
+  RECAP_AUDIO_REVIEW_RESERVE_MS,
+  RECAP_AUDIO_SPEECH_RESERVE_MS,
+  RECAP_BACKGROUND_WORK_MS,
+  RECAP_MODEL_MS,
+  RECAP_WORK_MS,
+  recapModelBudget,
+} from "../lib/recapExecution.js";
 import { markdownToSpeechText, MAX_TTS_CHARS, MAX_TTS_CHUNKS, TtsInputBudgetError } from "../lib/ttsAudio.js";
-import { scriptContract, groundingContract, type AudioFormat } from "./config.js";
+import {
+  MAX_TURN_CHARS,
+  scriptContract,
+  groundingContract,
+  type AudioFormat,
+  type ScriptBudget,
+} from "./config.js";
 import type { SpeechNormalizer } from "./speech.js";
+
+const MIN_FIRST_SCRIPT_TIMEOUT_MS = 180_000;
 
 type Section = { heading: string; items: string[] };
 type Turn = { speaker: string; section: number; text: string };
@@ -77,14 +94,79 @@ export function normalizeTurn(raw: string, normalize: SpeechNormalizer, index: n
   }
 }
 
+export function scriptBudget(sections: Section[], format: AudioFormat): ScriptBudget {
+  const sectionCount = sections.length;
+  const itemCount = sections.reduce((sum, section) => sum + section.items.length, 0);
+  const requiredSections = Math.ceil((format.coverage_target * sectionCount) / 100);
+  const requiredItems = Math.ceil((format.coverage_target * itemCount) / 100);
+  const minTurns = Math.max(format.hosts.length, requiredSections);
+  return {
+    sectionCount,
+    itemCount,
+    requiredSections,
+    requiredItems,
+    minTurns,
+    maxTurns: MAX_TTS_CHUNKS,
+    maxTurnChars: MAX_TURN_CHARS,
+    coveragePercent: format.coverage_target,
+  };
+}
+
+export function checkDiscussionFeasibility(sections: Section[], format: AudioFormat): { input: Section[]; budget: ScriptBudget } {
+  const input = sections.filter((section) => section.items.length);
+  if (!input.length) reject("needs recap text beneath its headings.");
+  const budget = scriptBudget(input, format);
+  if (budget.requiredSections > budget.maxTurns) {
+    reject(
+      `requires covering at least ${budget.requiredSections} of ${budget.sectionCount} sections (${budget.coveragePercent}%), which exceeds the ${budget.maxTurns}-turn limit. Lower the discussion coverage target or combine recap sections.`,
+    );
+  }
+  return { input, budget };
+}
+
+export function discussionCallTimeoutMs(
+  model: string,
+  feature: "recap-audio-script" | "recap-audio-grounding",
+  deadlineMs: number,
+  isFirstScriptCall: boolean,
+  nowMs = Date.now(),
+): number {
+  const modelBudgetMs = recapModelBudget(model, feature);
+  const totalRemainingMs = deadlineMs - nowMs;
+  if (totalRemainingMs <= 0) {
+    reject("exceeded its generation time budget.");
+  }
+  const speechReserveMs =
+    modelBudgetMs > RECAP_MODEL_MS ? RECAP_AUDIO_SPEECH_RESERVE_MS : RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS;
+  const reviewReserveMs = feature === "recap-audio-script" ? RECAP_AUDIO_REVIEW_RESERVE_MS : 0;
+  const remainingBeforeReserveMs = totalRemainingMs - speechReserveMs - reviewReserveMs;
+  if (remainingBeforeReserveMs <= 0) {
+    if (isFirstScriptCall) {
+      return Math.min(modelBudgetMs, Math.min(totalRemainingMs, MIN_FIRST_SCRIPT_TIMEOUT_MS));
+    }
+    reject("exceeded its generation time budget before completing script.");
+  }
+  const boundedMs = Math.min(modelBudgetMs, remainingBeforeReserveMs);
+  if (isFirstScriptCall) {
+    return Math.min(modelBudgetMs, Math.min(totalRemainingMs, Math.max(MIN_FIRST_SCRIPT_TIMEOUT_MS, boundedMs)));
+  }
+  return boundedMs;
+}
+
 export function validateScript(
   value: unknown,
   sections: Section[],
   format: AudioFormat,
   normalize: SpeechNormalizer,
 ): Turn[] {
+  const budget = scriptBudget(sections, format);
   if (!Array.isArray(value) || value.length > MAX_TTS_CHUNKS) {
     reject("has an invalid turn count.");
+  }
+  if (value.length < budget.minTurns) {
+    reject(
+      `returned too few turns. Include at least ${budget.minTurns} turns covering all ${format.hosts.length} configured speakers and at least ${budget.requiredSections} of ${budget.sectionCount} sections.`,
+    );
   }
 
   const speakers = new Set(format.hosts.map((host) => host.name));
@@ -105,7 +187,7 @@ export function validateScript(
       turn.section >= (turns.at(-1)?.section ?? 0) &&
       typeof turn.text === "string" &&
       Boolean(turn.text.trim()) &&
-      turn.text.length <= 4000 &&
+      turn.text.length <= MAX_TURN_CHARS &&
       /[.!?]["”’)]?$/.test(turn.text.trim());
 
     if (!isValidShape) {
@@ -134,7 +216,8 @@ export function validateScript(
   }
 
   if (seen.size !== speakers.size) {
-    reject("must use every configured speaker.");
+    const missing = [...speakers].filter((name) => !seen.has(name));
+    reject(`is missing configured speakers: ${missing.join(", ")}.`);
   }
 
   let covered = 0;
@@ -171,75 +254,144 @@ export async function discussion(
   format: AudioFormat,
   normalize: SpeechNormalizer,
   checkLease: () => Promise<void>,
+  deadlineMs?: number,
 ): Promise<Turn[]> {
-  const input = sections.filter((section) => section.items.length);
-  if (!input.length) reject("needs recap text beneath its headings.");
+  const { input, budget } = checkDiscussionFeasibility(sections, format);
+  const effectiveDeadlineMs =
+    deadlineMs ??
+    Date.now() +
+      (recapModelBudget(model, "recap-audio-script") > RECAP_MODEL_MS ? RECAP_BACKGROUND_WORK_MS : RECAP_WORK_MS);
 
-  const request = async (system: string, data: unknown, responseSchema: LLMRequest["responseSchema"]) => {
+  const request = async (
+    feature: "recap-audio-script" | "recap-audio-grounding",
+    system: string,
+    data: unknown,
+    responseSchema: LLMRequest["responseSchema"],
+    isFirstScriptCall = false,
+  ) => {
     await checkLease();
+    const callTimeoutMs = discussionCallTimeoutMs(model, feature, effectiveDeadlineMs, isFirstScriptCall);
+    const totalRemainingMs = Math.max(1, effectiveDeadlineMs - Date.now());
     const result = await callLLM({
       userId,
       model,
-      feature: "recap-audio-script",
+      feature,
       credentialPolicy: "user-only",
       system: withUntrustedSystemRule(system),
       messages: [{ role: "user", content: fenceUntrustedData("recap", data) }],
       responseSchema,
-      maxTokens: 32768,
-      signal: AbortSignal.timeout(180_000),
+      useProviderOutputLimit: true,
+      longRunning: true,
+      maxRetries: 0,
+      generationTimeoutMs: callTimeoutMs,
+      signal: AbortSignal.timeout(totalRemainingMs),
     });
-    if ((result.finishReason && result.finishReason.toLowerCase() !== "stop") || result.text.length > MAX_TTS_CHARS * 2) {
-      reject("was incomplete.");
+    const incomplete =
+      (result.finishReason && result.finishReason.toLowerCase() !== "stop") ||
+      result.text.length > MAX_TTS_CHARS * 2;
+    let parsed: Record<string, unknown> | null = null;
+    let parseError = false;
+    if (!incomplete) {
+      try {
+        parsed = JSON.parse(result.text);
+      } catch {
+        parseError = true;
+      }
     }
-    try {
-      return JSON.parse(result.text);
-    } catch {
-      reject("was invalid.");
-    }
+    const turnCount =
+      feature === "recap-audio-script"
+        ? Array.isArray(parsed?.turns)
+          ? parsed.turns.length
+          : null
+        : undefined;
+    const warn = Boolean(
+      incomplete ||
+        parseError ||
+        (feature === "recap-audio-script" && (turnCount === null || turnCount < budget.minTurns)),
+    );
+    const diagnostic = JSON.stringify({
+      event: "recap_audio_model_call",
+      feature,
+      model,
+      finish_reason: result.finishReason ?? null,
+      visible_chars: result.text.length,
+      ...(feature === "recap-audio-script" ? { turn_count: turnCount } : {}),
+      ...(result.usage?.promptTokens !== undefined ? { prompt_tokens: result.usage.promptTokens } : {}),
+      ...(result.usage?.visibleTokens !== undefined ? { visible_tokens: result.usage.visibleTokens } : {}),
+      ...(result.usage?.thinkingTokens !== undefined ? { thinking_tokens: result.usage.thinkingTokens } : {}),
+    });
+    if (warn) console.warn(diagnostic);
+    else console.info(diagnostic);
+
+    if (incomplete) reject("was incomplete.");
+    if (parseError) reject("was invalid.");
+    return parsed;
   };
 
-  const script = await request(
-    format.prompt + scriptContract(MAX_TTS_CHUNKS),
-    {
-      hosts: format.hosts.map(({ name, role }) => ({ name, role })),
-      coverage_percent: format.coverage_target,
-      sections: input,
-    },
-    {
-      type: "object",
-      properties: {
-        turns: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              speaker: { type: "string" },
-              section: { type: "integer" },
-              text: { type: "string" },
+  const requestScript = (correction = "", isFirst = false) =>
+    request(
+      "recap-audio-script",
+      format.prompt + scriptContract(budget) + correction,
+      {
+        hosts: format.hosts.map(({ name, role }) => ({ name, role })),
+        coverage_percent: format.coverage_target,
+        section_count: budget.sectionCount,
+        item_count: budget.itemCount,
+        min_turns: budget.minTurns,
+        max_turns: budget.maxTurns,
+        max_turn_chars: budget.maxTurnChars,
+        sections: input,
+      },
+      {
+        type: "object",
+        properties: {
+          turns: {
+            type: "array",
+            minItems: budget.minTurns,
+            maxItems: budget.maxTurns,
+            items: {
+              type: "object",
+              properties: {
+                speaker: { type: "string", enum: format.hosts.map(({ name }) => name) },
+                section: { type: "integer", minimum: 0, maximum: input.length - 1 },
+                text: { type: "string" },
+              },
+              required: ["speaker", "section", "text"],
             },
-            required: ["speaker", "section", "text"],
           },
         },
+        required: ["turns"],
       },
-      required: ["turns"],
-    },
-  );
+      isFirst,
+    );
 
-  const turns = validateScript(script?.turns, input, format, normalize);
+  let script = await requestScript("", true);
+  let turns: Turn[];
+  try {
+    turns = validateScript(script?.turns, input, format, normalize);
+  } catch (error) {
+    if (!(error instanceof TtsInputBudgetError)) throw error;
+    script = await requestScript(`\nCorrect the following validation failure in the new script. ${error.message}`, false);
+    turns = validateScript(script?.turns, input, format, normalize);
+  }
 
   // Independent grounding review for relationships, unsupported claims and attribution.
   const review = await request(
+    "recap-audio-grounding",
     groundingContract,
     {
       coverage_percent: format.coverage_target,
+      section_count: budget.sectionCount,
+      item_count: budget.itemCount,
       sections: input,
-      turns: script.turns,
+      turns: script?.turns,
     },
     {
       type: "object",
       properties: { grounded: { type: "boolean" } },
       required: ["grounded"],
     },
+    false,
   );
   if (review?.grounded !== true) reject("did not pass factual review.");
   return turns;

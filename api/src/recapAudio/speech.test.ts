@@ -238,6 +238,16 @@ describe("grounded panel", () => {
     expect(orderedSections("## First\n- Report\n## Last\n- Notes", ["Last"])[0].heading).toBe("Last.");
   });
 
+  it.each([0, 1])("reports too few turns for a panel given %i", (count) => {
+    expect(() => validateScript(turns.slice(0, count), sections, format, say)).toThrow("returned too few turns");
+  });
+
+  it("names the absent configured speakers when one host takes every turn", () => {
+    const singleHost = turns.map((turn) => ({ ...turn, speaker: turns[0].speaker }));
+    const missing = format.hosts.slice(1).map(({ name }) => name).join(", ");
+    expect(() => validateScript(singleHost, sections, format, say)).toThrow(`missing configured speakers: ${missing}.`);
+  });
+
   it.each([
     { speaker: "Other" },
     { speaker: turns[1].speaker },

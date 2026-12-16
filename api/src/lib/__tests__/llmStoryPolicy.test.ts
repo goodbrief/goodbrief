@@ -97,6 +97,50 @@ describe('story LLM routing and safe failures',()=>{
     expect((await callLLM({...request,feature:'recap',model:'gemini-4-neon',credentialPolicy:undefined,longRunning:true,signal:AbortSignal.timeout(1000)})).text).toBe('Complete');
     expect(fetchRecapLLM).toHaveBeenCalledOnce();expect(fetchStoryLLM).not.toHaveBeenCalled();
   });
+  it('supports user-only discussion script calls with provider output defaults, recap transport and thinking token counts', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('{"inputTokenLimit":1048576,"outputTokenLimit":65536}')));
+    vi.mocked(resolveLLMCredential).mockResolvedValueOnce({provider:'gemini',key:'user-key',keyId:'own-gemini',keySource:'custom'});
+    vi.mocked(fetchRecapLLM).mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"turns":[]}' }] } }],
+      usageMetadata: { promptTokenCount: 13500, candidatesTokenCount: 22, thoughtsTokenCount: 18700, totalTokenCount: 32222 },
+    })));
+    const result = await callLLM({
+      model: 'gemini-4-neon',
+      userId: 'alice',
+      feature: 'recap-audio-script',
+      credentialPolicy: 'user-only',
+      useProviderOutputLimit: true,
+      longRunning: true,
+      maxRetries: 0,
+      messages: [{ role: 'user', content: 'Script' }],
+      signal: AbortSignal.timeout(60_000),
+    });
+    expect(result.finishReason).toBe('STOP');
+    expect(result.usage).toEqual({ promptTokens: 13500, visibleTokens: 22, thinkingTokens: 18700, totalTokens: 32222 });
+    expect(fetchRecapLLM).toHaveBeenCalledOnce();
+    const sent = JSON.parse(String(vi.mocked(fetchRecapLLM).mock.calls[0][1]?.body));
+    expect(sent.generationConfig?.maxOutputTokens).toBeUndefined();
+    expect(sent.generationConfig?.thinkingConfig).toBeUndefined();
+    expect(vi.mocked(reserveLLMBudget).mock.calls[0][0].estimatedTokens).toBeGreaterThanOrEqual(65536);
+  });
+  it('separates OpenRouter reasoning tokens from visible tokens when reported', async () => {
+    vi.mocked(resolveLLMCredential).mockResolvedValueOnce({provider:'openrouter',key:'test-or',keyId:'own-openrouter',keySource:'custom'});
+    vi.mocked(fetchRecapLLM).mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: '{"grounded":true}' } }],
+      usage: { prompt_tokens: 4000, completion_tokens: 900, total_tokens: 4900, completion_tokens_details: { reasoning_tokens: 850 } },
+    })));
+    const result = await callLLM({
+      model: 'google/gemini-4-neon',
+      userId: 'alice',
+      feature: 'recap-audio-grounding',
+      credentialPolicy: 'user-only',
+      longRunning: true,
+      maxRetries: 0,
+      messages: [{ role: 'user', content: 'Audit' }],
+      signal: AbortSignal.timeout(60_000),
+    });
+    expect(result.usage).toEqual({ promptTokens: 4000, visibleTokens: 50, thinkingTokens: 850, totalTokens: 4900 });
+  });
   it('requires a deadline before resolving credentials for an opt-in long request',async()=>{
     await expect(callLLM({...request,credentialPolicy:undefined,longRunning:true})).rejects.toThrow('require a caller deadline');
     expect(resolveLLMCredential).not.toHaveBeenCalled();

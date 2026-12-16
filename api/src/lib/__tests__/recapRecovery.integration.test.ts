@@ -101,6 +101,15 @@ describe.skipIf(!url)('durable recap progress and bounded per-slot admission wit
     expect(test.recovery?.slot).toBeNull();await releaseRecapRecovery(test);
     expect(await claim()).toBeNull();
   });
+  it('removes a slotless background lease entry cleanly on release after queue and attach',async()=>{
+    const audioKey='_audio_00000000-0000-4000-8000-000000000010_discussion';
+    const claimed=(await claimRecapRecovery('alice',audioKey,null,'cfg',false,true)).lease!;
+    await queueRecapLease(claimed,{jobKind:'audio',digestId:'00000000-0000-4000-8000-000000000010',kind:'discussion',audioLease:'2026-12-04T00:00:00Z'});
+    const attached=(await attachRecapLease('alice',audioKey,claimed.token,null,''))!;
+    expect(attached).not.toBeNull();
+    await releaseRecapRecovery(attached);
+    expect((await state.pool.query("SELECT recap_generation_state FROM profiles WHERE user_id='alice'")).rows[0].recap_generation_state).toEqual({});
+  });
   it('records pending intent before paid work and refuses an uncertain crashed step',async()=>{
     const lease=(await claim())!;
     await expect(recapStep(lease,'final','snapshot',async()=>{throw new Error('lost response');})).rejects.toThrow('lost response');

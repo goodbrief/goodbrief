@@ -1,13 +1,9 @@
 # Handoff
 
-Branch `feat/recap-audio-formats-184` is based on `22446e5`. Commit `01a4a67` expands the public global pronunciation seed and upgrade migration for #184 on PR #185.
+PR #187 continues on `fix/recap-discussion-script-retry`. Commit `de65227` revises discussion timeouts from the previously green checkpoint `ae398ed`.
 
-Custom discussion settings and pronunciation entries live in PostgreSQL. Unconfigured editions default to read-aloud only; discussion stays disabled until an owner configures a prompt and two to six hosts with voices in Settings or MCP. No edition name or schedule enables discussion automatically.
+The background recap worker has seventy minutes of work time within its seventy-five-minute lease and eighty-minute job timeout. Script generation and its optional validation retry share the time before the grounding and speech reserves. A script can take up to thirty-five minutes. If it uses the full allowance, ten minutes remain for grounding before the twenty-five minutes reserved for sequential synthesis and transcript verification. An earlier script finish gives grounding more time.
 
-Table `recap_pronunciations` seeds generic global currency, unit (including `bps`) and common abbreviation readings (`user_id IS NULL`) identically in `tools/db/seeds/recap-pronunciations.sql` and `tools/db/migrations/recap-audio-formats.up.sql`, overlaid with owner rows and suppressions (`currency`, `unit`, `term`, `handle`). The speech normalizer and transcript checks use only database rows with no code fallback, and account erasure preserves global defaults.
+Standard-model discussions run inside the twenty-five-minute API work budget. They keep ten minutes for speech and reserve ten for review. The first script call retains its three-minute floor within the time left. Read-aloud continues directly to speech verification.
 
-See `tools/db/migrations/recap-audio-formats.md` for the reversible migration. No production migration was applied.
-
-Local typechecks, lint, unit tests, builds, startup smoke, recap contracts, docs build, link checks and privacy/secret scans passed. Cloud PostgreSQL 15 integration suites verified the global seed normalization path, migration upgrade/rollback/re-upgrade, owner overrides, account erasure, enclosures and MCP dictionary tools.
-
-Remaining work: review, merge and operator deployment with owner-specific configuration outside this repo. Live voice quality, latency and cost remain unverified. No blockers.
+Offline generation tests cover the full script allowance, the grounding cutoff, a shorter retry deadline and both model calls in a standard request. API and frontend typechecks, the offline API suite, lint and documentation checks passed locally. The PR records verification details. Check final-head CI before landing.

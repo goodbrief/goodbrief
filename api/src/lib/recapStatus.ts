@@ -12,6 +12,6 @@ export async function readRecapStatus(userId:string,read:Reader) {
     value->>'status'='stopped' AND EXISTS(SELECT 1 FROM jsonb_each(coalesce(value->'checkpoint','{}')) c
       WHERE c.value->>'state'='pending') AS provider_usage_uncertain
     FROM profiles p CROSS JOIN LATERAL jsonb_each(p.recap_generation_state)
-    WHERE p.user_id=$1 ORDER BY key LIMIT 64`,[userId]);
+    WHERE p.user_id=$1 AND key NOT LIKE '_audio_%' ORDER BY key LIMIT 64`,[userId]);
   return {runs,note:'Queued/running is not a published recap. Check list_recaps for completion. Uncertain provider usage is not zero cost. Stopped work needs explicit user-approved scheduled retryFailed; force cannot bypass a completed slot.'};
 }

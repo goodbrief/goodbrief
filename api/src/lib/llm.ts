@@ -130,16 +130,60 @@ export interface GeminiCandidate {
   };
 }
 
+export interface LLMUsageCounts {
+  promptTokens?: number;
+  visibleTokens?: number;
+  thinkingTokens?: number;
+  totalTokens?: number;
+}
+
 export interface LLMResult {
   tokenCost?: number | null;
   text: string;
   inputBudget?: Record<string, unknown>;
   finishReason?: string;
+  usage?: LLMUsageCounts;
   functionCall?: { name: string; args: Record<string, unknown> } | null;
   /** Grounding citations, normalized across providers: Gemini's
    *  groundingMetadata.groundingChunks[].web and OpenRouter's
    *  message.annotations[].url_citation. Only set when webSearch was used. */
   sources?: { url: string; title?: string; supportText?: string }[];
+}
+
+function extractUsageCounts(data: {
+  usageMetadata?: Record<string, unknown>;
+  usage?: Record<string, unknown> & { completion_tokens_details?: Record<string, unknown> };
+}): LLMUsageCounts | undefined {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const g = data?.usageMetadata;
+  if (g) {
+    const counts: LLMUsageCounts = {};
+    const prompt = num(g.promptTokenCount);
+    const visible = num(g.candidatesTokenCount);
+    const thinking = num(g.thoughtsTokenCount);
+    const total = num(g.totalTokenCount);
+    if (prompt !== undefined) counts.promptTokens = prompt;
+    if (visible !== undefined) counts.visibleTokens = visible;
+    if (thinking !== undefined) counts.thinkingTokens = thinking;
+    if (total !== undefined) counts.totalTokens = total;
+    return Object.keys(counts).length ? counts : undefined;
+  }
+  const o = data?.usage;
+  if (o) {
+    const counts: LLMUsageCounts = {};
+    const prompt = num(o.prompt_tokens ?? o.input_tokens);
+    const completion = num(o.completion_tokens ?? o.output_tokens);
+    const thinking = num(o.completion_tokens_details?.reasoning_tokens);
+    const total = num(o.total_tokens);
+    if (prompt !== undefined) counts.promptTokens = prompt;
+    if (thinking !== undefined) counts.thinkingTokens = thinking;
+    if (completion !== undefined) {
+      counts.visibleTokens = thinking !== undefined && completion >= thinking ? completion - thinking : completion;
+    }
+    if (total !== undefined) counts.totalTokens = total;
+    return Object.keys(counts).length ? counts : undefined;
+  }
+  return undefined;
 }
 
 /** Preserve Google's claim-to-source attribution. A chunk is a retrieved URL,
@@ -631,11 +675,13 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
         usageSettled=true;
         const fc = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.functionCall)?.functionCall;
         const sources = geminiGroundedSources(data?.candidates?.[0]);
+        const usage = extractUsageCounts(data);
         return {
           text: nativeText(data),
           ...(req.reportTokenCost ? { tokenCost: data?.usageMetadata?.totalTokenCount ?? null } : {}),
           ...(prepared ? { inputBudget: prepared.metadata } : {}),
           ...(data?.candidates?.[0]?.finishReason ? { finishReason: data.candidates[0].finishReason } : {}),
+          ...(usage ? { usage } : {}),
           functionCall: fc ? { name: fc.name, args: fc.args } : null,
           ...(sources.length ? { sources } : {}),
         };
@@ -669,11 +715,13 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
       const orSources = (msg.annotations || [])
         .filter((a) => a?.type === "url_citation" && a?.url_citation?.url)
         .map((a) => ({ url: a.url_citation.url as string, title: a.url_citation.title as string | undefined }));
+      const usage = extractUsageCounts(data);
       return {
         text: (msg.content || "").trim(),
         ...(req.reportTokenCost ? { tokenCost: data?.usage?.total_tokens ?? null } : {}),
         ...(prepared ? { inputBudget: prepared.metadata } : {}),
         ...(data?.choices?.[0]?.finish_reason ? { finishReason: data.choices[0].finish_reason } : {}),
+        ...(usage ? { usage } : {}),
         functionCall: call,
         ...(orSources.length ? { sources: orSources } : {}),
       };
