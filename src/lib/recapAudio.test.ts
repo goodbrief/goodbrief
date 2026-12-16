@@ -115,6 +115,27 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     expect(await result).toEqual({ state: "unconfirmed" });
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(186);
   });
+  it("watches queued background discussions through the 75-minute background lease window", async () => {
+    fetchMock.mockResolvedValueOnce(response({ kind: "discussion", ready: false, in_progress: true, queued: true }, 202));
+    let polls = 0;
+    fetchMock.mockImplementation(async () => {
+      polls++;
+      // Finishes after 40 minutes (well past the 31-minute read-aloud window).
+      return response({ audio: [{ kind: "discussion", ready: polls >= 240, in_progress: polls < 240 }] });
+    });
+    const result = reconcileRecapAudio("recap", { kind: "discussion", start: true, signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(45 * 60_000);
+    expect(await result).toEqual({ state: "ready" });
+    expect(fetchMock.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
+  });
+  it("bounds a stuck discussion watch cleanly at 75 minutes without declaring failure", async () => {
+    fetchMock.mockImplementation(async () => response({ audio: [{ kind: "discussion", in_progress: true }] }));
+    const result = reconcileRecapAudio("recap", { kind: "discussion", start: false, signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(75 * 60_000);
+    expect(await result).toEqual({ state: "unconfirmed" });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(186);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(450);
+  });
   it("bounds stalled response bodies as well as headers and reconciles", async () => {
     fetchMock.mockImplementationOnce(async (_url, opts) => ({
       ok: true,

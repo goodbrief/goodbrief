@@ -1244,14 +1244,38 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
 
 digestsRoutes.post("/:id/generate-audio", requireAuth, async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const body=await c.req.json().catch(()=>null);
-  if(!body || Object.keys(body).length!==1 || !["read_aloud","discussion"].includes(body.kind))
-    return c.json({error:"Choose an audio format."},400);
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ error: "Choose an audio format." }, 400);
+  }
+  const hasWorkerContext = body.workerToken !== undefined || body.workerLease !== undefined;
+  if (hasWorkerContext && !isRecapJob()) {
+    return c.json({ error: "Worker context is not accepted by the HTTP API." }, 400);
+  }
+  const allowedKeys = hasWorkerContext ? ["kind", "workerToken", "workerLease"] : ["kind"];
+  if (
+    Object.keys(body).length !== allowedKeys.length ||
+    !allowedKeys.every((key) => key in body) ||
+    !["read_aloud", "discussion"].includes(body.kind)
+  ) {
+    return c.json({ error: "Choose an audio format." }, 400);
+  }
+  if (
+    hasWorkerContext &&
+    (body.kind !== "discussion" ||
+      typeof body.workerToken !== "string" ||
+      !/^[a-f0-9-]{36}$/.test(body.workerToken) ||
+      typeof body.workerLease !== "string" ||
+      !body.workerLease.trim())
+  ) {
+    return c.json({ error: "Invalid worker context." }, 400);
+  }
   try {
-    const {body:result,status}=await generateRecording(c.get("userId"),c.req.param("id"),body.kind);
-    return c.json(result,status);
+    const worker = hasWorkerContext ? { token: body.workerToken, audioLease: body.workerLease } : undefined;
+    const { body: result, status } = await generateRecording(c.get("userId"), c.req.param("id"), body.kind, worker);
+    return c.json(result, status);
   } catch {
-    return c.json({error:"Could not confirm saved audio status."},500);
+    return c.json({ error: "Could not confirm saved audio status." }, 500);
   }
 });
 

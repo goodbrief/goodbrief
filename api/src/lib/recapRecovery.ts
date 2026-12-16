@@ -171,7 +171,7 @@ export async function releaseRecapRecovery(lease: RecapLease) {
   const state=r.slot ? {status:r.published?'completed':r.failed?(r.stopped?'stopped':'retrying'):'stopped',
     ...(r.published ? {checkpoint:{},nextRetryAt:null}:{} )} : {};
   await queryOne(`UPDATE profiles SET recap_generation_state=CASE
-      WHEN ((recap_generation_state->$2) - 'token' - 'until')='{}'::jsonb THEN recap_generation_state-$2::text
+      WHEN (((recap_generation_state->$2) - 'token' - 'until' - 'dispatch' - 'jobRequest')||$4::jsonb)='{}'::jsonb THEN recap_generation_state-$2::text
       ELSE jsonb_set(recap_generation_state,ARRAY[$2::text],((recap_generation_state->$2) - 'token' - 'until' - 'dispatch' - 'jobRequest')||$4::jsonb) END
     WHERE user_id=$1 AND recap_generation_state->$2->>'token'=$3 RETURNING user_id`,[lease.userId,lease.type,lease.token,JSON.stringify(state)]);
 }

@@ -5,7 +5,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
-- Discussion episodes can recover when the script model returns too few turns or leaves out a host. A script that fails validation gets one correction attempt before factual review. [Podcast formats](/personalization/recap-customization/#podcast-formats)
+- Discussion script requests now state exact section, item and turn budgets (instructing the model to group multiple items per turn when needed, rejecting impossible section targets before calling a model), remove the fixed 32,768-token cap in favor of the provider output limit, share one generation deadline with a speech reserve, and run reasoning-model discussions in the background recap worker with a 75-minute lease and reader watch window. A completed script that still fails validation gets one correction attempt before factual review, and sanitized structured diagnostics record call metadata without recap text. [Podcast formats](/personalization/recap-customization/#podcast-formats)
 
 - Saved recaps can have separate read-aloud and multi-host discussion episodes. Discussion stays disabled until you configure hosts, voices and a prompt. Edit audio formats, section order, coverage and categorized pronunciations in [Recaps settings](/personalization/recap-customization/#podcast-formats) or [MCP](/mcp/recap-tools/#podcast-audio). Both formats now check synthesized speech before publication. MCP callers must supply `kind` to `generate_recap_audio`. Existing enclosure links stay valid.
 

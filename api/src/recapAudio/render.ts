@@ -5,6 +5,7 @@ import {
   sentences,
   TtsInputBudgetError,
 } from "../lib/ttsAudio.js";
+import { MAX_TURN_CHARS } from "./config.js";
 import { checkTranscript, type SpeechNormalizer } from "./speech.js";
 
 type VoiceTurn = { text: string; voice: string };
@@ -19,7 +20,7 @@ export async function renderVerified(
   services: SpeechServices,
 ): Promise<Buffer> {
   const chunks = turns.flatMap(({ text, voice }) =>
-    boundedSpeechChunks(text, 4000).map((part) => ({ text: part.trim(), voice })),
+    boundedSpeechChunks(text, MAX_TURN_CHARS).map((part) => ({ text: part.trim(), voice })),
   );
   const totalChars = turns.reduce((sum, turn) => sum + turn.text.length, 0);
   if (!chunks.length || chunks.length > MAX_TTS_CHUNKS || totalChars > MAX_TTS_CHARS) {

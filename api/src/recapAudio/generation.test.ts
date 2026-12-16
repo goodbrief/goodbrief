@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultAudio, type AudioFormat, type Pronunciation } from "./config.js";
+import { defaultAudio, MAX_TURN_CHARS, type AudioFormat, type Pronunciation } from "./config.js";
+import { discussionCallTimeoutMs } from "./script.js";
 import { generateEpisode } from "../lib/tts.js";
 import { geminiBody, openRouterBody } from "../lib/llm.js";
 import { LLMBudgetError } from "../lib/llmUsage.js";
+import {
+  RECAP_AUDIO_SPEECH_RESERVE_MS,
+  RECAP_BACKGROUND_WORK_MS,
+  RECAP_MODEL_MS,
+  RECAP_REASONING_MODEL_MS,
+} from "../lib/recapExecution.js";
 import { MAX_TTS_CHUNKS, TtsInputBudgetError } from "../lib/ttsAudio.js";
 import { PodcastSttInputError } from "../lib/podcastSttModels.js";
 
@@ -80,11 +87,32 @@ describe("shared episode generation with offline providers", () => {
       hosts: panel.hosts.map((h, i) => ({ ...h, voice: "Voice" + i })),
     };
     const result = await generateEpisode({ ...request, format, scriptModel: "fixture/model" });
-    expect(fake.script.mock.calls[0][0]).toMatchObject({
+    const [scriptCall] = fake.script.mock.calls[0];
+    const [groundingCall] = fake.script.mock.calls[1];
+    expect(scriptCall).toMatchObject({
       model: "fixture/model",
+      feature: "recap-audio-script",
       credentialPolicy: "user-only",
+      useProviderOutputLimit: true,
+      longRunning: true,
+      maxRetries: 0,
+      generationTimeoutMs: RECAP_MODEL_MS,
       system: expect.stringContaining(format.prompt),
     });
+    expect(scriptCall.maxTokens).toBeUndefined();
+    expect(groundingCall).toMatchObject({
+      model: "fixture/model",
+      feature: "recap-audio-grounding",
+      credentialPolicy: "user-only",
+      useProviderOutputLimit: true,
+      longRunning: true,
+      maxRetries: 0,
+    });
+    expect(groundingCall.maxTokens).toBeUndefined();
+    expect(geminiBody(scriptCall).generationConfig?.maxOutputTokens).toBeUndefined();
+    expect(openRouterBody(scriptCall).max_tokens).toBeUndefined();
+    expect(geminiBody(groundingCall).generationConfig?.maxOutputTokens).toBeUndefined();
+    expect(openRouterBody(groundingCall).max_tokens).toBeUndefined();
     expect(fake.tts.mock.calls.map((c) => c[2])).toEqual(["Voice0", "Voice1", "Voice2"]);
     expect(fake.tts.mock.calls[1][0]).toContain("twenty five million euros");
     expect(fake.stt).toHaveBeenCalledTimes(3);
@@ -94,6 +122,146 @@ describe("shared episode generation with offline providers", () => {
     }
     expect(fake.save).toHaveBeenCalledTimes(1);
     expect(result.fileSize).toBe(44 + 6);
+  });
+
+  it("uses recapModelBudget and the shared generation deadline for reasoning models without a fixed 32768 cap", async () => {
+    const now = Date.now();
+    await generateEpisode({
+      ...request,
+      scriptModel: "gemini-4-neon",
+      deadlineMs: now + RECAP_BACKGROUND_WORK_MS,
+    });
+    const [scriptCall] = fake.script.mock.calls[0];
+    const [groundingCall] = fake.script.mock.calls[1];
+    expect(scriptCall.maxTokens).toBeUndefined();
+    expect(scriptCall.useProviderOutputLimit).toBe(true);
+    expect(scriptCall.longRunning).toBe(true);
+    expect(scriptCall.generationTimeoutMs).toBeGreaterThanOrEqual(RECAP_REASONING_MODEL_MS - 5_000);
+    expect(scriptCall.generationTimeoutMs).toBeLessThanOrEqual(RECAP_REASONING_MODEL_MS);
+    expect(groundingCall.generationTimeoutMs).toBeGreaterThanOrEqual(RECAP_REASONING_MODEL_MS - 5_000);
+    expect(groundingCall.generationTimeoutMs).toBeLessThanOrEqual(RECAP_REASONING_MODEL_MS);
+
+    // Tighter deadline shrinks subsequent calls while preserving the speech reserve and the 180 s first-call floor.
+    expect(
+      discussionCallTimeoutMs("gemini-4-neon", "recap-audio-script", now + 40 * 60_000, false, now),
+    ).toBe(40 * 60_000 - RECAP_AUDIO_SPEECH_RESERVE_MS);
+    expect(
+      discussionCallTimeoutMs("gemini-3.8-flash", "recap-audio-script", now + 11 * 60_000, true, now),
+    ).toBe(180_000);
+    expect(() =>
+      discussionCallTimeoutMs("gemini-4-neon", "recap-audio-grounding", now + RECAP_AUDIO_SPEECH_RESERVE_MS, false, now),
+    ).toThrow("generation time budget");
+  });
+
+  it("states section/item counts, turn bounds, packing rule and rejects impossible section targets before any model call", async () => {
+    const fiveSections = Array.from({ length: 5 }, (_, i) => `## Section ${i + 1}\n- Item alpha ${i + 1} reported.\n- Item beta ${i + 1} reported.`).join("\n");
+    const fiveSectionTurns = Array.from({ length: 5 }, (_, i) => ({
+      speaker: panel.hosts[i % panel.hosts.length].name,
+      section: i,
+      text: `Item alpha ${i + 1} reported and item beta ${i + 1} reported.`,
+    }));
+    fake.script.mockReset()
+      .mockResolvedValueOnce({ text: JSON.stringify({ turns: fiveSectionTurns }), finishReason: "STOP" })
+      .mockResolvedValueOnce({ text: '{"grounded":true}', finishReason: "STOP" });
+    await generateEpisode({
+      ...request,
+      format: { ...panel, coverage_target: 100 },
+      markdown: fiveSections,
+    });
+    const [scriptCall] = fake.script.mock.calls[0];
+    expect(scriptCall.system).toContain("5 nonempty sections and 10 items");
+    expect(scriptCall.system).toContain(`between 5 and ${MAX_TTS_CHUNKS} complete plain-text turns`);
+    expect(scriptCall.system).toContain(`at most ${MAX_TURN_CHARS} characters`);
+    expect(scriptCall.system).toContain("cover several items in one complete turn");
+    expect(scriptCall.system).toContain("An empty or partial script is invalid");
+    expect(scriptCall.messages[0].content).toContain('"section_count":5');
+    expect(scriptCall.messages[0].content).toContain('"item_count":10');
+    expect(scriptCall.messages[0].content).toContain('"min_turns":5');
+    expect(geminiBody(scriptCall).generationConfig?.responseSchema).toMatchObject({
+      properties: { turns: { minItems: 5, maxItems: MAX_TTS_CHUNKS } },
+    });
+
+    fake.script.mockReset();
+    const tooManySections = Array.from({ length: MAX_TTS_CHUNKS + 2 }, (_, i) => `## Topic ${i + 1}\n- Entry ${i + 1}.`).join("\n");
+    await expect(
+      generateEpisode({ ...request, format: { ...panel, coverage_target: 100 }, markdown: tooManySections }),
+    ).rejects.toThrow(/exceeds the 40-turn limit/);
+    expect(fake.script).not.toHaveBeenCalled();
+  });
+
+  it("recovers from an empty turn list with exactly two script calls and logs sanitized diagnostics without recap text", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      fake.script.mockReset()
+        .mockResolvedValueOnce({
+          text: '{"turns":[]}',
+          finishReason: "STOP",
+          usage: { promptTokens: 13500, visibleTokens: 22, thinkingTokens: 18700, totalTokens: 32222 },
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({ turns }),
+          finishReason: "STOP",
+          usage: { promptTokens: 13600, visibleTokens: 1800, thinkingTokens: 2400, totalTokens: 17800 },
+        })
+        .mockResolvedValueOnce({
+          text: '{"grounded":true}',
+          finishReason: "STOP",
+          usage: { promptTokens: 15400, visibleTokens: 12, thinkingTokens: 900, totalTokens: 16312 },
+        });
+      await generateEpisode({
+        ...request,
+        userId: "private-user-sentinel",
+        digestId: "private-digest-sentinel",
+        scriptModel: "gemini-4-neon",
+      });
+      expect(fake.script).toHaveBeenCalledTimes(3);
+      expect(fake.script.mock.calls.filter(([req]) => req.feature === "recap-audio-script")).toHaveLength(2);
+      expect(fake.script.mock.calls.filter(([req]) => req.feature === "recap-audio-grounding")).toHaveLength(1);
+
+      const warnings = warnSpy.mock.calls.map(([line]) => JSON.parse(String(line)));
+      const infos = infoSpy.mock.calls.map(([line]) => JSON.parse(String(line)));
+      expect(warnings).toContainEqual({
+        event: "recap_audio_model_call",
+        feature: "recap-audio-script",
+        model: "gemini-4-neon",
+        finish_reason: "STOP",
+        visible_chars: 12,
+        turn_count: 0,
+        prompt_tokens: 13500,
+        visible_tokens: 22,
+        thinking_tokens: 18700,
+      });
+      expect(infos).toContainEqual({
+        event: "recap_audio_model_call",
+        feature: "recap-audio-script",
+        model: "gemini-4-neon",
+        finish_reason: "STOP",
+        visible_chars: JSON.stringify({ turns }).length,
+        turn_count: 3,
+        prompt_tokens: 13600,
+        visible_tokens: 1800,
+        thinking_tokens: 2400,
+      });
+      expect(infos).toContainEqual({
+        event: "recap_audio_model_call",
+        feature: "recap-audio-grounding",
+        model: "gemini-4-neon",
+        finish_reason: "STOP",
+        visible_chars: '{"grounded":true}'.length,
+        prompt_tokens: 15400,
+        visible_tokens: 12,
+        thinking_tokens: 900,
+      });
+      const allLogs = [...warnSpy.mock.calls, ...infoSpy.mock.calls].map(([line]) => String(line)).join("\n");
+      expect(allLogs).not.toContain("Bluepond");
+      expect(allLogs).not.toContain("private-user-sentinel");
+      expect(allLogs).not.toContain("private-digest-sentinel");
+      expect(allLogs).not.toContain("Mara");
+    } finally {
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   it("uses the saved narration voice and the identical gate without a script", async () => {
