@@ -1,4 +1,5 @@
 import { defaultAudio } from "../recapAudio/config.js";
+import { speechNormalizer } from "../recapAudio/speech.js";
 import type { Pool } from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROMPTS } from "../lib/prompts.js";
@@ -44,11 +45,11 @@ const expectedDefaultModules=(prompt:string)=>[
 ];
 const expectedDefaultSnapshot={
   evening:{
-    edition:{audio:defaultAudio("evening"),key:"evening",label:"Evening recap",enabled:true,schedule:{hour:17,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    edition:{audio:defaultAudio(),key:"evening",label:"Evening recap",enabled:true,schedule:{hour:17,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
     modules:expectedDefaultModules(DEFAULT_PROMPTS.evening),
   },
   morning:{
-    edition:{audio:defaultAudio("morning"),key:"morning",label:"Morning briefing",enabled:true,schedule:{hour:7,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
+    edition:{audio:defaultAudio(),key:"morning",label:"Morning briefing",enabled:true,schedule:{hour:7,days:[]},email_enabled:false,period_mode:"default",deduplicate:false,model:null},
     modules:expectedDefaultModules(DEFAULT_PROMPTS.morning),
   },
 };
@@ -149,5 +150,69 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner-bound recap service",
     const deletion=await svc.deleteEdition(owner,ed.id,"ui");
     await svc.rollback(owner,deletion.id,"rollback");
     expect(await svc.listModules(owner,ed.id)).toHaveLength(2);
+  });
+  it("never enables discussion from an edition key, label or single-day schedule", async () => {
+    for (const [key, label] of [
+      ["venture_brief", "Venture brief"],
+      ["discussion_panel", "Discussion panel"],
+      ["friday_roundup", "Friday roundup"],
+    ]) {
+      const created = await svc.createEdition(
+        owner,
+        { key, label, schedule: { hour: 9, days: [5] } },
+        "ui",
+      );
+      expect(created.audio?.formats[0]).toMatchObject({ kind: "read_aloud", enabled: true, prompt: "" });
+      expect(created.audio?.formats[1]).toEqual({
+        kind: "discussion",
+        enabled: false,
+        prompt: "",
+        hosts: [],
+        section_order: [],
+        coverage_target: 100,
+      });
+    }
+  });
+  it("reads pronunciation rows strictly from the database, refuses currencies when empty, and isolates owner edits", async () => {
+    const initial = await svc.getDictionary(owner);
+    expect(initial.entries.some((e) => e.token === "$" && e.category === "currency")).toBe(true);
+    expect(initial.entries.some((e) => e.token === "kWh" && e.category === "unit")).toBe(true);
+
+    // Clearing owner dictionary removes access to currencies with no hardcoded fallback.
+    const cleared = await svc.updateDictionary(owner, { expected_version: initial.version, entries: [] }, "ui");
+    expect(cleared.entries).toEqual([]);
+    expect(() => speechNormalizer(cleared.entries)("$25 million")).toThrow(/pronunciation/);
+
+    // Another owner still inherits the global database rows unaffected.
+    const otherDict = await svc.getDictionary(other);
+    expect(otherDict.entries.length).toBe(initial.entries.length);
+    expect(speechNormalizer(otherDict.entries)("$25 million")).toBe("twenty five million dollars");
+
+    // Inserting dictionary rows through the Settings/MCP data path enables normalization.
+    const added = await svc.updateDictionary(
+      owner,
+      {
+        expected_version: cleared.version,
+        entries: [
+          { token: "$", spoken: "dollars", category: "currency" },
+          { token: "kWh", spoken: "kilowatt hours", category: "unit" },
+          { token: "Lab7", spoken: "Lab seven", category: "term" },
+          { token: "@studio_4", spoken: "Studio Four", category: "handle" },
+        ],
+      },
+      "ui",
+    );
+    const say = speechNormalizer((await svc.getDictionary(owner)).entries);
+    expect(say("@studio_4 paid $25 for 10 kWh at Lab7.")).toBe(
+      "Studio Four paid twenty five dollars for ten kilowatt hours at Lab seven.",
+    );
+
+    // Rollback restores the prior empty state cleanly.
+    const [rev] = (await svc.listRevisions(owner, { dictionary: true })).revisions;
+    await svc.rollback(owner, rev.id, "rollback");
+    const restored = await svc.getDictionary(owner);
+    expect(restored.entries).toEqual([]);
+    expect(() => speechNormalizer(restored.entries)("$25")).toThrow(/pronunciation/);
+    expect(added.version).toBe(initial.version + 2);
   });
 });

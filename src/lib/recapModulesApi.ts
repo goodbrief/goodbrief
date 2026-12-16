@@ -1,4 +1,10 @@
-import type { Pronunciation, EditionAudio } from "../../api/src/recapAudio/config";
+import type {
+  AudioFormat,
+  AudioHost,
+  EditionAudio,
+  Pronunciation,
+  PronunciationCategory,
+} from "../../api/src/recapAudio/config";
 import { http } from "./http";
 import type { RecapSchedule, StockTimeframe, TickerItem, WeatherLocation, WeatherMetric } from "./preferencesApi";
 
@@ -58,8 +64,22 @@ export interface ModuleInput {
 export interface RecapModule extends ModuleInput {
   id: string; edition_id: string; position: number; version: number; updated_at: string;
 }
-export type { Pronunciation, EditionAudio, AudioFormat } from "../../api/src/recapAudio/config";
-export type Dictionary = {entries:Pronunciation[];version:number};
+export type {
+  AudioFormat,
+  AudioHost,
+  EditionAudio,
+  Pronunciation,
+  PronunciationCategory,
+} from "../../api/src/recapAudio/config";
+export const PRONUNCIATION_CATEGORIES: readonly PronunciationCategory[] = [
+  "currency",
+  "unit",
+  "term",
+  "handle",
+];
+export const MIN_DISCUSSION_HOSTS = 2;
+export const MAX_DISCUSSION_HOSTS = 6;
+export type Dictionary = { entries: Pronunciation[]; version: number };
 export interface EditionInput {
   audio?: EditionAudio;
   key: string; label: string; enabled: boolean; schedule: RecapSchedule | null; email_enabled: boolean;

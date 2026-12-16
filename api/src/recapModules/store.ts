@@ -1,4 +1,4 @@
-import { defaultAudio, defaultDictionary, type Pronunciation } from "../recapAudio/config.js";
+import { defaultAudio, type Pronunciation } from "../recapAudio/config.js";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../lib/db.js";
 import { checkActor, checkId, validateEdition, validateModule } from "./validate.js";
@@ -16,8 +16,8 @@ export function editionInput(row:RecapEdition) {
   return Object.fromEntries(editionFields.map(k=>[k,edition[k]]));
 }
 export const moduleInput=(row:RecapModule)=>Object.fromEntries(moduleFields.map(k=>[k,row[k]]));
-function withAudio(row:RecapEdition) {
-  return {...row, audio:row.audio ?? defaultAudio(row.key,row.label,row.schedule)};
+function withAudio(row: RecapEdition) {
+  return { ...row, audio: row.audio ?? defaultAudio() };
 }
 const editionColumns=["id","version","created_at","updated_at",...editionFields].join(",");
 const moduleColumns=["id","edition_id","version","updated_at",...moduleFields].join(",");
@@ -82,11 +82,87 @@ export class RecapStore {
     return (await this.db.query(`INSERT INTO recap_module_revisions (user_id,edition_id,module_id,action,before,after,actor) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${revisionColumns}`,
       [this.uid,editionId,moduleId,action,JSON.stringify(before),JSON.stringify(after),actor])).rows[0] as Revision;
   }
-  async dictionary():Promise<{version:number;entries:Pronunciation[]}> {
-    // The latest owner-wide revision is the dictionary. Profile locking serializes writes.
-    const {rows}=await this.db.query(`SELECT after FROM recap_module_revisions
-      WHERE user_id=$1 AND edition_id IS NULL ORDER BY (after->>'version')::int DESC LIMIT 1`,[this.uid]);
-    return rows[0]?.after ?? {version:1,entries:defaultDictionary};
+  async dictionaryEntries(): Promise<Pronunciation[]> {
+    const { rows } = await this.db.query<Pronunciation>(
+      `WITH effective AS (
+         SELECT DISTINCT ON (token) token, spoken, category, disabled
+         FROM recap_pronunciations
+         WHERE user_id = $1 OR user_id IS NULL
+         ORDER BY token, (user_id IS NULL) ASC
+       )
+       SELECT token, spoken, category
+       FROM effective
+       WHERE NOT disabled
+       ORDER BY category, token`,
+      [this.uid],
+    );
+    return rows;
+  }
+  async dictionary(): Promise<{ version: number; entries: Pronunciation[] }> {
+    // Active entries come strictly from recap_pronunciations (global defaults overlaid with owner rows).
+    // The latest owner-wide revision supplies the optimistic-locking version.
+    const entries = await this.dictionaryEntries();
+    const { rows } = await this.db.query<{ version: number }>(
+      `SELECT (after->>'version')::int AS version
+       FROM recap_module_revisions
+       WHERE user_id = $1 AND edition_id IS NULL
+       ORDER BY (after->>'version')::int DESC
+       LIMIT 1`,
+      [this.uid],
+    );
+    return { version: rows[0]?.version ?? 1, entries };
+  }
+  async saveDictionary(entries: Pronunciation[]): Promise<Pronunciation[]> {
+    await this.db.query("DELETE FROM recap_pronunciations WHERE user_id = $1", [this.uid]);
+    const globalRows = (
+      await this.db.query<Pronunciation>(
+        "SELECT token, spoken, category FROM recap_pronunciations WHERE user_id IS NULL AND NOT disabled",
+      )
+    ).rows;
+    const globalByToken = new Map(globalRows.map((row) => [row.token, row]));
+    const incomingByToken = new Map(entries.map((entry) => [entry.token, entry]));
+    const rowsToInsert: Array<{
+      token: string;
+      spoken: string | null;
+      category: Pronunciation["category"];
+      disabled: boolean;
+    }> = [];
+
+    for (const entry of entries) {
+      const base = globalByToken.get(entry.token);
+      if (!base || base.spoken !== entry.spoken || base.category !== entry.category) {
+        rowsToInsert.push({
+          token: entry.token,
+          spoken: entry.spoken,
+          category: entry.category,
+          disabled: false,
+        });
+      }
+    }
+    for (const [token, base] of globalByToken) {
+      if (!incomingByToken.has(token)) {
+        rowsToInsert.push({
+          token,
+          spoken: null,
+          category: base.category,
+          disabled: true,
+        });
+      }
+    }
+
+    if (rowsToInsert.length) {
+      const values: unknown[] = [];
+      const placeholders = rowsToInsert.map((row, index) => {
+        const offset = index * 5;
+        values.push(this.uid, row.token, row.spoken, row.category, row.disabled);
+        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
+      });
+      await this.db.query(
+        `INSERT INTO recap_pronunciations (user_id, token, spoken, category, disabled) VALUES ${placeholders.join(", ")}`,
+        values,
+      );
+    }
+    return this.dictionaryEntries();
   }
   async revision(id:string):Promise<Revision> {
     checkId(id);

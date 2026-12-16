@@ -42,9 +42,9 @@ describe("recap audio generation lifecycle", () => {
     expect(result.headers.get("cache-control")).toBe("private, no-store");
     expect(await result.json()).toMatchObject({ ready:true,kind:"read_aloud" });
     expect(mocks.one.mock.calls[1][0]).toContain("interval '31 minutes'");
-    expect(mocks.one.mock.calls[1][0]).toContain("user_id=$2");
-    expect(mocks.one.mock.calls[2][1]).toEqual(["digest","alice","read_aloud",lease,"stored.wav",90,100]);
-    expect(mocks.one.mock.calls[2][0]).toContain("started_at=$4::timestamptz");
+    expect(mocks.one.mock.calls[1][0]).toContain("user_id = $2");
+    expect(mocks.one.mock.calls[2][1]).toEqual(["digest", "alice", "read_aloud", lease, "stored.wav", 90, 100]);
+    expect(mocks.one.mock.calls[2][0]).toContain("started_at = $4::timestamptz");
   });
   it("rejects missing, unknown, disabled or extra fields before spending", async()=>{
     for(const body of [{},{kind:"fake"},{kind:"discussion",owner:"other"}]) expect((await post(body)).status).toBe(400);

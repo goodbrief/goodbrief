@@ -1,3 +1,4 @@
+import { MAX_DISCUSSION_HOSTS, PRONUNCIATION_CATEGORIES } from "../recapAudio/config.js";
 import { feedTypes, imageSources, limits, placements, compatible as renderers, ops, type Kind } from "./types.js";
 import { fields, recordPaths } from "./predicate.js";
 import { customModuleTypes } from "./custom/registry.js";
@@ -29,10 +30,20 @@ export const selectorSchema = obj({from:array(choice(imageSources),6,1,true),rec
   filter:pred,max_per_item:num(1,24),max_total:num(1,48),dedupe:choice(["url","none"]),caption_template:str(1000),mode:choice(["gallery","thumbnails"])},
   ["from","max_per_item","max_total","dedupe","mode"]);
 export const scheduleSchema = obj({hour:num(0,23),days:array(num(0,6),7,0,true)},["hour","days"]);
-export const pronunciationSchema = array(obj({token:str(64,1),spoken:str(120,1)},["token","spoken"]),256);
+export const pronunciationSchema = array(
+  obj(
+    {
+      token: str(64, 1),
+      spoken: str(120, 1),
+      category: choice(PRONUNCIATION_CATEGORIES),
+    },
+    ["token", "spoken", "category"],
+  ),
+  256,
+);
 const hostSchema = obj({name:str(60,1),role:str(240,1),voice:{...str(160),pattern:"^[a-zA-Z0-9_-]*$"}},["name","role","voice"]);
 const formatSchema = obj({
-  kind:choice(["read_aloud","discussion"]),enabled:bool,prompt:str(8000),hosts:array(hostSchema,3,1),
+  kind:choice(["read_aloud","discussion"]),enabled:bool,prompt:str(8000),hosts:array(hostSchema,MAX_DISCUSSION_HOSTS,0),
   section_order:array(str(100,1),40,0,true),coverage_target:num(1,100),
 },["kind","enabled","prompt","hosts","section_order","coverage_target"]);
 export const audioSchema = obj({formats:array(formatSchema,2,2),pronunciations:pronunciationSchema},["formats","pronunciations"]);

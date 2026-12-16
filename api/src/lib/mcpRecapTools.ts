@@ -61,11 +61,21 @@ function register(
 
 register("list_recap_module_types", false, "List module kinds, renderers, schemas and limits. Custom entries describe declarative Custom and registered Custom code.", obj({}),
   () => ({ types: recap.listModuleTypes() }));
-register("get_recap_dictionary", false, "Read your versioned pronunciation dictionary. Edition audio.pronunciations override matching tokens.", obj({}),
-  owner => recap.getDictionary(owner));
-register("update_recap_dictionary", true, "Replace your global pronunciation dictionary at its current version. Requires settings and ai_actions.",
-  obj({ entries: pronunciationSchema, expected_version: version }, ["entries","expected_version"]),
-  (owner, a, actor) => recap.updateDictionary(owner, a as Parameters<typeof recap.updateDictionary>[1], actor), {aiActions:true});
+register(
+  "get_recap_dictionary",
+  false,
+  "Read your effective versioned pronunciation dictionary (global database defaults merged with owner rows). Each entry carries token, spoken and category (currency, unit, term or handle). Edition audio.pronunciations override matching tokens.",
+  obj({}),
+  (owner) => recap.getDictionary(owner),
+);
+register(
+  "update_recap_dictionary",
+  true,
+  "Replace your owner-wide pronunciation dictionary at its current version. Each entry requires token, spoken and category (currency, unit, term or handle). Requires settings and ai_actions.",
+  obj({ entries: pronunciationSchema, expected_version: version }, ["entries", "expected_version"]),
+  (owner, a, actor) => recap.updateDictionary(owner, a as Parameters<typeof recap.updateDictionary>[1], actor),
+  { aiActions: true },
+);
 register("list_recap_editions", false, "List your configured recap editions.", obj({}),
   async owner => ({ editions: await recap.listEditions(owner) }));
 register("get_recap_edition", false, "Read an edition by UUID or key, including audio formats, pronunciation overrides and current version.", obj(edition, ["edition_id"]),

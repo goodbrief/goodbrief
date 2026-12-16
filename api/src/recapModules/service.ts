@@ -111,15 +111,22 @@ export function reorderModules(uid:string,editionId:string,orderedIds:string[],a
     return after;
   });
 }
-export const getDictionary=(uid:string)=>new RecapStore(uid).dictionary();
-export function updateDictionary(uid:string,input:{entries:Pronunciation[];expected_version:number},actor:Actor){
-  if(Object.keys(input).some(k=>k!=="entries"&&k!=="expected_version")) invalid("Invalid dictionary fields");
+export const getDictionary = (uid: string) => new RecapStore(uid).dictionary();
+export function updateDictionary(
+  uid: string,
+  input: { entries: Pronunciation[]; expected_version: number },
+  actor: Actor,
+) {
+  if (Object.keys(input).some((k) => k !== "entries" && k !== "expected_version")) {
+    invalid("Invalid dictionary fields");
+  }
   validatePronunciations(input.entries);
-  return write(uid,actor,async s=>{
-    const before=await s.dictionary();
-    expectVersion(before.version,input.expected_version);
-    const after={entries:input.entries,version:before.version+1};
-    await s.audit(null,null,"dictionary",before,after,actor);
+  return write(uid, actor, async (s) => {
+    const before = await s.dictionary();
+    expectVersion(before.version, input.expected_version);
+    const saved = await s.saveDictionary(input.entries);
+    const after = { entries: saved, version: before.version + 1 };
+    await s.audit(null, null, "dictionary", before, after, actor);
     return after;
   });
 }
@@ -130,13 +137,14 @@ export function rollback(uid:string,revisionId:string,actor:Actor){
     // The action suffix preserves the shape for a subsequent undo of this undo.
     const action=r.action.replace(/^rollback_/,"");
     let before:unknown,after:unknown;
-    if(action==="dictionary"){
-      const current=await s.dictionary();
-      const {entries}=r.before as typeof current;
+    if (action === "dictionary") {
+      const current = await s.dictionary();
+      const { entries } = r.before as typeof current;
       validatePronunciations(entries);
-      before=current;
-      after={entries,version:current.version+1};
-    }else if(action==="reorder"){
+      const restored = await s.saveDictionary(entries);
+      before = current;
+      after = { entries: restored, version: current.version + 1 };
+    } else if (action === "reorder") {
       const result=await applyOrder(s,r.edition_id,r.before as string[]);
       before=result.before;after=result.after.map(m=>m.id);
     }else if(r.module_id){

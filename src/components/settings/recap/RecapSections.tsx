@@ -124,9 +124,13 @@ export default function RecapSections({ feeds, onBack, onClose, mode = "all", fo
           <Button variant="outline" aria-expanded={history} onClick={() => setHistory(!history)}>Version history</Button>
         </div>}
         {editor?.type === "dictionary" && <>
-          <DictionaryEditor initial={editor.initial} save={entries=>void run(()=>recapApi.updateDictionary(entries,editor.initial.version),"Dictionary saved.")}
-            restore={id=>void run(()=>recapApi.rollback(id),"Dictionary restored.")}/>
-          <Button variant="ghost" className="justify-self-start" onClick={()=>edit(null)}>Cancel</Button>
+          <DictionaryEditor
+            key={editor.initial.version}
+            initial={editor.initial}
+            save={(entries) => void run(() => recapApi.updateDictionary(entries, editor.initial.version), "Dictionary saved.")}
+            restore={(id) => void run(() => recapApi.rollback(id), "Dictionary restored.")}
+          />
+          <Button variant="ghost" className="justify-self-start" onClick={() => edit(null)}>Cancel</Button>
         </>}
         {editor?.type === "edition" && <EditionEditor initial={editionInput(selected)} onCancel={() => edit(null)} onEdit={() => setPreview(null)}
           onPreview={v => previewDraft(v)} onSave={v => void run(async () => {

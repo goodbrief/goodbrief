@@ -202,51 +202,98 @@ async function synthesizeOpenRouterPcm(
 }
 
 /** No object exists until every voice turn has passed the same verification gate. */
-export async function generateEpisode(opts:{
-  digestId:string; userId:string; digestType:string; markdown:string; createdAt:Date;
-  format:AudioFormat; dictionary:Pronunciation[]; overrides:Pronunciation[]; scriptModel?:string;
-  checkLease:()=>Promise<void>;
+export async function generateEpisode(opts: {
+  digestId: string;
+  userId: string;
+  digestType: string;
+  markdown: string;
+  createdAt: Date;
+  format: AudioFormat;
+  dictionary: Pronunciation[];
+  overrides: Pronunciation[];
+  scriptModel?: string;
+  checkLease: () => Promise<void>;
 }) {
-  const {digestId,userId,format}=opts;
-  if(opts.markdown.length>MAX_TTS_CHARS) throw new TtsInputBudgetError("recap exceeds the speech input limit.");
-  const cfg=await resolveTts(userId);
-  const normalize=speechNormalizer(opts.dictionary,opts.overrides);
-  const sections=orderedSections(opts.markdown,format.section_order);
-  if(!sections.length) throw new TtsInputBudgetError("recap contains no speakable text.");
-  const stt=resolvePodcastSttSelection(cfg.prefs);
-  const turns=format.kind==="discussion"
-    ? await discussion(userId,opts.scriptModel || getModelPreference(cfg.prefs,"digest"),sections,format,normalize,opts.checkLease)
-    : [{speaker:format.hosts[0].name,text:normalizeTurn([spokenIntro(opts.digestType,opts.createdAt,cfg.timeZone),
-        ...sections.flatMap(s=>[s.heading,...s.items])].join(" "),normalize,1)}];
-  const mp3=cfg.provider==="xai";
-  const ext=mp3?"mp3":"wav";
-  const contentType=mp3?"audio/mpeg":"audio/wav";
-  const style=format.kind==="read_aloud" && format.prompt || cfg.style;
-  if(style) validateTtsSettings({provider:cfg.provider,model:cfg.model,style});
-  const frames=await renderVerified(turns.map(t=>({text:t.text,
-    voice:format.hosts.find(h=>h.name===t.speaker).voice || cfg.voice})),normalize,{
-    async synthesize(text,voice){
-      await opts.checkLease();
-      if(mp3) return synthesizeXai(text,voice,cfg.apiKey,userId,cfg.model,cfg.keySource,cfg.keyId);
-      if(cfg.provider==="gemini") return synthesizeGeminiPcm(text,cfg.model,voice,cfg.apiKey,userId,cfg.keySource,cfg.keyId,style);
-      return synthesizeOpenRouterPcm(text,cfg.model,voice,cfg.apiKey,userId,cfg.keySource,cfg.keyId);
+  const { digestId, userId, format } = opts;
+  if (opts.markdown.length > MAX_TTS_CHARS) {
+    throw new TtsInputBudgetError("recap exceeds the speech input limit.");
+  }
+  const cfg = await resolveTts(userId);
+  const normalize = speechNormalizer(opts.dictionary, opts.overrides);
+  const sections = orderedSections(opts.markdown, format.section_order);
+  if (!sections.length) {
+    throw new TtsInputBudgetError("recap contains no speakable text.");
+  }
+  const stt = resolvePodcastSttSelection(cfg.prefs);
+  const turns =
+    format.kind === "discussion"
+      ? await discussion(
+          userId,
+          opts.scriptModel || getModelPreference(cfg.prefs, "digest"),
+          sections,
+          format,
+          normalize,
+          opts.checkLease,
+        )
+      : [
+          {
+            speaker: format.hosts[0].name,
+            text: normalizeTurn(
+              [spokenIntro(opts.digestType, opts.createdAt, cfg.timeZone), ...sections.flatMap((s) => [s.heading, ...s.items])].join(" "),
+              normalize,
+              1,
+            ),
+          },
+        ];
+  const mp3 = cfg.provider === "xai";
+  const ext = mp3 ? "mp3" : "wav";
+  const contentType = mp3 ? "audio/mpeg" : "audio/wav";
+  const style = (format.kind === "read_aloud" && format.prompt) || cfg.style;
+  if (style) validateTtsSettings({ provider: cfg.provider, model: cfg.model, style });
+  const frames = await renderVerified(
+    turns.map((turn) => ({
+      text: turn.text,
+      voice: format.hosts.find((host) => host.name === turn.speaker)!.voice || cfg.voice,
+    })),
+    normalize,
+    {
+      async synthesize(text, voice) {
+        await opts.checkLease();
+        if (mp3) return synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId);
+        if (cfg.provider === "gemini") {
+          return synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style);
+        }
+        return synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
+      },
+      async transcribe(audio) {
+        await opts.checkLease();
+        try {
+          const result = await transcribePodcast({
+            userId,
+            provider: stt.provider,
+            model: stt.model,
+            audioBytes: mp3 ? audio : pcmToWav(audio),
+            audioMimeType: contentType,
+            durationSeconds: audio.length / (mp3 ? 16000 : PCM_RATE * 2),
+          });
+          return result.text;
+        } catch (error) {
+          if (
+            error instanceof PodcastSttInputError ||
+            error instanceof IncompleteTranscriptError ||
+            error instanceof SyntaxError
+          ) {
+            return "";
+          }
+          throw error;
+        }
+      },
     },
-    async transcribe(audio){
-      await opts.checkLease();
-      try {
-        const result=await transcribePodcast({userId,provider:stt.provider,model:stt.model,
-          audioBytes:mp3?audio:pcmToWav(audio),audioMimeType:contentType,durationSeconds:audio.length/(mp3?16000:PCM_RATE*2)});
-        return result.text;
-      } catch(error){
-        if(error instanceof PodcastSttInputError || error instanceof IncompleteTranscriptError || error instanceof SyntaxError) return "";
-        throw error;
-      }
-    },
-  });
+  );
   await opts.checkLease();
-  const audioBuffer=mp3?frames:pcmToWav(frames);
-  const durationSeconds=Math.round(frames.length/(mp3?16000:PCM_RATE*2));
-  const bucket=storage.bucket(storageBuckets.audio());
+  const audioBuffer = mp3 ? frames : pcmToWav(frames);
+  const durationSeconds = Math.round(frames.length / (mp3 ? 16000 : PCM_RATE * 2));
+  const bucket = storage.bucket(storageBuckets.audio());
 
   // A superseded request must never overwrite the bytes of a newer saved episode.
   const gcsPath = `${userId}/${digestId}-${randomUUID()}.${ext}`;

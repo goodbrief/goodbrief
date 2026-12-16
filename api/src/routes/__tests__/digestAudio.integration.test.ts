@@ -29,7 +29,7 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
   });
   beforeEach(async () => {
     state.generate.mockReset().mockResolvedValue(audio);
-    await state.pool.query("TRUNCATE digests CASCADE");
+    await state.pool.query("TRUNCATE digests, recap_editions CASCADE");
     await state.pool.query("INSERT INTO digests(id,user_id,digest_type,content,period_start,period_end) VALUES($1,'alice','evening','{\"text\":\"Recap\"}',now(),now())", [digestId]);
   });
   it("persists success using the exact timestamp and returns status without the lease", async () => {
@@ -75,16 +75,53 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
     expect(row.audio_url).toBeNull();
     expect(row.started_at).not.toBeNull();
   });
-  it("keeps both formats independent, including failures and idempotent retries",async()=>{
-    await state.pool.query("UPDATE digests SET digest_type='weekly_startups'");
+  it("keeps discussion disabled until configured, then keeps both formats independent", async () => {
+    await state.pool.query("UPDATE digests SET digest_type = 'topic_panel'");
+    const unconfigured = await (await app.request("/digests/" + digestId)).json();
+    expect(unconfigured.audio).toEqual([{ kind: "read_aloud", ready: false, in_progress: false }]);
+    expect((await post("alice", "discussion")).status).toBe(400);
+
+    const configuredAudio = {
+      formats: [
+        {
+          kind: "read_aloud",
+          enabled: true,
+          prompt: "",
+          hosts: [{ name: "Narrator", role: "Reader", voice: "" }],
+          section_order: [],
+          coverage_target: 100,
+        },
+        {
+          kind: "discussion",
+          enabled: true,
+          prompt: "Discuss each section clearly.",
+          hosts: [
+            { name: "Mara", role: "Lead", voice: "VoiceA" },
+            { name: "Devon", role: "Analyze", voice: "VoiceB" },
+          ],
+          section_order: [],
+          coverage_target: 75,
+        },
+      ],
+      pronunciations: [],
+    };
+    await state.pool.query(
+      `INSERT INTO recap_editions (user_id, key, label, enabled, email_enabled, period_mode, deduplicate, audio)
+       VALUES ('alice', 'topic_panel', 'Topic panel', true, false, 'default', false, $1::jsonb)`,
+      [JSON.stringify(configuredAudio)],
+    );
+
     expect((await post()).status).toBe(200);
     state.generate.mockRejectedValueOnce(new Error("private provider detail"));
-    expect((await post("alice","discussion")).status).toBe(502);
-    const status=await (await app.request("/digests/"+digestId)).json();
-    expect(status.audio).toMatchObject([{kind:"read_aloud",ready:true},{kind:"discussion",ready:false,failure:expect.stringContaining("failed")}]);
+    expect((await post("alice", "discussion")).status).toBe(502);
+    const status = await (await app.request("/digests/" + digestId)).json();
+    expect(status.audio).toMatchObject([
+      { kind: "read_aloud", ready: true },
+      { kind: "discussion", ready: false, failure: expect.stringContaining("failed") },
+    ]);
     expect(JSON.stringify(status)).not.toContain("private provider");
-    expect((await post("alice","discussion")).status).toBe(200);
-    expect((await post("alice","discussion")).status).toBe(200);
+    expect((await post("alice", "discussion")).status).toBe(200);
+    expect((await post("alice", "discussion")).status).toBe(200);
     expect(state.generate).toHaveBeenCalledTimes(3);
     expect((await state.pool.query("SELECT DISTINCT id FROM recap_audio")).rowCount).toBe(2);
   });

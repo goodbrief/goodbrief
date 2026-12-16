@@ -435,8 +435,8 @@ Create an edition with a unique key and optional schedule and delivery settings.
                   ],
                   "additionalProperties": false
                 },
-                "maxItems": 3,
-                "minItems": 1,
+                "maxItems": 6,
+                "minItems": 0,
                 "uniqueItems": false
               },
               "section_order": {
@@ -484,11 +484,20 @@ Create an edition with a unique key and optional schedule and delivery settings.
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 120
+              },
+              "category": {
+                "enum": [
+                  "currency",
+                  "unit",
+                  "term",
+                  "handle"
+                ]
               }
             },
             "required": [
               "token",
-              "spoken"
+              "spoken",
+              "category"
             ],
             "additionalProperties": false
           },
@@ -583,7 +592,7 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: a437c73850d90aeaf8b68e4971a29d4c4fa52893d64f3e508ae85983e362b86b -->
+<!-- Discovery fingerprint: 3446c227e18b884172bebe97d36313d712f9a13ccf1b4239b4b2b8b5856c3465 -->
 
 ## create_recap_module
 
@@ -2273,8 +2282,8 @@ Create an edition with a unique key and optional schedule and delivery settings.
                   ],
                   "additionalProperties": false
                 },
-                "maxItems": 3,
-                "minItems": 1,
+                "maxItems": 6,
+                "minItems": 0,
                 "uniqueItems": false
               },
               "section_order": {
@@ -2322,11 +2331,20 @@ Create an edition with a unique key and optional schedule and delivery settings.
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 120
+              },
+              "category": {
+                "enum": [
+                  "currency",
+                  "unit",
+                  "term",
+                  "handle"
+                ]
               }
             },
             "required": [
               "token",
-              "spoken"
+              "spoken",
+              "category"
             ],
             "additionalProperties": false
           },
@@ -2421,7 +2439,7 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: ba3a4a3f92031a71b527a232daac1e5af8850d6f5f85c2033bed375f89206f6e -->
+<!-- Discovery fingerprint: b4c4b57d71daa6e0a2c285bf2c06b2d929495d4d871c29e0d92986552e077e61 -->
 
 ## recap_create_module
 
@@ -3739,7 +3757,7 @@ Set a module's prompt snippet, or pass null to clear it. Requires settings and a
 
 ## recap_update_dictionary
 
-Replace your global pronunciation dictionary at its current version. Requires settings and ai_actions.
+Replace your owner-wide pronunciation dictionary at its current version. Each entry requires token, spoken and category (currency, unit, term or handle). Requires settings and ai_actions.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -3766,11 +3784,20 @@ Replace your global pronunciation dictionary at its current version. Requires se
             "type": "string",
             "minLength": 1,
             "maxLength": 120
+          },
+          "category": {
+            "enum": [
+              "currency",
+              "unit",
+              "term",
+              "handle"
+            ]
           }
         },
         "required": [
           "token",
-          "spoken"
+          "spoken",
+          "category"
         ],
         "additionalProperties": false
       },
@@ -3793,7 +3820,7 @@ Replace your global pronunciation dictionary at its current version. Requires se
 
 </details>
 
-<!-- Discovery fingerprint: d3a83cc668c9550a6f4aedabfd106580ecb74f853e7097ff34267a50e2078343 -->
+<!-- Discovery fingerprint: 52be16ed65a124ea6390dde158ef8c508b4d125c3240883d6e9612a2c949a963 -->
 
 ## recap_update_edition
 
@@ -3861,8 +3888,8 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
                   ],
                   "additionalProperties": false
                 },
-                "maxItems": 3,
-                "minItems": 1,
+                "maxItems": 6,
+                "minItems": 0,
                 "uniqueItems": false
               },
               "section_order": {
@@ -3910,11 +3937,20 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 120
+              },
+              "category": {
+                "enum": [
+                  "currency",
+                  "unit",
+                  "term",
+                  "handle"
+                ]
               }
             },
             "required": [
               "token",
-              "spoken"
+              "spoken",
+              "category"
             ],
             "additionalProperties": false
           },
@@ -4018,7 +4054,7 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
 
 </details>
 
-<!-- Discovery fingerprint: b8b9c0f57d1958428eb6557269d7d24a0f71ddf3906380a6085468bd1e012501 -->
+<!-- Discovery fingerprint: 0e7c0c0c4f8f860133e10f29d8e396d4f031eb433695a0fed301fc8152e9e7ed -->
 
 ## recap_update_module
 
@@ -5986,7 +6022,7 @@ Change only your display name. Does not change email, login, approval, roles or 
 
 ## update_recap_dictionary
 
-Replace your global pronunciation dictionary at its current version. Requires settings and ai_actions.
+Replace your owner-wide pronunciation dictionary at its current version. Each entry requires token, spoken and category (currency, unit, term or handle). Requires settings and ai_actions.
 
 **Discovery grants** `ai_actions` + `settings`
 
@@ -6013,11 +6049,20 @@ Replace your global pronunciation dictionary at its current version. Requires se
             "type": "string",
             "minLength": 1,
             "maxLength": 120
+          },
+          "category": {
+            "enum": [
+              "currency",
+              "unit",
+              "term",
+              "handle"
+            ]
           }
         },
         "required": [
           "token",
-          "spoken"
+          "spoken",
+          "category"
         ],
         "additionalProperties": false
       },
@@ -6040,7 +6085,7 @@ Replace your global pronunciation dictionary at its current version. Requires se
 
 </details>
 
-<!-- Discovery fingerprint: df498de85ee4476e811a37169a03257f2c230513c43659974d5551cbb957783d -->
+<!-- Discovery fingerprint: 8788c44bfb4c3bb6e10cf2f529b6bc75d229a76a6bcc4dee2c044402eed2a724 -->
 
 ## update_recap_edition
 
@@ -6108,8 +6153,8 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
                   ],
                   "additionalProperties": false
                 },
-                "maxItems": 3,
-                "minItems": 1,
+                "maxItems": 6,
+                "minItems": 0,
                 "uniqueItems": false
               },
               "section_order": {
@@ -6157,11 +6202,20 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 120
+              },
+              "category": {
+                "enum": [
+                  "currency",
+                  "unit",
+                  "term",
+                  "handle"
+                ]
               }
             },
             "required": [
               "token",
-              "spoken"
+              "spoken",
+              "category"
             ],
             "additionalProperties": false
           },
@@ -6265,7 +6319,7 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
 
 </details>
 
-<!-- Discovery fingerprint: fb3201adf392404e8f0dbfc17cc07b0e774ec1cc2846570fd6c716d0aa0ef952 -->
+<!-- Discovery fingerprint: 2745158600368d5a41aa196da2a352018f304096d34250c2745e61991534116c -->
 
 ## update_recap_module
 

@@ -16,10 +16,32 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
   const change = (patch: Partial<EditionInput>) => { setValue(v => ({ ...v, ...patch })); onEdit?.(); };
   const schedule = value.schedule;
   const draft = (): EditionInput => ({
-    ...value, label: value.label.trim(),
-    ...(value.audio && {audio: {...value.audio, formats: value.audio.formats.map(format=>({
-      ...format, section_order: format.section_order.map(name=>name.trim()).filter(Boolean),
-    }))}}),
+    ...value,
+    label: value.label.trim(),
+    ...(value.audio && {
+      audio: {
+        formats: value.audio.formats.map((format) => {
+          const hosts = format.hosts
+            .map((host) => ({
+              name: host.name.trim(),
+              role: host.role.trim(),
+              voice: host.voice.trim(),
+            }))
+            .filter((host) => format.kind !== "discussion" || format.enabled || host.name || host.role || host.voice);
+          return {
+            ...format,
+            hosts,
+            coverage_target: Number.isNaN(format.coverage_target) ? 100 : format.coverage_target,
+            section_order: format.section_order.map((name) => name.trim()).filter(Boolean),
+          };
+        }),
+        pronunciations: value.audio.pronunciations.map((entry) => ({
+          token: entry.token.trim(),
+          spoken: entry.spoken.trim(),
+          category: entry.category,
+        })),
+      },
+    }),
   });
   return <form className="grid min-w-0 gap-3 border-y py-4" onSubmit={e => {
     e.preventDefault();

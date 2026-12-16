@@ -1,4 +1,4 @@
--- Restore the previous reader layout. Retain formats, revisions and extra episodes for re-upgrade.
+-- Restore the previous reader layout. Retain formats, dictionary rows, revisions and extra episodes for re-upgrade.
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 ALTER TABLE public.digests ADD COLUMN audio_url text, ADD COLUMN audio_duration_seconds integer,
