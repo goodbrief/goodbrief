@@ -44,13 +44,9 @@ export function useDisposableDatabase(
 export function useBaselineDatabase(connectionString: string | undefined, use: (pool: Pool) => void) {
   useDisposableDatabase(connectionString, async pool => {
     const schema = readFileSync(new URL("../../../tools/dev/schema.sql", import.meta.url), "utf8");
-    const pronunciations = readFileSync(
-      new URL("../../../tools/db/seeds/recap-pronunciations.sql", import.meta.url),
-      "utf8",
-    );
     // pg_dump brackets psql restores with these client commands. The pg driver accepts SQL only.
     const sql = schema.replace(/^\\(?:un)?restrict [a-zA-Z0-9]+$/gm, "");
-    await pool.query(sql + "\n" + pronunciations + "\nRESET ALL;");
+    await pool.query(sql + "\nRESET ALL;");
     use(pool);
   });
 }

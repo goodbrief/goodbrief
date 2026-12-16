@@ -62,7 +62,6 @@ export const USER_TABLE_DELETE_ORDER = [
   "feeds",
   "tags",
   "stories",
-  "recap_pronunciations",
   "recap_module_revisions",
   "recap_modules",
   "recap_editions",

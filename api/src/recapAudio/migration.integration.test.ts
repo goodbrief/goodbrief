@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { useBaselineDatabase } from "../test/baselineDatabase.js";
 import { recapAudioProof } from "../lib/recapAudioStorage.js";
-import { speechNormalizer } from "./speech.js";
-import { validatePronunciations } from "../recapModules/validate.js";
+import { defaultAudio } from "./config.js";
+import { createEdition, getEdition, rollback, updateEdition } from "../recapModules/service.js";
 import { podcastRoutes } from "../routes/podcast.js";
 
 const state = vi.hoisted(() => ({ db: null as Pool, sign: vi.fn(async () => "https://storage.example.com/recording") }));
 vi.mock("../lib/db.js", () => ({
+  getPool: () => state.db,
   queryOne: async (sql: string, args: unknown[]) => (await state.db.query(sql, args)).rows[0],
   queryRows: async (sql: string, args: unknown[]) => (await state.db.query(sql, args)).rows,
 }));
@@ -22,12 +23,15 @@ vi.mock("../lib/recapAudioStorage.js", async (original) => ({
 const migration = (direction: string) =>
   readFileSync(new URL(`../../../tools/db/migrations/recap-audio-formats.${direction}.sql`, import.meta.url), "utf8");
 
+const plain = (direction: string) =>
+  readFileSync(new URL(`../../../tools/db/migrations/recap-audio-plain-tts.${direction}.sql`, import.meta.url), "utf8");
+
 describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrade", () => {
   useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, (db) => {
     state.db = db;
   });
 
-  it("retains old proofs, stored audio, dictionary rows and independent discussion playback through rollback and re-upgrade", async () => {
+  it("retains old proofs, stored audio and independent discussion playback through rollback and re-upgrade", async () => {
     const token = randomUUID();
     const id = randomUUID();
     const discussion = randomUUID();
@@ -37,10 +41,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
     // Reconstruct the previous baseline in this empty disposable database.
     await db.query(`
       DROP TABLE recap_audio;
-      DROP TABLE recap_pronunciations;
       ALTER TABLE recap_editions DROP COLUMN audio;
-      DROP INDEX recap_dictionary_version;
-      ALTER TABLE recap_module_revisions ALTER COLUMN edition_id SET NOT NULL
     `);
     await db.query("INSERT INTO profiles(user_id, podcast_feed_token, approved) VALUES('fixture', $1, true)", [token]);
     await db.query(
@@ -54,19 +55,6 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
 
     await db.query(migration("up"));
 
-    // Verify generic global dictionary rows were seeded and owner rows survive downgrade + re-upgrade.
-    const seeded = await db.query<{ token: string; spoken: string; category: "currency" | "unit" | "term" | "handle" }>(
-      "SELECT token, spoken, category FROM recap_pronunciations WHERE user_id IS NULL ORDER BY category, token",
-    );
-    expect(seeded.rows).toHaveLength(68);
-    expect(seeded.rows.every((row) => ["currency", "unit", "term"].includes(row.category))).toBe(true);
-    expect(() => validatePronunciations(seeded.rows)).not.toThrow();
-    expect(speechNormalizer(seeded.rows)("The CEO of an AI startup in the US led an IPO.")).toBe(
-      "The C E O of an A I startup in the U S led an I P O.",
-    );
-    await db.query(
-      "INSERT INTO recap_pronunciations (user_id, token, spoken, category) VALUES ('fixture', 'Lab7', 'Lab seven', 'term')",
-    );
     await db.query(
       `INSERT INTO recap_audio(id, digest_id, kind, audio_url, duration_seconds, file_size)
        VALUES($1, $2, 'discussion', 'gs://goodbrief-podcast/fixture/new.mp3', 30, 50)`,
@@ -74,6 +62,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
     );
 
     for (let run = 0; run < 2; run++) {
+      await db.query(plain("up"));
       const xml = await (await podcastRoutes.request("/" + token)).text();
       expect(xml).toContain(old);
       expect(xml).toContain('length="100" type="audio/wav"');
@@ -88,6 +77,7 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
         expect((await podcastRoutes.request(old.replace(id, discussion), { method })).status).toBe(404);
       }
 
+      await db.query(plain("down"));
       await db.query(migration("down"));
       expect((await db.query("SELECT audio_duration_seconds, audio_file_size FROM digests")).rows[0]).toEqual({
         audio_duration_seconds: 90,
@@ -95,15 +85,45 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
       });
 
       await db.query(migration("up"));
-      expect(
-        (await db.query("SELECT count(*)::int AS n FROM recap_pronunciations WHERE user_id IS NULL")).rows[0].n,
-      ).toBe(68);
-      expect(
-        (await db.query("SELECT token FROM recap_pronunciations WHERE user_id = 'fixture'")).rows,
-      ).toEqual([{ token: "Lab7" }]);
     }
 
+    await db.query(plain("up"));
     await db.query("DELETE FROM digests WHERE id = $1", [id]);
     expect((await db.query("SELECT FROM recap_audio")).rowCount).toBe(0);
+  });
+
+  it("migrates saved formats and revision snapshots without changing versions or active leases", async () => {
+    const { db } = state;
+    const owner = "migration-fixture";
+    await db.query("INSERT INTO profiles(user_id) VALUES ($1)", [owner]);
+    const audio = defaultAudio();
+    audio.formats[0].hosts[0].voice = "Custom";
+    const edition = await createEdition(owner, { key: "sample", label: "Original", audio }, "ui");
+    const updated = await updateEdition(owner, edition.id, { label: "Updated" }, edition.version, "ui");
+    await db.query(plain("down"));
+    expect((await getEdition(owner, edition.id)).audio).toEqual({ ...audio, pronunciations: [] });
+    const old = { ...audio, pronunciations: [{ token: "Lab7", spoken: "Lab seven", category: "term" }] };
+    await db.query("UPDATE recap_editions SET audio=$1 WHERE id=$2", [old, edition.id]);
+    await db.query("INSERT INTO recap_pronunciations(user_id, token, spoken, category) VALUES ($1,'Lab7','Lab seven','term')", [owner]);
+    await db.query(`INSERT INTO recap_module_revisions(user_id, action, actor)
+      VALUES ($1, 'dictionary', 'ui'), ($1, 'rollback_dictionary', 'ui')`, [owner]);
+    const bundle = { edition: { ...edition, audio: old }, modules: [] };
+    await db.query(`INSERT INTO recap_module_revisions(user_id, edition_id, action, actor, before, after)
+      VALUES ($1, $2, 'delete_edition', 'ui', $3, 'null'), ($1, $2, 'rollback_delete_edition', 'ui', 'null', $3)`,
+      [owner, edition.id, bundle]);
+    const lease = (await db.query(`WITH d AS (
+      INSERT INTO digests(user_id, period_start, period_end) VALUES ($1, now(), now()) RETURNING id
+    ) INSERT INTO recap_audio(digest_id, kind, started_at) SELECT id, 'discussion', now() FROM d RETURNING id, started_at::text`, [owner])).rows[0];
+    await db.query(plain("up"));
+    expect((await db.query("SELECT to_regclass('recap_pronunciations') AS name")).rows[0].name).toBeNull();
+    expect((await db.query("SELECT started_at::text FROM recap_audio WHERE id=$1", [lease.id])).rows[0].started_at).toBe(lease.started_at);
+    const history = (await db.query("SELECT * FROM recap_module_revisions WHERE user_id=$1", [owner])).rows;
+    expect(JSON.stringify(history)).not.toMatch(/pronunciations|dictionary/);
+    expect(history.find(r => r.action === "delete_edition").before.edition.audio).toEqual(audio);
+    expect(await getEdition(owner, edition.id)).toEqual(updated);
+    await rollback(owner, history.find(r => r.action === "update_edition").id, "ui");
+    const restored = await getEdition(owner, edition.id);
+    expect(restored).toMatchObject({ label: "Original", audio });
+    await updateEdition(owner, edition.id, { audio }, restored.version, "ui");
   });
 });

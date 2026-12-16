@@ -34,7 +34,6 @@ WORKDIR /app
 COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
 COPY --from=app /app ./
 COPY tools/db/roles.sql tools/db/
-COPY tools/db/seeds/recap-pronunciations.sql tools/db/seeds/
 COPY tools/dev/schema.sql tools/dev/
 ENV NODE_ENV=production
 USER 65532:65532

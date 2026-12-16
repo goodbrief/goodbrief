@@ -6,7 +6,7 @@ import { GeminiSttHttpError, SttTransportError, attachSttRouting, type SttRoutin
 import { normalizeUsage, recordLLMUsage, releaseLLMBudget, reserveLLMBudget } from "./llmUsage.js";
 import { assertSafeUrl, safeFetch } from "./ssrf.js";
 import { DEFAULT_AI_MODEL } from "./aiModels.js";
-import { IncompleteTranscriptError, GEMINI_TRANSCRIBE_MODEL, geminiTranscribeRequest, parseGeminiTranscribe, openRouterTranscriptionOptions, PodcastSttInputError } from "./podcastSttModels.js";
+import { GEMINI_TRANSCRIBE_MODEL, geminiTranscribeRequest, parseGeminiTranscribe, openRouterTranscriptionOptions, PodcastSttInputError } from "./podcastSttModels.js";
 import { fitPodcastTimestamps } from "./podcastTimingDiagnostics.js";
 
 export type PodcastSttProvider = "xai" | "gemini" | "openrouter";
@@ -174,17 +174,10 @@ function geminiSegments(data: { candidates?: GeminiCandidate[] }, duration?: num
   return fitted.items;
 }
 
-async function transcriptionBytes(url:string,limit:number,timeout:number,readTimeout:number) {
-  const response=await safeFetch(url,{headers:{"User-Agent":"GoodBrief/1.0"},timeoutMs:timeout,maxBytes:limit});
-  if (!response.ok) throw new Error(`Podcast audio returned ${response.status}`);
-  return readAudioBytes(response,limit,readTimeout);
-}
-
 async function transcribeWithGemini(opts: {
   key: string;
   model: string;
-  audioUrl?: string;
-  audioBytes?: Buffer;
+  audioUrl: string;
   audioMimeType?: string | null;
   language?: string | null;
   keyterms?: string[];
@@ -199,7 +192,11 @@ async function transcribeWithGemini(opts: {
   };
   let phase='audio_download';
   try {
-  const audio = opts.audioBytes ?? await transcriptionBytes(opts.audioUrl,GEMINI_AUDIO_LIMIT,remaining(5*60_000),remaining(10*60_000));
+  const audioResponse = await safeFetch(opts.audioUrl, {
+    headers: { "User-Agent": "GoodBrief/1.0" }, timeoutMs: remaining(5 * 60_000), maxBytes: GEMINI_AUDIO_LIMIT,
+  });
+  if (!audioResponse.ok) throw new Error(`Podcast audio returned ${audioResponse.status}`);
+  const audio = await readAudioBytes(audioResponse, GEMINI_AUDIO_LIMIT, remaining(10 * 60_000));
   const mimeType = opts.audioMimeType || `audio/${audioFormat(opts.audioUrl, opts.audioMimeType) === "mp3" ? "mpeg" : audioFormat(opts.audioUrl, opts.audioMimeType)}`;
 
   phase='file_upload_start';
@@ -294,7 +291,7 @@ async function transcribeWithGemini(opts: {
     const data = await response.json();
     await opts.onResponse(data);
     const segments = geminiSegments(data, opts.durationSeconds);
-    if (!segments.length) throw new IncompleteTranscriptError("Gemini returned no transcript turns");
+    if (!segments.length) throw new Error("Gemini returned no transcript turns");
     const text = segments.map((turn) => turn.text).join(" ");
     return { data, result: {
       provider: "gemini", model, text, language: opts.language || null,
@@ -322,16 +319,13 @@ export async function transcribePodcast(opts: {
   userId: string;
   provider: PodcastSttProvider;
   model: string;
-  audioUrl?: string;
-  audioBytes?: Buffer;
+  audioUrl: string;
   audioMimeType?: string | null;
   durationSeconds?: number | null;
   language?: string | null;
   keyterms?: string[];
 }): Promise<PodcastSttResult> {
-  if (opts.audioBytes && (opts.audioUrl || !opts.audioBytes.length || opts.audioBytes.length > 24*1024*1024 ||
-      !["audio/mpeg","audio/wav"].includes(opts.audioMimeType))) throw new PodcastSttInputError("Invalid verification audio");
-  const audioUrl = opts.audioBytes ? undefined : await assertSafeUrl(opts.audioUrl);
+  const audioUrl = await assertSafeUrl(opts.audioUrl);
   if (opts.provider === "gemini" && opts.model === GEMINI_TRANSCRIBE_MODEL && (!Number.isFinite(opts.durationSeconds) || opts.durationSeconds <= 0 || opts.durationSeconds > 1800)) {
     throw new PodcastSttInputError("Gemini Transcribe supports episodes up to 30 minutes with speaker labels and word timestamps. Choose xAI or normal Gemini for longer episodes or episodes with unknown duration.");
   }
@@ -361,7 +355,7 @@ export async function transcribePodcast(opts: {
           feature: 'podcast-stt', keySource: route.keySource, keyId: route.keyId,
           estimatedTokens: opts.durationSeconds ? Math.ceil(opts.durationSeconds * 32) + 32_000 : 0 });
         const { result } = await transcribeWithGemini({
-          key: route.key, model, deadlineMs, audioUrl, audioBytes: opts.audioBytes, audioMimeType: opts.audioMimeType,
+          key: route.key, model, deadlineMs, audioUrl: opts.audioUrl, audioMimeType: opts.audioMimeType,
           language: opts.language, keyterms: opts.keyterms, durationSeconds: opts.durationSeconds,
           onResponse: async data => { await recordLLMUsage({ userId: opts.userId, feature: 'podcast-stt', model,
             provider: 'gemini', keySource: route.keySource, keyId: route.keyId,
@@ -419,12 +413,10 @@ export async function transcribePodcast(opts: {
         signal: AbortSignal.timeout(remainingMs()),
       });
       const form = makeForm();
-      if (opts.audioBytes) form.append("file",new Blob([new Uint8Array(opts.audioBytes)],{type:opts.audioMimeType}),
-        "turn."+audioFormat("",opts.audioMimeType));
-      else form.append("url", audioUrl);
+      form.append("url", audioUrl);
       let response = await send(form);
-      let inputMode: "url" | "upload" = opts.audioBytes ? "upload" : "url";
-      if (!response.ok && !opts.audioBytes) {
+      let inputMode: "url" | "upload" = "url";
+      if (!response.ok) {
         const failure = (await response.text()).slice(0, 1000);
         if (!isXaiAudioDownloadBlocked(response.status, failure)) {
           throw new Error(`xAI STT ${response.status}: ${failure.slice(0, 500)}`);
@@ -482,7 +474,13 @@ export async function transcribePodcast(opts: {
     // Large JSON audio is supported by OpenAI/Groq routes; other providers
     // remain capped at 25 MB. Never send a 100 MB JSON request indiscriminately.
     const audioLimit = opts.model.startsWith("openai/") ? OPENROUTER_AUDIO_LIMIT : 25 * 1024 * 1024;
-    const audio = opts.audioBytes ?? await transcriptionBytes(audioUrl,audioLimit,5*60_000,10*60_000);
+    const audioResponse = await safeFetch(opts.audioUrl, {
+      headers: { "User-Agent": "GoodBrief/1.0" },
+      timeoutMs: 5 * 60_000,
+      maxBytes: audioLimit,
+    });
+    if (!audioResponse.ok) throw new Error(`Podcast audio returned ${audioResponse.status}`);
+    const audio = await readAudioBytes(audioResponse, audioLimit, 10 * 60_000);
     const response = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
       method: "POST",
       headers: {
@@ -520,7 +518,7 @@ export async function transcribePodcast(opts: {
       provider: "openrouter", keySource: credential.keySource, keyId: credential.keyId,
       usage: normalizeUsage(data), audioSeconds: result.duration || opts.durationSeconds, reservation,
     });
-    if (!result.text && !result.words.length && !result.segments.length) throw new IncompleteTranscriptError("OpenRouter returned an empty transcript");
+    if (!result.text && !result.words.length && !result.segments.length) throw new Error("OpenRouter returned an empty transcript");
     return result;
   } catch (error) {
     void releaseLLMBudget(reservation);

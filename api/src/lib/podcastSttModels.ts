@@ -2,7 +2,6 @@ import type { PodcastSttResult, SttWord } from "./podcastStt.js";
 import { fitPodcastTimestamps, type PodcastTimingDiagnostics } from "./podcastTimingDiagnostics.js";
 
 export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-export class IncompleteTranscriptError extends Error {}
 export class PodcastSttInputError extends Error {
   constructor(message: string, public readonly timingDiagnostics?: PodcastTimingDiagnostics) { super(message); }
 }
@@ -20,7 +19,7 @@ export function geminiTranscribeRequest(uri: string, mimeType: string, language?
 }
 
 export function parseGeminiTranscribe(data: { status?: string; steps?: { content?: { type?: string; annotations?: Record<string, unknown>[]; [key: string]: unknown }[]; [key: string]: unknown }[]; usage?: Record<string, unknown>; [key: string]: unknown }, language?: string | null, duration?: number | null): PodcastSttResult {
-  if (data?.status !== "completed") throw new IncompleteTranscriptError("Gemini transcription did not complete");
+  if (data?.status !== "completed") throw new Error("Gemini transcription did not complete");
   const content = (Array.isArray(data?.steps) ? data.steps : []).flatMap((step) =>
     (Array.isArray(step?.content) ? step.content : []).filter((c) => c.type === "text"));
   const labels = new Map<string, number>();

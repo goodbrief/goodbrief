@@ -4,12 +4,11 @@ import {
   MAX_DISCUSSION_HOSTS,
   MIN_DISCUSSION_HOSTS,
   type EditionAudio,
-  type Pronunciation,
 } from "../recapAudio/config.js";
 import { marketWatchlistError } from "../lib/marketSettings.js";
 import { validateTemplate } from "./template.js";
 import { validateControl, uuid, type Schema as ControlSchema } from "../lib/mcpControlSchema.js";
-import { audioSchema, pronunciationSchema, compatible, editionSchema, moduleSchema, selectorSchema, weatherSchema, marketSchema, type Schema } from "./registry.js";
+import { audioSchema, compatible, editionSchema, moduleSchema, selectorSchema, weatherSchema, marketSchema, type Schema } from "./registry.js";
 import { allowedRecordPath, validatePredicate } from "./predicate.js";
 import { invalid, kinds, type Actor, type EditionInput, type ModuleInput, type ImageSelector, type WidgetConfig } from "./types.js";
 
@@ -20,49 +19,9 @@ export function checkId(value:unknown) { check(value,uuid); }
 export function checkActor(value:unknown):asserts value is Actor {
   if(typeof value!=="string"||! /^(?:ui|migration|rollback|mcp:[A-Za-z0-9._:-]{1,150})$/.test(value)) invalid("Invalid revision actor");
 }
-function validPronunciationToken(token: string, category: Pronunciation["category"]): boolean {
-  if (token.trim() !== token || !databaseText(token)) return false;
-  if (category === "currency") {
-    return /^[\p{L}\p{Sc}._-]+$/u.test(token) && /[\p{L}\p{Sc}]/u.test(token);
-  }
-  if (category === "unit") {
-    return (
-      /^[\p{L}\d°µμ/_-]+$/u.test(token) &&
-      /\p{L}/u.test(token) &&
-      !/^\d+(?:[bBmMkKtT]|[bBmMtT][nN])$/.test(token)
-    );
-  }
-  if (category === "handle") {
-    return /^@[\p{L}\d_]+$/u.test(token) && /\p{L}/u.test(token);
-  }
-  return (
-    /^[\p{L}\d.&_/–—-]+$/u.test(token) &&
-    /\p{L}/u.test(token) &&
-    !/^\d+(?:[bBmMkKtT]|[bBmMtT][nN])$/.test(token)
-  );
-}
-
-export function validatePronunciations(entries: unknown): asserts entries is Pronunciation[] {
-  checkWithPredicates(entries, pronunciationSchema);
-  const seen = new Set<string>();
-  for (const { token, spoken, category } of entries as Pronunciation[]) {
-    if (
-      seen.has(token) ||
-      !validPronunciationToken(token, category) ||
-      !/^[\p{L}][\p{L}\p{M} '’-]*$/u.test(spoken) ||
-      spoken.trim() !== spoken ||
-      !databaseText(spoken)
-    ) {
-      invalid("Use unique pronunciation tokens with valid categories and spoken words only");
-    }
-    seen.add(token);
-  }
-}
-
 export function validateAudio(audio: unknown): asserts audio is EditionAudio {
   checkWithPredicates(audio, audioSchema);
-  const { formats, pronunciations } = audio as EditionAudio;
-  validatePronunciations(pronunciations);
+  const { formats } = audio as EditionAudio;
   if (new Set(formats.map((f) => f.kind)).size !== formats.length) {
     invalid("Use one format of each kind");
   }

@@ -3233,14 +3233,12 @@ CREATE TABLE public.recap_modules (
 CREATE INDEX recap_modules_owner_order ON public.recap_modules(user_id, edition_id, position, id);
 CREATE TABLE public.recap_module_revisions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL REFERENCES public.profiles(user_id) ON DELETE CASCADE,
-    edition_id uuid, module_id uuid, action text NOT NULL, before jsonb, after jsonb,
+    edition_id uuid NOT NULL, module_id uuid, action text NOT NULL, before jsonb, after jsonb,
     actor text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX recap_revisions_owner ON public.recap_module_revisions(user_id, created_at DESC, id DESC);
 CREATE INDEX recap_revisions_edition ON public.recap_module_revisions(user_id, edition_id, created_at DESC, id DESC);
 CREATE INDEX recap_revisions_module ON public.recap_module_revisions(user_id, module_id, created_at DESC, id DESC);
-CREATE INDEX recap_dictionary_version ON public.recap_module_revisions
-    (user_id, ((after->>'version')::integer) DESC) WHERE edition_id IS NULL;
 
 CREATE TABLE public.recap_audio (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3250,20 +3248,6 @@ CREATE TABLE public.recap_audio (
     started_at timestamptz, failure text,
     UNIQUE (digest_id, kind)
 );
-
-CREATE TABLE public.recap_pronunciations (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id text REFERENCES public.profiles(user_id) ON DELETE CASCADE,
-    token text NOT NULL,
-    spoken text,
-    category text NOT NULL CHECK (category IN ('currency', 'unit', 'term', 'handle')),
-    disabled boolean NOT NULL DEFAULT false,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    CHECK (disabled OR spoken IS NOT NULL)
-);
-CREATE UNIQUE INDEX recap_pronunciations_global_token ON public.recap_pronunciations (token) WHERE user_id IS NULL;
-CREATE UNIQUE INDEX recap_pronunciations_owner_token ON public.recap_pronunciations (user_id, token) WHERE user_id IS NOT NULL;
 
 ALTER TABLE public.digests ADD COLUMN modules_snapshot jsonb;
 -- End recap module migration.

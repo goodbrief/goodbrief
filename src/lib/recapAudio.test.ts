@@ -35,10 +35,10 @@ describe("recap audio reconciliation through the real HTTP client", () => {
   it("shows a persisted discussion failure even when read-aloud is ready", async () => {
     fetchMock.mockResolvedValueOnce(response({ audio: [
       {kind:"read_aloud",ready:true},
-      {kind:"discussion",ready:false,in_progress:false,failure:"Turn 3 was inconclusive."},
+      {kind:"discussion",ready:false,in_progress:false,failure:"Discussion script did not pass factual review."},
     ] }));
     expect(await reconcileRecapAudio("recap", {kind:"discussion",start:false,signal:controller.signal}))
-      .toEqual({state:"failed",message:"Turn 3 was inconclusive."});
+      .toEqual({state:"failed",message:"Discussion script did not pass factual review."});
     expect(fetchMock.mock.calls.map(([,opts])=>opts.method)).toEqual(["GET"]);
   });
   it("waits beyond the old 90-second limit on a 409, without restarting", async () => {

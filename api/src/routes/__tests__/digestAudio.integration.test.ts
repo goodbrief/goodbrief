@@ -22,7 +22,6 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
   c.set("userId", internalRequestOwner(c.req.raw) || c.req.header("Authorization") || "alice"); await next();
 } }));
 import { digestsRoutes } from "../digests.js";
-import { speechNormalizer } from "../../recapAudio/speech.js";
 import { readRecapStatus } from "../../lib/recapStatus.js";
 import { RECAP_BACKGROUND_WORK_MS } from "../../lib/recapExecution.js";
 import { runRecapJob } from "../../scripts/runRecapJob.js";
@@ -46,11 +45,6 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
   afterEach(() => vi.unstubAllEnvs());
   it("persists success using the exact timestamp and returns status without the lease", async () => {
     expect((await post()).status).toBe(200);
-    const { dictionary } = state.generate.mock.calls[0][0];
-    expect(dictionary).toHaveLength(68);
-    expect(speechNormalizer(dictionary)("The CEO of an AI startup in the US led an IPO.")).toBe(
-      "The C E O of an A I startup in the U S led an I P O.",
-    );
     const response = await app.request(`/digests/${digestId}`);
     expect(await response.json()).toMatchObject({ audio: [{kind:"read_aloud",ready:true,in_progress:false}] });
     const row = (await state.pool.query("SELECT * FROM recap_audio")).rows[0];
@@ -136,7 +130,6 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
           coverage_target: 85,
         },
       ],
-      pronunciations: [],
     };
     await state.pool.query(
       `INSERT INTO recap_editions (user_id, key, label, enabled, email_enabled, period_mode, deduplicate, model, audio)
@@ -256,7 +249,6 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
           coverage_target: 75,
         },
       ],
-      pronunciations: [],
     };
     await state.pool.query(
       `INSERT INTO recap_editions (user_id, key, label, enabled, email_enabled, period_mode, deduplicate, audio)

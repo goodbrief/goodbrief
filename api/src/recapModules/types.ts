@@ -42,7 +42,7 @@ export interface ModuleInput {
 export interface RecapModule extends Required<ModuleInput> { id:string; edition_id:string; version:number; updated_at:string }
 export interface EditionDraft { edition:EditionInput; modules:ModuleInput[] }
 export type Actor = "ui"|"migration"|"rollback"|`mcp:${string}`;
-export interface Revision { id:string; edition_id:string|null; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
+export interface Revision { id:string; edition_id:string; module_id:string|null; action:string; before:unknown; after:unknown; actor:Actor; created_at:string }
 export type RecapItem = RecapArticle & { record_type?: "article"|"attachment"|"adapter_record"; record?:Record<string,unknown> };
 export interface PreviewOptions { window?:{start:string;end:string}; draft?:EditionDraft }
 export interface PreviewAccess { includeDeduplication?:boolean; redactFeedDisplay?:boolean }
