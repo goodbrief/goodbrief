@@ -1,3 +1,4 @@
+import { GEMINI_TTS_MODELS, TTS_DEFAULTS } from "./ttsConfig.js";
 import { storedTimeZone } from "./scheduleTimeZone.js";
 
 // Small closed JSON-schema subset, shared by tool discovery and runtime validation.
@@ -65,7 +66,15 @@ export const USER_SETTINGS_SCHEMA=object({
   recap_source_filters:object({...Object.fromEntries(['rss','newsletters','youtube','podcasts','publications','agent_news','stories','unprocessed_youtube','unprocessed_podcasts','crawlers','polymarket','bookmarks','notes'].map(k=>[`include_${k}`,boolean])),include_x:choice('all','none','custom'),x_recap_feed_ids:array(uuid)}),
   youtube_episode_recap:episode,podcast_episode_recap:episode,
   podcast_stt:object({provider:choice('xai','gemini','openrouter'),model:string(160)}),
-  tts:object({provider:choice('xai','gemini','openrouter'),model:string(160),voice:string(160),style:string(300)}),
+  tts: {anyOf: [
+    object({
+      provider: choice("gemini"),
+      model: {...choice(...GEMINI_TTS_MODELS.map(model => model.id)), default: TTS_DEFAULTS.gemini.model},
+      voice: string(160), style: string(300),
+    }, ["provider"]),
+    // Partial patches without a provider are validated again after merging saved settings.
+    object({provider: choice("xai","openrouter"), model: string(160), voice: string(160), style: string(300)}),
+  ]},
   ai_fallback:object({gemini_paid_on_429:boolean,openrouter_on_429:boolean,openrouter_model:string(160)}),
   llm_caps:object(Object.fromEntries(['own_gemini_daily_tokens','own_gemini_daily_calls','own_openrouter_daily_tokens','own_openrouter_daily_calls','own_xai_daily_calls'].map(k=>[k,integer(0,1000000000)]))),
   top_stories_enabled:boolean,

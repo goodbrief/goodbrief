@@ -7,9 +7,9 @@ import { adapterRecaps } from "../adapters/registry.js";
  * choice (xai | gemini | openrouter), billed strictly to the user's OWN keys
  * (preferences.api_keys.{xai,gemini,openrouter}; no shared fallback).
  *
- * Output formats differ per provider (all live-verified 2026-07-22):
+ * Output formats differ per provider:
  *  - xAI Grok TTS returns ready MP3 (24kHz/128kbps)            → stored .mp3
- *  - Gemini legacy TTS uses GenerateContent; opt-in 3.8 uses Interactions.
+ *  - Gemini 3.8 TTS uses Interactions.
  *    Raw PCM or complete WAV is normalized to PCM16 24kHz mono → WAV-wrapped
  *  - OpenRouter audio models (openai/gpt-audio-mini) REQUIRE stream:true and
  *    then only emit pcm16 (24kHz mono)                          → WAV-wrapped
@@ -31,10 +31,6 @@ import { privateRecapAudioReference } from "./recapAudioStorage.js";
 
 const XAI_TTS_URL = "https://api.x.ai/v1/tts";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MAX_CHARS_XAI = 15000;
-// Gemini TTS / OR audio models cap audio length per request — chunk small and
-// concatenate the raw PCM (identical rate/mono, so Buffer.concat is valid).
-const MAX_CHARS_PCM = 4000;
 const PCM_RATE = 24000;
 
 
@@ -54,6 +50,7 @@ async function resolveTts(userId: string) {
     t.provider === "xai" || t.provider === "gemini" || t.provider === "openrouter"
       ? t.provider
       : keys.xai ? "xai" : keys.gemini ? "gemini" : keys.openrouter ? "openrouter" : "xai";
+  if (!t.provider) validateTtsSettings({ ...t, provider });
   const credential = await resolveLLMCredential({
     provider,
     userId,
@@ -233,7 +230,7 @@ export async function generateEpisode(opts: {
     if (!body) throw new TtsInputBudgetError("recap contains no speakable text.");
     const intro = spokenIntro(opts.digestType, opts.createdAt, cfg.timeZone);
     const fullText = mp3 ? `${intro} [long-pause] ${body}` : `${intro}\n\n${body}`;
-    turns = boundedSpeechChunks(fullText, mp3 ? MAX_CHARS_XAI : MAX_CHARS_PCM)
+    turns = boundedSpeechChunks(fullText, cfg.provider)
       .map((text) => ({ text, voice: format.hosts[0].voice || cfg.voice }));
   }
   const ext = mp3 ? "mp3" : "wav";

@@ -92,6 +92,24 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("read-aloud enclosure upgrad
     expect((await db.query("SELECT FROM recap_audio")).rowCount).toBe(0);
   });
 
+  it("moves explicit preview choices to Flash and preserves voices and unrelated preferences", async () => {
+    const { db } = state;
+    await db.query(plain("down"));
+    const preview = "gemini-3.1-flash-tts-preview";
+    const gemini = { provider: "gemini", voice: "Kore" };
+    const lite = { ...gemini, model: "gemini-3.8-flash-lite-tts" };
+    const other = { provider: "openrouter", model: "vendor/audio" };
+    const profiles = [{ ...gemini, model: preview }, gemini, lite, other, { voice: "Saved", model: preview }];
+    for (const [i, tts] of profiles.entries()) {
+      await db.query("INSERT INTO profiles(user_id,preferences) VALUES ($1,$2)", [`audio-choice-${i}`, { tts, theme: "apple" }]);
+    }
+    await db.query(plain("up"));
+    const result = await db.query("SELECT preferences FROM profiles WHERE user_id LIKE 'audio-choice-%' ORDER BY user_id");
+    expect(result.rows.map(row => row.preferences)).toEqual([
+      { ...gemini, model: "gemini-3.8-flash-tts" }, gemini, lite, other, { voice: "Saved" },
+    ].map(tts => ({ tts, theme: "apple" })));
+  });
+
   it("migrates saved formats and revision snapshots without changing versions or active leases", async () => {
     const { db } = state;
     const owner = "migration-fixture";

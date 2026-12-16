@@ -368,7 +368,8 @@ describe("shared episode generation with offline providers", () => {
   });
 
   it("sends ordinary notation unchanged through review and synthesis", async () => {
-    const text = "Markets reported €44.75/share, $50B/6GW, 30% / 23%, MIT and DACH in 2025/2026.";
+    // A discussion turn can exceed the Gemini read-aloud limit.
+    const text = "Markets reported €44.75/share, $50B/6GW, 30% / 23%, MIT and DACH in 2025/2026. ".repeat(22).trim();
     const script = turns.map(turn => ({ ...turn, text }));
     fake.script.mockReset()
       .mockResolvedValueOnce({ text: JSON.stringify({ turns: script }) })
@@ -376,6 +377,21 @@ describe("shared episode generation with offline providers", () => {
     await generateEpisode({ ...request, markdown: text });
     expect(fake.script.mock.calls[1][0].messages[0].content).toContain(text);
     expect(fake.tts.mock.calls.map(([part]) => part)).toEqual([text, text, text]);
+  });
+
+  it("defaults to Flash and checks the lease before each short Gemini read-aloud request", async () => {
+    const markdown = "Revenue was €44.75/share. ".repeat(2500).trim();
+    await generateEpisode({ ...request, format: reader, markdown });
+    const chunks = fake.tts.mock.calls.map(([text, model]) => {
+      expect(model).toBe("gemini-3.8-flash-tts");
+      expect(text.length).toBeLessThanOrEqual(1500);
+      expect(text.trimEnd()).toMatch(/share\.$/);
+      return text;
+    });
+    expect(chunks.length).toBeGreaterThan(MAX_TTS_CHUNKS);
+    expect(chunks.join("").endsWith(markdown)).toBe(true);
+    expect(fake.check).toHaveBeenCalledTimes(chunks.length + 1);
+    expect(fake.save).toHaveBeenCalledTimes(1);
   });
 
   it("asks OpenRouter to repeat each bounded chunk exactly and renews the lease before each call", async () => {
@@ -404,7 +420,7 @@ describe("shared episode generation with offline providers", () => {
     expect(fake.send).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fake.send.mock.calls[0][1].body)).toMatchObject({
       text: expect.stringMatching(/Rates.*€44.75\/share.*Markets.*MIT \/ DACH/),
-      voice_id: "Saved", text_normalization: true,
+      voice_id: "Saved", text_normalization: true, language: "en",
     });
   });
 

@@ -61,6 +61,15 @@ describe('closed user control contract',()=>{
     for(const rights of [[],['settings'],['ai_actions']])expect(controlAllowed('update_user_settings',new Set(rights))).toBe(false);
     expect(controlAllowed('update_user_settings',new Set(['settings','ai_actions']))).toBe(true);
   });
+  it("advertises the Gemini speech default and validates provider-specific choices", () => {
+    const tts = USER_SETTINGS_SCHEMA.properties!.tts.anyOf![0].properties!;
+    expect(tts.model).toMatchObject({default:"gemini-3.8-flash-tts",enum:["gemini-3.8-flash-tts","gemini-3.8-flash-lite-tts"]});
+    for (const value of [{provider:"gemini"}, {provider:"gemini",model:tts.model.default}, {provider:"openrouter",model:"vendor/audio"}, {voice:"Kore"}]) {
+      expect(() => validateControl({tts:value},USER_SETTINGS_SCHEMA)).not.toThrow();
+      expect(projectSettings({tts:value})).toEqual({tts:value});
+    }
+    expect(() => validateControl({tts:{provider:"gemini",model:"retired"}},USER_SETTINGS_SCHEMA)).toThrow();
+  });
   it('rejects undocumented fields and privilege or credential injection at every level',()=>{
     for(const payload of [{api_keys:{gemini:'secret'}},{newsletter_config:{resend_api_key:'secret'}},{mcp:{permissions:['settings']}},{llm_caps:{global_daily_tokens:10}},{tts:{api_key:'secret'}},JSON.parse('{"__proto__":{}}')]) {
       expect(()=>validateControl(payload,USER_SETTINGS_SCHEMA)).toThrow();

@@ -1,4 +1,5 @@
 -- Restore the previous schema. Restore dictionary data from backup if required.
+-- Keep current speech preferences. The previous application also supports Flash.
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 ALTER TABLE public.recap_module_revisions ALTER COLUMN edition_id DROP NOT NULL;

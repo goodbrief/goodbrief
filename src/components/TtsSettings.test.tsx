@@ -16,10 +16,13 @@ describe("speech settings",()=>{
     expect(change).not.toHaveBeenCalled();expect(previewTts).not.toHaveBeenCalled();expect(listTtsVoices).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Voice ID")).toHaveValue("ara");
   });
-  it("leaves an unset Gemini model unset and shows its actual legacy default",()=>{
+  it("shows Flash as the Gemini default with styles and only current model choices",()=>{
     const change=vi.fn();render(<TtsSettings value={{provider:"gemini"}} onChange={change}/>);
-    expect(screen.getByLabelText("Speech model")).toHaveValue("");expect(change).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Delivery style")).toBeNull();
+    const select=screen.getByLabelText("Speech model") as HTMLSelectElement;
+    expect(select).toHaveValue("gemini-3.8-flash-tts");
+    expect(Array.from(select.options, option => option.value)).toEqual(["gemini-3.8-flash-tts","gemini-3.8-flash-lite-tts"]);
+    expect(screen.getByLabelText("Delivery style")).toBeVisible();
+    expect(change).not.toHaveBeenCalled();
   });
   it("keeps model and voice when editing style; changes are opt-in",()=>{
     const change=vi.fn();render(<TtsSettings value={modern} onChange={change}/>);

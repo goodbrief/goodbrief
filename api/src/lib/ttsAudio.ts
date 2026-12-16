@@ -1,3 +1,4 @@
+import type { TtsProvider } from "./ttsConfig.js";
 import { nonTextControls } from "./controlCharacters.js";
 
 export const MAX_TTS_CHARS = 120_000;
@@ -28,19 +29,44 @@ export function chunkText(text: string, maxChars: number): string[] {
   return chunks;
 }
 
-/** Bound total narration length and provider chunk calls before any paid TTS call. */
-export function boundedSpeechChunks(
-  text: string,
-  maxCharsPerChunk: number,
-  maxTotalChars = MAX_TTS_CHARS,
-  maxChunks = MAX_TTS_CHUNKS,
-): string[] {
-  if (text.length > maxTotalChars) {
+const GEMINI_READ_ALOUD_CHARS = 1500;
+
+// Pack complete sentences. Only split a sentence that cannot fit on its own.
+function geminiChunks(text: string): string[] {
+  const limit = GEMINI_READ_ALOUD_CHARS;
+  const chunks: string[] = [];
+  function append(part: string) {
+    const last = chunks.length - 1;
+    if (last >= 0 && chunks[last].length + part.length <= limit) chunks[last] += part;
+    else chunks.push(part);
+  }
+  for (let { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)) {
+    while (segment.length > limit) {
+      const head = segment.slice(0, limit);
+      const clause = [...head.matchAll(/[,;:—–]\s+/g)].at(-1);
+      // A full-length sentence may include trailing separator whitespace.
+      let cut = segment.trimEnd().length <= limit ? limit
+        : clause ? clause.index + clause[0].length : head.lastIndexOf(" ") + 1;
+      if (!cut) cut = /[\uD800-\uDBFF]$/.test(head) ? limit - 1 : limit;
+      append(segment.slice(0, cut));
+      segment = segment.slice(cut);
+    }
+    append(segment);
+  }
+  // A separator between two exact-limit sentences cannot fit in either request.
+  return chunks.filter(chunk => chunk.trim());
+}
+
+/** Bound the entire read-aloud before the first paid call. */
+export function boundedSpeechChunks(text: string, provider: TtsProvider): string[] {
+  // Adjacent packed chunks exceed one request together, even with uneven sentences.
+  const maxChunks = provider === "gemini" ? 2 * Math.ceil(MAX_TTS_CHARS / GEMINI_READ_ALOUD_CHARS) : MAX_TTS_CHUNKS;
+  if (text.length > MAX_TTS_CHARS) {
     throw new TtsInputBudgetError(
-      `narration text (${text.length.toLocaleString("en-US")} characters) exceeds the ${maxTotalChars.toLocaleString("en-US")}-character limit; generate a shorter recap or narrate a narrower edition`,
+      `narration text (${text.length.toLocaleString("en-US")} characters) exceeds the ${MAX_TTS_CHARS.toLocaleString("en-US")}-character limit; generate a shorter recap or narrate a narrower edition`,
     );
   }
-  const chunks = chunkText(text, maxCharsPerChunk);
+  const chunks = provider === "gemini" ? geminiChunks(text) : chunkText(text, provider === "xai" ? 15_000 : 4_000);
   if (chunks.length > maxChunks) {
     throw new TtsInputBudgetError(
       `narration requires ${chunks.length} speech chunks, exceeding the ${maxChunks}-chunk limit; generate a shorter recap or use a provider with a larger chunk size`,

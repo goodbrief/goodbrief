@@ -3,6 +3,14 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 LOCK TABLE public.recap_editions, public.recap_module_revisions IN ACCESS EXCLUSIVE MODE;
 
+-- Replace only the retired native model. Auto selection should follow its provider default.
+UPDATE public.profiles
+SET preferences = CASE WHEN preferences #>> '{tts,provider}' = 'gemini'
+    THEN jsonb_set(preferences, '{tts,model}', '"gemini-3.8-flash-tts"')
+    ELSE preferences #- '{tts,model}' END
+WHERE preferences #>> '{tts,model}' = 'gemini-3.1-flash-tts-preview'
+  AND COALESCE(preferences #>> '{tts,provider}', 'gemini') = 'gemini';
+
 UPDATE public.recap_editions SET audio = audio - 'pronunciations'
 WHERE audio ? 'pronunciations';
 

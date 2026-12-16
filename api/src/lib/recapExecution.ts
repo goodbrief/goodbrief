@@ -7,7 +7,7 @@ export const RECAP_JOB_MS = 80 * 60_000;
 export const RECAP_WORK_MS = 25 * 60_000;
 export const RECAP_LEASE_MS = 28 * 60_000;
 export const RECAP_AUDIO_LEASE_MS = 31 * 60_000;
-// Leave time to synthesize up to 40 sequential speech chunks after review.
+// Leave time to synthesize up to 40 discussion turns after factual review. Read-aloud skips both model calls.
 export const RECAP_AUDIO_SPEECH_RESERVE_MS = 25 * 60_000;
 export const RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS = 10 * 60_000;
 export const RECAP_AUDIO_REVIEW_RESERVE_MS = 10 * 60_000;
