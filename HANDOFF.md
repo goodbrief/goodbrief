@@ -1,6 +1,6 @@
 # Handoff
 
-Branch `fix/recap-discussion-script-retry` starts at `8a5c616` and continues PR #187 through `ec94cb0`.
+Branch `fix/recap-discussion-script-retry` starts at `8a5c616` and continues PR #187 through `46ae3b9`.
 
 Discussion script requests now declare exact section and item counts, the turn minimum derived from host count and required sections, the forty-turn cap, the per-turn character limit and the rule to group multiple items per turn rather than drop coverage. Configurations whose coverage target requires more than forty sections fail before any model call. The schema constraints and single validation-only corrective retry remain in place.
 
