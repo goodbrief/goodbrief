@@ -40,6 +40,19 @@ describe("recap audio UI lifecycle", () => {
     expect(mocks.reconcile).toHaveBeenCalledTimes(1);
     expect(mocks.reconcile).toHaveBeenCalledWith("recap", expect.objectContaining({ start: false }));
   });
+  it("shows a stopped discussion and allows an explicit retry after polling", async () => {
+    mocks.get.mockResolvedValue([{ ...row, audio: [{ ...narration, kind: "discussion", in_progress: true }] }]);
+    const message = "Audio generation stopped. Please try again.";
+    mocks.reconcile.mockResolvedValueOnce({ state: "failed", message });
+    render(<WhatsNew />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    const retry = screen.getByRole("button", { name: "Generate discussion episode" });
+    expect(retry).toBeEnabled();
+    expect(mocks.reconcile).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    expect(await screen.findByText("Discussion in your podcast feed")).toBeInTheDocument();
+    expect(mocks.reconcile.mock.calls.map(([, options]) => options.start)).toEqual([false, true]);
+  });
   it("offers a read-only check after uncertainty", async () => {
     mocks.reconcile.mockResolvedValueOnce({ state: "unconfirmed" });
     render(<WhatsNew />);

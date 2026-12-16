@@ -13,7 +13,7 @@ import {
 import { MAX_TTS_CHUNKS, TtsInputBudgetError } from "../lib/ttsAudio.js";
 
 const fake = vi.hoisted(() => ({
-  save: vi.fn(),
+  upload: vi.fn(),
   provider: "gemini",
   send: vi.fn(),
   script: vi.fn(),
@@ -23,7 +23,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("@google-cloud/storage", () => ({
   Storage: class {
     bucket() {
-      return { file: () => ({ save: fake.save }) };
+      return { upload: fake.upload };
     }
   },
 }));
@@ -121,7 +121,15 @@ describe("shared episode generation with offline providers", () => {
     expect(fake.tts.mock.calls.map((c) => c[2])).toEqual(["Voice0", "Voice1", "Voice2"]);
     expect(fake.tts.mock.calls.map(([text]) => text)).toEqual(turns.map(turn => turn.text));
     expect(scriptCall.system).toContain("Write for listening");
-    expect(fake.save).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      destination: expect.stringMatching(/^fixture\/fixture-.*\.wav$/),
+      contentType: "audio/wav",
+      metadata: { cacheControl: "private, no-store" },
+      preconditionOpts: { ifGenerationMatch: 0 },
+      resumable: true,
+      chunkSize: 8 * 1024 * 1024,
+    }));
     expect(result.fileSize).toBe(44 + 6);
   });
 
@@ -274,7 +282,7 @@ describe("shared episode generation with offline providers", () => {
     expect(fake.script).not.toHaveBeenCalled();
     expect(fake.tts.mock.calls[0][2]).toBe("Saved");
     expect(fake.tts.mock.calls[0][0]).toContain("Highlights.\nBluepond raised €25 million.");
-    expect(fake.save).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledTimes(1);
   });
 
   it("constrains turns in both providers' outbound schemas", async () => {
@@ -321,7 +329,7 @@ describe("shared episode generation with offline providers", () => {
     expect(retry.responseSchema).toEqual(first.responseSchema);
     expect(review.messages[0].content).toContain(JSON.stringify(turns));
     expect(fake.tts.mock.calls.map((call) => call[2])).toEqual(panel.hosts.map(({ voice }) => voice));
-    expect(fake.save).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledTimes(1);
   });
 
   it("stops after one correction if the script stays empty", async () => {
@@ -329,7 +337,7 @@ describe("shared episode generation with offline providers", () => {
     await expect(generateEpisode(request)).rejects.toThrow("too few turns");
     expect(fake.script).toHaveBeenCalledTimes(2);
     expect(fake.tts).not.toHaveBeenCalled();
-    expect(fake.save).not.toHaveBeenCalled();
+    expect(fake.upload).not.toHaveBeenCalled();
   });
 
   it("surfaces the second rejection and stops before review or synthesis", async () => {
@@ -391,7 +399,7 @@ describe("shared episode generation with offline providers", () => {
     expect(chunks.length).toBeGreaterThan(MAX_TTS_CHUNKS);
     expect(chunks.join("").endsWith(markdown)).toBe(true);
     expect(fake.check).toHaveBeenCalledTimes(chunks.length + 1);
-    expect(fake.save).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledTimes(1);
   });
 
   it("asks OpenRouter to repeat each bounded chunk exactly and renews the lease before each call", async () => {
@@ -407,7 +415,7 @@ describe("shared episode generation with offline providers", () => {
     expect(chunks).toHaveLength(2);
     expect(chunks.join("").endsWith(markdown.trim())).toBe(true);
     expect(fake.check).toHaveBeenCalledTimes(3);
-    expect(fake.save).toHaveBeenCalledTimes(1);
+    expect(fake.upload).toHaveBeenCalledTimes(1);
   });
 
   it("requests xAI normalization and keeps the configured read-aloud order", async () => {
@@ -417,6 +425,9 @@ describe("shared episode generation with offline providers", () => {
       ...request, format: { ...reader, section_order: ["Rates"] },
       markdown: "## Markets\n- MIT / DACH.\n## Rates\n- **€44.75/share**.",
     });
+    expect(fake.upload).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      destination: expect.stringMatching(/\.mp3$/), contentType: "audio/mpeg",
+    }));
     expect(fake.send).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fake.send.mock.calls[0][1].body)).toMatchObject({
       text: expect.stringMatching(/Rates.*€44.75\/share.*Markets.*MIT \/ DACH/),
@@ -435,7 +446,7 @@ describe("shared episode generation with offline providers", () => {
     fake.tts.mockResolvedValueOnce(Buffer.from([1, 0])).mockResolvedValueOnce(Buffer.alloc(0));
     await expect(generateEpisode(request)).rejects.toThrow("no audio");
     expect(fake.tts).toHaveBeenCalledTimes(2);
-    expect(fake.save).not.toHaveBeenCalled();
+    expect(fake.upload).not.toHaveBeenCalled();
   });
 
   it("never synthesizes a script that fails grounding review", async () => {
@@ -445,7 +456,7 @@ describe("shared episode generation with offline providers", () => {
       .mockResolvedValueOnce({ text: '{"grounded":false}' });
     await expect(generateEpisode(request)).rejects.toThrow("factual review");
     expect(fake.tts).not.toHaveBeenCalled();
-    expect(fake.save).not.toHaveBeenCalled();
+    expect(fake.upload).not.toHaveBeenCalled();
   });
 
   it("rejects stale leases before synthesis", async () => {
@@ -453,6 +464,6 @@ describe("shared episode generation with offline providers", () => {
     await expect(generateEpisode(request)).rejects.toThrow("Lost lease");
     expect(fake.script).not.toHaveBeenCalled();
     expect(fake.tts).not.toHaveBeenCalled();
-    expect(fake.save).not.toHaveBeenCalled();
+    expect(fake.upload).not.toHaveBeenCalled();
   });
 });

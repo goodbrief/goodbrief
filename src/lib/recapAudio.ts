@@ -1,5 +1,5 @@
 import { ApiError, http } from "@/lib/http";
-import { recapAudioLeaseMs } from "../../api/src/lib/recapExecution";
+import { recapAudioLeaseMs, RECAP_BACKGROUND_WORK_MS, RECAP_WORK_MS } from "../../api/src/lib/recapExecution";
 
 export interface RecapAudioStatus {
   kind: "read_aloud" | "discussion";
@@ -50,11 +50,16 @@ export async function reconcileRecapAudio(
     }
   }
 
-  const deadline = Date.now() + recapAudioLeaseMs(options.kind);
+  // A heartbeat near the end of work can keep the lease live for another
+  // full window. Only the server can confirm expiry, including at equality.
+  const workMs = options.kind === "discussion" ? RECAP_BACKGROUND_WORK_MS : RECAP_WORK_MS;
+  const deadline = Date.now() + workMs + recapAudioLeaseMs(options.kind);
   let failedReads = 0;
-  while (!options.signal.aborted && Date.now() < deadline) {
+  while (!options.signal.aborted) {
+    const finalRead = Date.now() > deadline;
     // Background/suspended tabs should not keep hitting the API.
     if (document.visibilityState === "hidden") {
+      if (finalRead) break;
       await wait(POLL_MS, options.signal);
       continue;
     }
@@ -77,6 +82,7 @@ export async function reconcileRecapAudio(
       // Bounded retries for status outages. The caller offers a read-only check.
       if (++failedReads >= 3) return { state: "unconfirmed" };
     }
+    if (finalRead) break;
     await wait(POLL_MS, options.signal);
   }
   return { state: "unconfirmed" };

@@ -39,7 +39,9 @@ function liveSql(prefix = ""): string {
 const live = liveSql();
 
 export const audioStatusSql = `(SELECT jsonb_agg(jsonb_build_object('kind', kind,
-  'ready', audio_url IS NOT NULL, 'in_progress', audio_url IS NULL AND COALESCE(${live}, false), 'failure', failure))
+  'ready', audio_url IS NOT NULL, 'in_progress', audio_url IS NULL AND COALESCE(${live}, false),
+  'failure', COALESCE(failure, CASE WHEN audio_url IS NULL AND started_at IS NOT NULL AND NOT (${live})
+    THEN 'Audio generation stopped. Please try again.' END)))
   FROM recap_audio WHERE digest_id = digests.id) AS recordings`;
 
 export const audioConfigSql = `(SELECT jsonb_build_object('audio', audio, 'model', model)
