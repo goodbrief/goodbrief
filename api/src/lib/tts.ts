@@ -17,7 +17,8 @@ import { adapterRecaps } from "../adapters/registry.js";
  */
 import { Storage } from "@google-cloud/storage";
 import { randomUUID } from "node:crypto";
-import { boundedSpeechChunks, markdownToSpeechText, MAX_TTS_CHARS, TtsInputBudgetError, pcmToWav } from "./ttsAudio.js";
+import { boundedSpeechChunks, markdownToSpeechText, MAX_TTS_CHARS, TtsInputBudgetError } from "./ttsAudio.js";
+import { saveEpisodeFile } from "../recapAudio/episodeFile.js";
 import { discussion, orderedSections } from "../recapAudio/script.js";
 import type { AudioFormat } from "../recapAudio/config.js";
 import { getModelPreference } from "./aiModels.js";
@@ -31,8 +32,6 @@ import { privateRecapAudioReference } from "./recapAudioStorage.js";
 
 const XAI_TTS_URL = "https://api.x.ai/v1/tts";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-const PCM_RATE = 24000;
-
 
 const storage = new Storage();
 
@@ -237,35 +236,30 @@ export async function generateEpisode(opts: {
   const contentType = mp3 ? "audio/mpeg" : "audio/wav";
   const style = (format.kind === "read_aloud" && format.prompt) || cfg.style;
   if (style) validateTtsSettings({ provider: cfg.provider, model: cfg.model, style });
-  const parts: Buffer[] = [];
-  let bytes = 0;
-  for (const { text, voice } of turns) {
-    await opts.checkLease();
-    const part = mp3
-      ? await synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId)
-      : cfg.provider === "gemini"
-        ? await synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style)
-        : await synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
-    if (!part.length) throw new Error("Speech provider returned no audio");
-    bytes += part.length;
-    if (bytes > 192 * 1024 * 1024) throw new TtsInputBudgetError("episode exceeds the audio size limit.");
-    parts.push(part);
+  async function* synthesizeTurns() {
+    for (const { text, voice } of turns) {
+      await opts.checkLease();
+      yield mp3
+        ? synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId)
+        : cfg.provider === "gemini"
+          ? synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style)
+          : synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
+    }
   }
-  await opts.checkLease();
-  const frames = Buffer.concat(parts);
-  const audioBuffer = mp3 ? frames : pcmToWav(frames);
-  const durationSeconds = Math.round(frames.length / (mp3 ? 16000 : PCM_RATE * 2));
-  const bucket = storage.bucket(storageBuckets.audio());
 
   // A superseded request must never overwrite the bytes of a newer saved episode.
   const gcsPath = `${userId}/${digestId}-${randomUUID()}.${ext}`;
-  const file = bucket.file(gcsPath);
-  await file.save(audioBuffer, {
-    contentType,
-    metadata: { cacheControl: "private, no-store" },
-    preconditionOpts: { ifGenerationMatch: 0 },
-  });
-
   const audioUrl = privateRecapAudioReference(gcsPath);
-  return { audioUrl, durationSeconds, fileSize: audioBuffer.length };
+  const metadata = await saveEpisodeFile(ext, synthesizeTurns(), async (path) => {
+    await opts.checkLease();
+    await storage.bucket(storageBuckets.audio()).upload(path, {
+      destination: gcsPath,
+      contentType,
+      metadata: { cacheControl: "private, no-store" },
+      preconditionOpts: { ifGenerationMatch: 0 },
+      resumable: true,
+      chunkSize: 8 * 1024 * 1024,
+    });
+  });
+  return { audioUrl, ...metadata };
 }
