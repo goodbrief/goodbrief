@@ -1,11 +1,11 @@
 # Handoff
 
-Branch `fix/recap-discussion-script-retry` starts at `8a5c616`. Commit `5d427e7` addresses the discussion script failure reported after #184.
+Branch `fix/recap-discussion-script-retry` starts at `8a5c616` and continues PR #187 through `ec94cb0`.
 
-Discussion requests now constrain the model to the configured host names, the indices of nonempty input sections and a turn count between the number of hosts and the speech chunk limit. Local validation still checks speaker participation, section order, figures and coverage. A short script reports the minimum turn count. A script with enough turns that omits a host identifies the missing speakers.
+Discussion script requests now declare exact section and item counts, the turn minimum derived from host count and required sections, the forty-turn cap, the per-turn character limit and the rule to group multiple items per turn rather than drop coverage. Configurations whose coverage target requires more than forty sections fail before any model call. The schema constraints and single validation-only corrective retry remain in place.
 
-A completed, parsed script that fails validation gets one corrective request using the same settings and recap. The lease is checked before each request. The correction uses the validation reason. Rejected model text stays out of the prompt. Incomplete responses, malformed JSON and request errors stop generation. An accepted script goes through the existing grounding review before synthesis. Read-aloud follows its existing direct narration path.
+Script and grounding calls omit fixed output token caps by using the provider output limit and run over the long recap transport with timeouts derived from `recapModelBudget` and one shared generation deadline that reserves ten minutes for speech. Both calls emit sanitized structured diagnostics with finish reason, visible length, script turn count and provider prompt, visible and thinking token counts without recap text or identifiers.
 
-API typecheck, build, startup import and local database suites passed. Offline generation tests exercised both provider request builders, the retry cap, lease loss and the read-aloud path. The podcast format guide and changelog describe the correction. The database format and installation steps are unchanged.
+Reasoning-model discussions queue to the existing Cloud Run recap job under the profile recovery lease and a seventy-five-minute `recap_audio` lease, returning accepted in-progress status while the reader polls across the matching seventy-five-minute watch window. Read-aloud and standard-budget discussions remain in-request, and lease renewal keeps long runs fenced to the active owner. No database schema or deployment configuration changed.
 
-The branch is prepared for PR review. Check the PR head for CI status before landing.
+API, frontend, docs-site and privacy checks passed locally; PostgreSQL integration suites run in CI. Verify green PR CI before landing.
