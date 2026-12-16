@@ -1,11 +1,11 @@
 ---
 title: "Take one edition into a podcast player"
-description: "Choose a saved recap and configure speech and transcription providers in Settings."
+description: "Choose a saved recap and choose a speech provider in Settings."
 ---
 
 **Before you start.** Recap read and AI actions.
 
-1. Choose a saved recap and configure speech and transcription providers in Settings.
+1. Choose a saved recap and choose a speech provider in Settings.
 
 2. Read `list_recaps` and select the intended edition. Use `generate_recap_audio` with `recap_id` and `kind` (`read_aloud` or `discussion`). Check `recordings` in `list_recaps` before resubmitting after an interruption.
 

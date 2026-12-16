@@ -13,5 +13,4 @@ api/src/**/__tests__/**
 api/src/test/**
 api/src/adapters/personal/**
 !tools/db/roles.sql
-!tools/db/seeds/recap-pronunciations.sql
 !tools/dev/schema.sql

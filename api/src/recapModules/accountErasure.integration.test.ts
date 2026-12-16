@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { useSchemaDatabase } from "../adapterEngine/testing/__tests__/preAdapterDatabase.js";
 import { getPool } from "../lib/db.js";
 import { deleteUserAccount } from "../lib/userDeletion.js";
-import { createEdition, createModule, getDictionary, getModule, listEditions, listRevisions, updateDictionary } from "./service.js";
+import { createEdition, createModule, getModule, listEditions, listRevisions } from "./service.js";
 
 vi.mock("../lib/firebase.js", () => ({ getAuth: () => ({ deleteUser: vi.fn() }) }));
 vi.mock("@google-cloud/storage", () => ({
@@ -29,16 +29,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap account erasure with 
     const module = await createModule(owner, edition.id, {
       key: "summary", title: "Summary", kind: "prose", renderer: "prose_block",
     }, "ui");
-    const dict = await getDictionary(owner);
-    await updateDictionary(
-      owner,
-      { expected_version: dict.version, entries: [...dict.entries, { token: "Lab7", spoken: "Lab seven", category: "term" }] },
-      "ui",
-    );
     return { edition, module, history: await listRevisions(owner) };
   }
 
-  it("deletes the owner's modules, editions, pronunciations and history while preserving global and other owners' rows", async () => {
+  it("deletes the owner's modules, editions and history while preserving other owners' rows", async () => {
     const erased = "fixture-erased", kept = "fixture-kept";
     const target = await seed(erased);
     const erasedEditions = await listEditions(erased);
@@ -47,14 +41,10 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("recap account erasure with 
 
     const result = await deleteUserAccount(erased);
     expect(result.database).toMatchObject({
-      recap_pronunciations: 1,
       recap_modules: erasedModules.length,
       recap_editions: erasedEditions.length,
       recap_module_revisions: target.history.revisions.length,
     });
-    const globalCount = (await pool.query("SELECT count(*)::int AS n FROM recap_pronunciations WHERE user_id IS NULL")).rows[0].n;
-    expect(globalCount).toBe(68);
-    expect((await getDictionary(kept)).entries.some((entry) => entry.token === "Lab7")).toBe(true);
     await expect(listEditions(erased)).rejects.toMatchObject({code: "not_found"});
     await expect(getModule(erased, target.module.id)).rejects.toMatchObject({ code: "not_found" });
     expect((await listRevisions(erased)).revisions).toEqual([]);

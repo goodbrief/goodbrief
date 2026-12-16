@@ -1,9 +1,11 @@
 # Handoff
 
-PR #187 continues on `fix/recap-discussion-script-retry`. Commit `de65227` revises discussion timeouts from the previously green checkpoint `ae398ed`.
+PR #190 on `simplify/recap-audio-plain-tts` starts at `208ff3b` and supersedes #189. Commit `ac92cc1` simplifies recap audio. Commit `c24e6c0` updates Gemini speech and `4544602` refreshes the guides.
 
-The background recap worker has seventy minutes of work time within its seventy-five-minute lease and eighty-minute job timeout. Script generation and its optional validation retry share the time before the grounding and speech reserves. A script can take up to thirty-five minutes. If it uses the full allowance, ten minutes remain for grounding before the twenty-five minutes reserved for sequential synthesis and transcript verification. An earlier script finish gives grounding more time.
+Read-aloud strips Markdown and keeps the intro and section order. Gemini defaults to 3.8 Flash TTS and groups sentences into requests of up to 1,500 characters. Flash-Lite remains available. Shorter requests can use more daily calls. xAI requests English with text normalization.
 
-Standard-model discussions run inside the twenty-five-minute API work budget. They keep ten minutes for speech and reserve ten for review. The first script call retains its three-minute floor within the time left. Read-aloud continues directly to speech verification.
+Discussion sends reviewed turns unchanged to each host’s voice. The script schema, single correction, factual review, worker, deadlines and lease checks remain. Generated audio no longer needs transcription. Subscribed shows still use the separate transcription service.
 
-Offline generation tests cover the full script allowance, the grounding cutoff, a shorter retry deadline and both model calls in a standard request. API and frontend typechecks, the offline API suite, lint and documentation checks passed locally. The PR records verification details. Check final-head CI before landing.
+Follow `tools/db/migrations/recap-audio-plain-tts.md` before upgrading an existing database. Back up settings and drain jobs first. The migration moves explicit Gemini preview choices to Flash and removes pronunciation data from settings and history. It preserves recordings and leases. Downgrade keeps Flash and restores empty override arrays. Recover removed entries from backup. Refresh MCP schemas.
+
+Local checks covered both builds, database upgrade and rollback, playback, worker fencing, desktop and mobile controls and offline recap replay. No live model or speech calls were made. Listening quality is unverified. Check CI on the final head before landing. No merge or release has been made.

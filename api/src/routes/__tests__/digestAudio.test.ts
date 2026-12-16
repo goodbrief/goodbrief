@@ -45,7 +45,6 @@ const discussionEdition = {
         coverage_target: 85,
       },
     ],
-    pronunciations: [],
   },
 };
 const lease = "2026-10-24 12:00:00.123456+00";
@@ -179,7 +178,7 @@ describe("recap audio generation lifecycle", () => {
     mocks.one.mockResolvedValueOnce({ ...digest, content: "" });
     expect((await post()).status).toBe(400);
     expect(mocks.query).not.toHaveBeenCalled();
-    for(const error of [new Error("private provider response"),new TtsInputBudgetError("turn 2 unsafe")]){
+    for(const error of [new Error("private provider response"),new TtsInputBudgetError("incomplete sentence at turn 2")]){
       mocks.one.mockResolvedValueOnce(digest).mockResolvedValueOnce({lease});
       mocks.generate.mockRejectedValueOnce(error);
       const result=await post();

@@ -469,46 +469,10 @@ Create an edition with a unique key and optional schedule and delivery settings.
           "maxItems": 2,
           "minItems": 2,
           "uniqueItems": false
-        },
-        "pronunciations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "token": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "spoken": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 120
-              },
-              "category": {
-                "enum": [
-                  "currency",
-                  "unit",
-                  "term",
-                  "handle"
-                ]
-              }
-            },
-            "required": [
-              "token",
-              "spoken",
-              "category"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 256,
-          "minItems": 0,
-          "uniqueItems": false
         }
       },
       "required": [
-        "formats",
-        "pronunciations"
+        "formats"
       ],
       "additionalProperties": false
     },
@@ -592,7 +556,7 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: 3446c227e18b884172bebe97d36313d712f9a13ccf1b4239b4b2b8b5856c3465 -->
+<!-- Discovery fingerprint: 6eed126d2eadaba9426e6daa3071b2114318e47a808254f2595e3b819293a626 -->
 
 ## create_recap_module
 
@@ -2316,46 +2280,10 @@ Create an edition with a unique key and optional schedule and delivery settings.
           "maxItems": 2,
           "minItems": 2,
           "uniqueItems": false
-        },
-        "pronunciations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "token": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "spoken": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 120
-              },
-              "category": {
-                "enum": [
-                  "currency",
-                  "unit",
-                  "term",
-                  "handle"
-                ]
-              }
-            },
-            "required": [
-              "token",
-              "spoken",
-              "category"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 256,
-          "minItems": 0,
-          "uniqueItems": false
         }
       },
       "required": [
-        "formats",
-        "pronunciations"
+        "formats"
       ],
       "additionalProperties": false
     },
@@ -2439,7 +2367,7 @@ Create an edition with a unique key and optional schedule and delivery settings.
 
 </details>
 
-<!-- Discovery fingerprint: b4c4b57d71daa6e0a2c285bf2c06b2d929495d4d871c29e0d92986552e077e61 -->
+<!-- Discovery fingerprint: e2e40529d9671d2d39216fac039d2004530849a4b207b5500c0789fba56c3eb9 -->
 
 ## recap_create_module
 
@@ -3755,73 +3683,6 @@ Set a module's prompt snippet, or pass null to clear it. Requires settings and a
 
 <!-- Discovery fingerprint: fdc88ce68177e746bd70916e1be061351cdf0380aabf26b88b758df08abacfca -->
 
-## recap_update_dictionary
-
-Replace your owner-wide pronunciation dictionary at its current version. Each entry requires token, spoken and category (currency, unit, term or handle). Requires settings and ai_actions.
-
-**Discovery grants** `ai_actions` + `settings`
-
-**Declared hints** None enabled.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "entries": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "spoken": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120
-          },
-          "category": {
-            "enum": [
-              "currency",
-              "unit",
-              "term",
-              "handle"
-            ]
-          }
-        },
-        "required": [
-          "token",
-          "spoken",
-          "category"
-        ],
-        "additionalProperties": false
-      },
-      "maxItems": 256,
-      "minItems": 0,
-      "uniqueItems": false
-    },
-    "expected_version": {
-      "type": "integer",
-      "minimum": 1
-    }
-  },
-  "required": [
-    "entries",
-    "expected_version"
-  ],
-  "additionalProperties": false
-}
-```
-
-</details>
-
-<!-- Discovery fingerprint: 52be16ed65a124ea6390dde158ef8c508b4d125c3240883d6e9612a2c949a963 -->
-
 ## recap_update_edition
 
 Patch supplied edition fields at the version returned by get_recap_edition. Changing audio, model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
@@ -3922,46 +3783,10 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
           "maxItems": 2,
           "minItems": 2,
           "uniqueItems": false
-        },
-        "pronunciations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "token": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "spoken": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 120
-              },
-              "category": {
-                "enum": [
-                  "currency",
-                  "unit",
-                  "term",
-                  "handle"
-                ]
-              }
-            },
-            "required": [
-              "token",
-              "spoken",
-              "category"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 256,
-          "minItems": 0,
-          "uniqueItems": false
         }
       },
       "required": [
-        "formats",
-        "pronunciations"
+        "formats"
       ],
       "additionalProperties": false
     },
@@ -4054,7 +3879,7 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
 
 </details>
 
-<!-- Discovery fingerprint: 0e7c0c0c4f8f860133e10f29d8e396d4f031eb433695a0fed301fc8152e9e7ed -->
+<!-- Discovery fingerprint: 454eae43e65fef34075a1db52e44194e653f68f7b3cbc9acd53c1b4cbcef02fd -->
 
 ## recap_update_module
 
@@ -5651,31 +5476,65 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
           "additionalProperties": false
         },
         "tts": {
-          "type": "object",
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "xai",
-                "gemini",
-                "openrouter"
-              ]
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "gemini"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "enum": [
+                    "gemini-3.8-flash-tts",
+                    "gemini-3.8-flash-lite-tts"
+                  ],
+                  "default": "gemini-3.8-flash-tts"
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "provider"
+              ],
+              "additionalProperties": false
             },
-            "model": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "voice": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "style": {
-              "type": "string",
-              "maxLength": 300
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "xai",
+                    "openrouter"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [],
+              "additionalProperties": false
             }
-          },
-          "required": [],
-          "additionalProperties": false
+          ]
         },
         "ai_fallback": {
           "type": "object",
@@ -5829,7 +5688,7 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
 
 </details>
 
-<!-- Discovery fingerprint: a896a8f9eb2b6e17b9d08ce8c3fa6965e0acb5b7ba0bb464198785de6de7b1ff -->
+<!-- Discovery fingerprint: b5618425011f16c16d28ca155fb14584b5e4688b23d78f8d36d55e701ebafbf5 -->
 
 ## source_update_inbox
 
@@ -6020,73 +5879,6 @@ Change only your display name. Does not change email, login, approval, roles or 
 
 <!-- Discovery fingerprint: 927dbc3beb55a43b55d8c4eaeb893d70747d45ecbb608f45e313665d7f3d3df6 -->
 
-## update_recap_dictionary
-
-Replace your owner-wide pronunciation dictionary at its current version. Each entry requires token, spoken and category (currency, unit, term or handle). Requires settings and ai_actions.
-
-**Discovery grants** `ai_actions` + `settings`
-
-**Declared hints** None enabled.
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "entries": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "spoken": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120
-          },
-          "category": {
-            "enum": [
-              "currency",
-              "unit",
-              "term",
-              "handle"
-            ]
-          }
-        },
-        "required": [
-          "token",
-          "spoken",
-          "category"
-        ],
-        "additionalProperties": false
-      },
-      "maxItems": 256,
-      "minItems": 0,
-      "uniqueItems": false
-    },
-    "expected_version": {
-      "type": "integer",
-      "minimum": 1
-    }
-  },
-  "required": [
-    "entries",
-    "expected_version"
-  ],
-  "additionalProperties": false
-}
-```
-
-</details>
-
-<!-- Discovery fingerprint: 8788c44bfb4c3bb6e10cf2f529b6bc75d229a76a6bcc4dee2c044402eed2a724 -->
-
 ## update_recap_edition
 
 Patch supplied edition fields at the version returned by get_recap_edition. Changing audio, model, schedule, enabled, email_enabled or period_mode additionally requires ai_actions.
@@ -6187,46 +5979,10 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
           "maxItems": 2,
           "minItems": 2,
           "uniqueItems": false
-        },
-        "pronunciations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "token": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "spoken": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 120
-              },
-              "category": {
-                "enum": [
-                  "currency",
-                  "unit",
-                  "term",
-                  "handle"
-                ]
-              }
-            },
-            "required": [
-              "token",
-              "spoken",
-              "category"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 256,
-          "minItems": 0,
-          "uniqueItems": false
         }
       },
       "required": [
-        "formats",
-        "pronunciations"
+        "formats"
       ],
       "additionalProperties": false
     },
@@ -6319,7 +6075,7 @@ Patch supplied edition fields at the version returned by get_recap_edition. Chan
 
 </details>
 
-<!-- Discovery fingerprint: 2745158600368d5a41aa196da2a352018f304096d34250c2745e61991534116c -->
+<!-- Discovery fingerprint: 4ff8b5c1e9aa7b17bf1a48ac3c53859048271667aaf35a6298cd96feb56252e2 -->
 
 ## update_recap_module
 
@@ -7286,31 +7042,65 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
           "additionalProperties": false
         },
         "tts": {
-          "type": "object",
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "xai",
-                "gemini",
-                "openrouter"
-              ]
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "gemini"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "enum": [
+                    "gemini-3.8-flash-tts",
+                    "gemini-3.8-flash-lite-tts"
+                  ],
+                  "default": "gemini-3.8-flash-tts"
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "provider"
+              ],
+              "additionalProperties": false
             },
-            "model": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "voice": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "style": {
-              "type": "string",
-              "maxLength": 300
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "xai",
+                    "openrouter"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [],
+              "additionalProperties": false
             }
-          },
-          "required": [],
-          "additionalProperties": false
+          ]
         },
         "ai_fallback": {
           "type": "object",
@@ -7464,4 +7254,4 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
 
 </details>
 
-<!-- Discovery fingerprint: 7cdafc14001f0c15be310ccf2bbb8a5e71ce0dd5e662dcebe450ce44a70c5e11 -->
+<!-- Discovery fingerprint: 6196d067038edcd71faa0a20db686daafac2ab6b609bf6ac74290e872184bd05 -->

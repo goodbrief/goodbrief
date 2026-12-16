@@ -1,3 +1,4 @@
+import type { TtsProvider } from "./ttsConfig.js";
 import { nonTextControls } from "./controlCharacters.js";
 
 export const MAX_TTS_CHARS = 120_000;
@@ -11,47 +12,61 @@ export class TtsInputBudgetError extends Error {
 }
 
 const invalidSpeechChars = new RegExp(String.raw`[${nonTextControls}]`, "g");
-/** Keep the separators so joining chunks reproduces the entire input. */
-export function sentences(text: string, clauses=false): string[] {
-  const parts:string[]=[];
-  let start=0;
-  for (const match of text.matchAll(/[.!?]["”’)']*\s+|[,;:]\s+|\s[—–]\s+/gu)) {
-    const mark=match[0][0];
-    if (!clauses && !".!?".includes(mark)) continue;
-    if (mark==="." && /(?:\b(?:[A-Za-z]\.)+|\b(?:Mr|Mrs|Ms|Dr|Prof|Inc|Ltd|e\.g|i\.e)\.)$/i.test(text.slice(Math.max(0,match.index-12),match.index+1))) continue;
-    const end=match.index+match[0].length;
-    parts.push(text.slice(start,end));
-    start=end;
-  }
-  if (start<text.length) parts.push(text.slice(start));
-  return parts;
-}
+/** Keep every character, including an unpunctuated tail and long sentences. */
 export function chunkText(text: string, maxChars: number): string[] {
   if (!Number.isInteger(maxChars) || maxChars < 2) throw new Error("Invalid chunk limit");
   const chunks: string[] = [];
-  for (const sentence of sentences(text)) {
-    for (const part of sentence.length>maxChars ? sentences(sentence,true) : [sentence]) {
-      if(part.length>maxChars) throw new TtsInputBudgetError("a clause exceeds the speech limit. Shorten it before generating audio.");
-      if(chunks.length && chunks.at(-1).length+part.length<=maxChars) chunks[chunks.length-1]+=part;
-      else chunks.push(part);
-    }
+  while (text.length > maxChars) {
+    const head = text.slice(0, maxChars);
+    const boundaries = [...head.matchAll(/[.!?]\s+|\n+/g)];
+    let cut = boundaries.length ? boundaries[boundaries.length - 1].index! + boundaries[boundaries.length - 1][0].length : head.lastIndexOf(" ") + 1;
+    if (cut < maxChars / 2) cut = maxChars;
+    // Never split a UTF-16 surrogate pair.
+    if (/[\uD800-\uDBFF]/.test(text[cut - 1])) cut--;
+    chunks.push(text.slice(0, cut)); text = text.slice(cut);
   }
+  if (text) chunks.push(text);
   return chunks;
 }
 
-/** Bound total narration length and provider chunk calls before any paid TTS call. */
-export function boundedSpeechChunks(
-  text: string,
-  maxCharsPerChunk: number,
-  maxTotalChars = MAX_TTS_CHARS,
-  maxChunks = MAX_TTS_CHUNKS,
-): string[] {
-  if (text.length > maxTotalChars) {
+const GEMINI_READ_ALOUD_CHARS = 1500;
+
+// Pack complete sentences. Only split a sentence that cannot fit on its own.
+function geminiChunks(text: string): string[] {
+  const limit = GEMINI_READ_ALOUD_CHARS;
+  const chunks: string[] = [];
+  function append(part: string) {
+    const last = chunks.length - 1;
+    if (last >= 0 && chunks[last].length + part.length <= limit) chunks[last] += part;
+    else chunks.push(part);
+  }
+  for (let { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)) {
+    while (segment.length > limit) {
+      const head = segment.slice(0, limit);
+      const clause = [...head.matchAll(/[,;:—–]\s+/g)].at(-1);
+      // A full-length sentence may include trailing separator whitespace.
+      let cut = segment.trimEnd().length <= limit ? limit
+        : clause ? clause.index + clause[0].length : head.lastIndexOf(" ") + 1;
+      if (!cut) cut = /[\uD800-\uDBFF]$/.test(head) ? limit - 1 : limit;
+      append(segment.slice(0, cut));
+      segment = segment.slice(cut);
+    }
+    append(segment);
+  }
+  // A separator between two exact-limit sentences cannot fit in either request.
+  return chunks.filter(chunk => chunk.trim());
+}
+
+/** Bound the entire read-aloud before the first paid call. */
+export function boundedSpeechChunks(text: string, provider: TtsProvider): string[] {
+  // Adjacent packed chunks exceed one request together, even with uneven sentences.
+  const maxChunks = provider === "gemini" ? 2 * Math.ceil(MAX_TTS_CHARS / GEMINI_READ_ALOUD_CHARS) : MAX_TTS_CHUNKS;
+  if (text.length > MAX_TTS_CHARS) {
     throw new TtsInputBudgetError(
-      `narration text (${text.length.toLocaleString("en-US")} characters) exceeds the ${maxTotalChars.toLocaleString("en-US")}-character limit; generate a shorter recap or narrate a narrower edition`,
+      `narration text (${text.length.toLocaleString("en-US")} characters) exceeds the ${MAX_TTS_CHARS.toLocaleString("en-US")}-character limit; generate a shorter recap or narrate a narrower edition`,
     );
   }
-  const chunks = chunkText(text, maxCharsPerChunk);
+  const chunks = provider === "gemini" ? geminiChunks(text) : chunkText(text, provider === "xai" ? 15_000 : 4_000);
   if (chunks.length > maxChunks) {
     throw new TtsInputBudgetError(
       `narration requires ${chunks.length} speech chunks, exceeding the ${maxChunks}-chunk limit; generate a shorter recap or use a provider with a larger chunk size`,
@@ -60,16 +75,20 @@ export function boundedSpeechChunks(
   return chunks;
 }
 
-export function markdownToSpeechText(text: string): string {
-  return text.replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+export function markdownToSpeechText(text: string, provider?: string): string {
+  const xai = provider === "xai";
+  const cleaned = text.replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[\[\d+\]\]/g, "")
     .replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*(.+?)\*/g, "$1")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
     .replace(/\p{Extended_Pictographic}|[\uFE0F\u200D]/gu, "")
-    .replace(invalidSpeechChars, "").trim().split("\n").map(line=>{
-      const stripped=line.trim().replace(/^(?:#{1,6}|[-*])\s+/,"").trim();
-      return stripped && !/[.!?:;]$/.test(stripped) ? stripped+"." : stripped;
-    }).filter(Boolean).join("\n");
+    .replace(invalidSpeechChars, "").trim();
+  return cleaned.split("\n").map(line => {
+    const s = line.trim();
+    if (/^#{1,6}\s/.test(s)) { const h = s.replace(/^#+\s*/, ""); return xai ? `[long-pause] ${h} [pause]` : `${h}.`; }
+    if (/^[-*]\s/.test(s)) return `${xai ? "[pause] " : ""}${s.replace(/^[-*]\s+/, "")}`;
+    return s;
+  }).filter(Boolean).join(xai ? " " : "\n");
 }
 
 /** Decode whole WAVs, including extra RIFF chunks; never concatenate headers. */

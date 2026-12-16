@@ -173,43 +173,7 @@ describe("Recap sections", () => {
     expect(screen.queryByRole("button",{name:"New edition"})).toBeNull();
   });
 
-  it("edits categorized pronunciation dictionary entries and rolls back dictionary revisions", async () => {
-    vi.mocked(http.get).mockImplementation(async (url, opts) => {
-      if (url === base + "/types") return catalog;
-      if (url === base + "/editions") return editions;
-      if (url === editionPath + "/modules") return rows;
-      if (url === base + "/dictionary") {
-        return { version: 2, entries: [{ token: "€", spoken: "euros", category: "currency" }] };
-      }
-      if (url === base + "/revisions") {
-        expect(opts?.query?.dictionary).toBe("true");
-        return {
-          revisions: [{ id: "dict-rev", action: "dictionary", created_at: "2026-01-01" }],
-          next_cursor: null,
-        };
-      }
-      throw new Error("Unexpected GET " + url);
-    });
-    await start();
-    click("Pronunciation dictionary");
-    await screen.findByLabelText("Entry 1 token");
-    click("Add pronunciation");
-    change("Entry 2 category", "handle");
-    change("Entry 2 token", "@studio_4");
-    change("Entry 2 spoken form", "Studio Four");
-    click("Save dictionary");
-    await waitFor(() =>
-      expect(http.patch).toHaveBeenCalledWith(base + "/dictionary", {
-        expected_version: 2,
-        entries: [
-          { token: "€", spoken: "euros", category: "currency" },
-          { token: "@studio_4", spoken: "Studio Four", category: "handle" },
-        ],
-      }),
-    );
-  });
-
-  it("configures discussion hosts, voices, prompt, coverage and categorized edition pronunciations", async () => {
+  it("configures discussion hosts, voices, prompt, coverage and section order", async () => {
     editions = [
       {
         ...sample,
@@ -232,13 +196,12 @@ describe("Recap sections", () => {
               coverage_target: 100,
             },
           ],
-          pronunciations: [],
         },
       },
     ];
     await start();
     click("Edit edition");
-    fireEvent.click(screen.getByText("Podcast formats and pronunciation"));
+    fireEvent.click(screen.getByText("Podcast formats"));
     expect(screen.getByLabelText("Enable discussion")).not.toBeChecked();
     expect(screen.queryByLabelText("Host 1 name")).toBeNull();
     fireEvent.click(screen.getByLabelText("Enable discussion"));
@@ -251,10 +214,6 @@ describe("Recap sections", () => {
     change("Host 2 voice", "VoiceB");
     change("Coverage target (%)", "70");
     change("Discussion section order", "Highlights\nNotes");
-    click("Add pronunciation");
-    change("Entry 1 category", "term");
-    change("Entry 1 token", "Lab7");
-    change("Entry 1 spoken form", "Lab seven");
     click("Save edition");
     await waitFor(() =>
       expect(http.patch).toHaveBeenCalledWith(editionPath, {
@@ -281,7 +240,6 @@ describe("Recap sections", () => {
               coverage_target: 70,
             },
           ],
-          pronunciations: [{ token: "Lab7", spoken: "Lab seven", category: "term" }],
         },
       }),
     );

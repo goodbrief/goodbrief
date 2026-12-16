@@ -30,18 +30,6 @@ describe("xAI source-download fallback", () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-  it("sends in-memory verification audio as a bounded upload, without an external URL", async()=>{
-    const bytes=Buffer.from([1,2,3,4]);
-    const result=await transcribePodcast({userId:"fixture",provider:"xai",model:"xai-stt",audioMimeType:"audio/wav",audioBytes:bytes});
-    expect(result.inputMode).toBe("upload");
-    const form=vi.mocked(fetch).mock.calls[0][1]?.body as FormData;
-    expect(form.has("url")).toBe(false);
-    expect(Buffer.from(await (form.get("file") as Blob).arrayBuffer())).toEqual(bytes);
-    expect(mocks.safeFetch).not.toHaveBeenCalled();
-    expect(mocks.record).toHaveBeenCalledTimes(1);
-    await expect(transcribePodcast({...opts,audioBytes:bytes})).rejects.toThrow("Invalid verification audio");
-    expect(mocks.reserve).toHaveBeenCalledTimes(1);
-  });
   it("leaves successful URL transcription unchanged and records usage once", async () => {
     const result = await transcribePodcast({ ...opts, audioUrl: opts.audioUrl.replace("publisher", "PUBLISHER") });
     expect(result.inputMode).toBe("url");

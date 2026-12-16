@@ -75,7 +75,6 @@ def prepare_database(config):
     else:
         raise RuntimeError('Local PostgreSQL readiness timed out')
     schema = (ROOT / 'tools/dev/schema.sql').read_text()
-    pronunciation_seed = (ROOT / 'tools/db/seeds/recap-pronunciations.sql').read_text()
     digest = hashlib.sha256(schema.encode()).hexdigest()
     has_marker = psql("SELECT to_regclass('_local_dev.bootstrap') IS NOT NULL;") == 't'
     if has_marker:
@@ -91,7 +90,7 @@ def prepare_database(config):
     prefix = "CREATE ROLE goodbrief_app LOGIN NOCREATEDB NOCREATEROLE NOSUPERUSER PASSWORD '" + password + "';\n"
     prefix += 'DROP SCHEMA public; GRANT CREATE ON DATABASE goodbrief_local TO goodbrief_app; SET ROLE goodbrief_app;\n'
     suffix = "\nRESET ROLE; ALTER SCHEMA public OWNER TO postgres; REVOKE CREATE ON DATABASE goodbrief_local FROM goodbrief_app; REVOKE CREATE ON SCHEMA public FROM PUBLIC,goodbrief_app; GRANT USAGE ON SCHEMA public TO goodbrief_app; CREATE SCHEMA _local_dev; CREATE TABLE _local_dev.bootstrap(schema_sha text NOT NULL); INSERT INTO _local_dev.bootstrap VALUES ('" + digest + "');\n"
-    psql(prefix + schema + "\n" + pronunciation_seed + suffix)
+    psql(prefix + schema + suffix)
     print('Local database initialized from schema-only baseline; no production rows imported.', flush=True)
 
 

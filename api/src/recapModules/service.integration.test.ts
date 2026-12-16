@@ -1,5 +1,4 @@
 import { defaultAudio } from "../recapAudio/config.js";
-import { speechNormalizer } from "../recapAudio/speech.js";
 import type { Pool } from "pg";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROMPTS } from "../lib/prompts.js";
@@ -9,7 +8,7 @@ vi.mock("../lib/db.js",async importOriginal=>({...await importOriginal<typeof im
 import { defaultEditions } from "./defaults.js";
 import * as svc from "./service.js";
 import { editionInput, moduleInput } from "./store.js";
-import { validateModule, validatePronunciations } from "./validate.js";
+import { validateModule } from "./validate.js";
 
 const owner="fixture-owner",other="fixture-other";
 const prose={key:"sample",title:"Sample",kind:"prose",renderer:"prose_block"} as const;
@@ -172,77 +171,5 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("owner-bound recap service",
         coverage_target: 100,
       });
     }
-  });
-  it("reads pronunciation rows strictly from the database, refuses currencies when empty, and isolates owner edits", async () => {
-    const initial = await svc.getDictionary(owner);
-    expect(initial.entries.some((e) => e.token === "$" && e.category === "currency")).toBe(true);
-    expect(initial.entries.some((e) => e.token === "kWh" && e.category === "unit")).toBe(true);
-
-    // Clearing owner dictionary removes access to currencies with no hardcoded fallback.
-    const cleared = await svc.updateDictionary(owner, { expected_version: initial.version, entries: [] }, "ui");
-    expect(cleared.entries).toEqual([]);
-    expect(() => speechNormalizer(cleared.entries)("$25 million")).toThrow(/pronunciation/);
-
-    // Another owner still inherits the global database rows unaffected.
-    const otherDict = await svc.getDictionary(other);
-    expect(otherDict.entries.length).toBe(initial.entries.length);
-    expect(speechNormalizer(otherDict.entries)("$25 million")).toBe("twenty five million dollars");
-
-    // Inserting dictionary rows through the Settings/MCP data path enables normalization.
-    const added = await svc.updateDictionary(
-      owner,
-      {
-        expected_version: cleared.version,
-        entries: [
-          { token: "$", spoken: "dollars", category: "currency" },
-          { token: "kWh", spoken: "kilowatt hours", category: "unit" },
-          { token: "Lab7", spoken: "Lab seven", category: "term" },
-          { token: "@studio_4", spoken: "Studio Four", category: "handle" },
-        ],
-      },
-      "ui",
-    );
-    const say = speechNormalizer((await svc.getDictionary(owner)).entries);
-    expect(say("@studio_4 paid $25 for 10 kWh at Lab7.")).toBe(
-      "Studio Four paid twenty five dollars for ten kilowatt hours at Lab seven.",
-    );
-
-    // Rollback restores the prior empty state cleanly.
-    const [rev] = (await svc.listRevisions(owner, { dictionary: true })).revisions;
-    await svc.rollback(owner, rev.id, "rollback");
-    const restored = await svc.getDictionary(owner);
-    expect(restored.entries).toEqual([]);
-    expect(() => speechNormalizer(restored.entries)("$25")).toThrow(/pronunciation/);
-    expect(added.version).toBe(initial.version + 2);
-  });
-  it("normalizes common acronyms and units from the public global seed alone and lets owner overrides win", async () => {
-    const freshGlobal = "fixture-global-only";
-    await db.pool.query("INSERT INTO profiles(user_id) VALUES ($1)", [freshGlobal]);
-    const { entries, version } = await svc.getDictionary(freshGlobal);
-    expect(entries).toHaveLength(68);
-    expect(() => validatePronunciations(entries)).not.toThrow();
-
-    const say = speechNormalizer(entries);
-    expect(say("The CEO of an AI startup in the US led an IPO.")).toBe(
-      "The C E O of an A I startup in the U S led an I P O.",
-    );
-    expect(say("Q1 ARR rose 25 bps for B2B SaaS R&D in the U.S., UK and EU.")).toBe(
-      "first quarter A R R rose twenty five basis points for B to B sass R and D in the U S, U K and E U.",
-    );
-    expect(() => say("Unknown QQZ acronym.")).toThrow(/pronunciation/);
-
-    // Owner overrides and suppressions take precedence over global rows without affecting other accounts.
-    const customized = entries
-      .filter((entry) => entry.token !== "IPO")
-      .map((entry) => (entry.token === "AI" ? { ...entry, spoken: "artificial intelligence" } : entry));
-    await svc.updateDictionary(freshGlobal, { expected_version: version, entries: customized }, "ui");
-    const ownerSay = speechNormalizer((await svc.getDictionary(freshGlobal)).entries);
-    expect(ownerSay("AI CEO in the US.")).toBe("artificial intelligence C E O in the U S.");
-    expect(() => ownerSay("An IPO today.")).toThrow(/pronunciation/);
-
-    const peerSay = speechNormalizer((await svc.getDictionary(other)).entries);
-    expect(peerSay("The CEO of an AI startup in the US led an IPO.")).toBe(
-      "The C E O of an A I startup in the U S led an I P O.",
-    );
   });
 });

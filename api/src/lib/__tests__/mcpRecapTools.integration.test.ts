@@ -1,5 +1,4 @@
 import { TtsInputBudgetError } from "../ttsAudio.js";
-import { speechNormalizer } from "../../recapAudio/speech.js";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -136,7 +135,7 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     }
   });
 
-  it("requires a format through MCP and surfaces a refused turn without storage or private text",async()=>{
+  it("requires a format through MCP and surfaces a narration limit without storage or private text",async()=>{
     const recap_id=randomUUID();
     await state.db.query("INSERT INTO digests(id,user_id,content,period_start,period_end) VALUES($1,'fixture-owner','Example.',now(),now())",[recap_id]);
     for(const args of [{recap_id},{recap_id,kind:"other"},{recap_id,kind:"read_aloud",user_id:"fixture-other"}]){
@@ -144,10 +143,10 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     }
     expect(state.episode).not.toHaveBeenCalled();
     const args={recap_id,kind:"read_aloud"};
-    state.episode.mockRejectedValueOnce(new TtsInputBudgetError("turn 4 failed verification (inconclusive)."));
-    expect((await result("generate_recap_audio",args)).content[0].text).toContain("turn 4");
+    state.episode.mockRejectedValueOnce(new TtsInputBudgetError("speech input limit exceeded."));
+    expect((await result("generate_recap_audio",args)).content[0].text).toContain("speech input limit");
     const saved=(await call("list_recaps")).recaps.find(r=>r.id===recap_id);
-    expect(saved.recordings[0].failure).toContain("turn 4");
+    expect(saved.recordings[0].failure).toContain("speech input limit");
     expect(saved.recordings[0]).not.toHaveProperty("audio_url");
     state.episode.mockResolvedValueOnce({audioUrl:"private.wav",durationSeconds:60,fileSize:900});
     expect(await call("generate_recap_audio",args)).toMatchObject({kind:"read_aloud",ready:true});
@@ -155,7 +154,7 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     expect(state.episode).toHaveBeenCalledTimes(2);
   });
 
-  it("versions formats and both pronunciation layers with closed, AI-gated writes and no hardcoded defaults", async () => {
+  it("versions audio formats with closed, AI-gated writes and no hardcoded defaults", async () => {
     const edition = await call("create_recap_edition", {
       key: "topic_panel",
       label: "Topic panel",
@@ -186,9 +185,11 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     };
     const nextAudio = {
       formats: [audio.formats[0], configuredDiscussion],
-      pronunciations: [{ token: "Test42", spoken: "Test forty two", category: "term" }],
     };
     const args = { edition_id, expected_version, audio: nextAudio };
+    const obsolete = await result("update_recap_edition", { ...args, audio: { ...nextAudio, pronunciations: [] } });
+    expect(obsolete.structuredContent.code).toBe("validation");
+    expect((await call("get_recap_edition", { edition_id })).audio).toEqual(audio);
     expect((await result("update_recap_edition", args, settingsOnlyAccess)).isError).toBe(true);
     for (const patch of [
       { coverage_target: 101 },
@@ -207,52 +208,6 @@ describe.skipIf(!database)("recap configuration through authenticated MCP calls"
     }
     expect((await call("recap_update_edition", args)).audio).toEqual(nextAudio);
     expect((await result("update_recap_edition", args)).structuredContent.code).toBe("conflict");
-
-    const saved = await call("get_recap_dictionary");
-    expect(saved.entries).toHaveLength(68);
-    expect(saved.entries.some((e: { token: string; category: string }) => e.token === "€" && e.category === "currency")).toBe(true);
-    expect(speechNormalizer(saved.entries)("The CEO of an AI startup in the US led an IPO.")).toBe(
-      "The C E O of an A I startup in the U S led an I P O.",
-    );
-
-    // Emptying the dictionary refuses currency normalization; re-inserting through MCP restores it.
-    const emptied = await call("update_recap_dictionary", { expected_version: saved.version, entries: [] });
-    expect(emptied.entries).toEqual([]);
-    expect(() => speechNormalizer(emptied.entries)("€25 million")).toThrow(/pronunciation/);
-
-    const update = {
-      expected_version: emptied.version,
-      entries: [
-        ...saved.entries,
-        { token: "Test42", spoken: "Test four two", category: "term" },
-        { token: "@studio_4", spoken: "Studio Four", category: "handle" },
-      ],
-    };
-    expect((await result("update_recap_dictionary", update, settingsOnlyAccess)).isError).toBe(true);
-    for (const entry of [
-      { token: "Test42", spoken: "again", category: "term" },
-      { token: "other", spoken: "$30", category: "term" },
-      { token: "studio_4", spoken: "Studio Four", category: "handle" },
-      { token: "other", spoken: "safe", category: "unknown" },
-      { token: "other", spoken: "safe", category: "term", owner: "other" },
-    ]) {
-      expect(
-        (await result("update_recap_dictionary", { ...update, entries: [...update.entries, entry] })).structuredContent
-          .code,
-      ).toBe("validation");
-    }
-    const updated = await call("recap_update_dictionary", update);
-    expect(updated.version).toBe(emptied.version + 1);
-    expect(speechNormalizer(updated.entries)("€25 million from @studio_4")).toBe(
-      "twenty five million euros from Studio Four",
-    );
-    expect((await result("update_recap_dictionary", update)).structuredContent.code).toBe("conflict");
-
-    const rev = (await call("list_recap_revisions")).revisions.find(
-      (r: { action: string }) => r.action === "dictionary",
-    );
-    await call("rollback_recap_revision", { revision_id: rev.id });
-    expect(await call("recap_get_dictionary")).toEqual({ entries: [], version: updated.version + 1 });
   });
 
   it("returns HTTP-equivalent validation, not_found, conflict and capacity codes through JSON-RPC", async () => {

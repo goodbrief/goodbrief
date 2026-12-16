@@ -18,8 +18,7 @@ import {
   recapFingerprint,
   releaseRecapRecovery,
 } from "../lib/recapRecovery.js";
-import { getDictionary } from "../recapModules/service.js";
-import { validateAudio, validatePronunciations } from "../recapModules/validate.js";
+import { validateAudio } from "../recapModules/validate.js";
 import { defaultAudio, type AudioFormat, type EditionAudio } from "./config.js";
 import { checkDiscussionFeasibility, orderedSections } from "./script.js";
 import { MAX_TTS_CHARS, TtsInputBudgetError } from "../lib/ttsAudio.js";
@@ -101,7 +100,7 @@ function failureMessage(error: unknown): string {
     return "Speech or script budget exhausted. Check AI limits.";
   }
   if (error instanceof LLMKeyRequiredError) {
-    return "Add your own key for the selected script, speech or transcription provider.";
+    return "Add your own key for the selected script or speech provider.";
   }
   if (error instanceof Error && (error.name === "RecapGenerationDeadlineError" || error.name === "TimeoutError")) {
     return "Audio generation exceeded its time budget before completing.";
@@ -135,13 +134,12 @@ async function runOwnedRecording(opts: {
   digestType: string;
   createdAt: Date;
   format: AudioFormat;
-  pronunciations: EditionAudio["pronunciations"];
   markdown: string;
   scriptModel?: string;
   initialLease: string;
   deadlineMs: number;
 }) {
-  const { userId, id, kind, digestType, createdAt, format, pronunciations, markdown, scriptModel, deadlineMs } = opts;
+  const { userId, id, kind, digestType, createdAt, format, markdown, scriptModel, deadlineMs } = opts;
   let currentLease = opts.initialLease;
   const checkLease = async () => {
     if (Date.now() >= deadlineMs) {
@@ -161,8 +159,6 @@ async function runOwnedRecording(opts: {
   };
 
   try {
-    const { entries } = await getDictionary(userId);
-    validatePronunciations(entries);
     const { generateEpisode } = await import("../lib/tts.js");
     const audio = await generateEpisode({
       userId,
@@ -171,8 +167,6 @@ async function runOwnedRecording(opts: {
       format,
       markdown,
       createdAt,
-      dictionary: entries,
-      overrides: pronunciations,
       scriptModel,
       deadlineMs,
       checkLease,
@@ -234,7 +228,7 @@ export async function generateRecording(
     );
     if (!row) return { status: 404 as const, body: { error: "Recap not found" } };
 
-    const { formats, pronunciations } = config(row);
+    const { formats } = config(row);
     const format = formats.find((item) => item.kind === kind);
     if (row.recordings?.some((item: Status) => item.kind === kind && item.ready)) {
       return { status: 200 as const, body: { kind, ready: true, already_existed: true } };
@@ -289,7 +283,6 @@ export async function generateRecording(
         digestType: row.digest_type,
         createdAt: new Date(row.created_at),
         format,
-        pronunciations,
         markdown,
         scriptModel: explicitScriptModel,
         initialLease: attachedAudio.lease,
@@ -393,7 +386,6 @@ export async function generateRecording(
       digestType: row.digest_type,
       createdAt: new Date(row.created_at),
       format,
-      pronunciations,
       markdown,
       scriptModel: explicitScriptModel,
       initialLease: claim.lease,

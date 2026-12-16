@@ -35,11 +35,6 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
             section_order: format.section_order.map((name) => name.trim()).filter(Boolean),
           };
         }),
-        pronunciations: value.audio.pronunciations.map((entry) => ({
-          token: entry.token.trim(),
-          spoken: entry.spoken.trim(),
-          category: entry.category,
-        })),
       },
     }),
   });

@@ -18,7 +18,6 @@ import {
   type AudioFormat,
   type ScriptBudget,
 } from "./config.js";
-import type { SpeechNormalizer } from "./speech.js";
 
 const MIN_FIRST_SCRIPT_TIMEOUT_MS = 180_000;
 
@@ -40,12 +39,12 @@ const stopWords = new Set([
   "when",
 ]);
 
-export function orderedSections(markdown: string, order: string[]): Section[] {
+export function orderedSections(markdown: string, order: string[], provider?: string): Section[] {
   const sections: Section[] = [];
   let pending: string[] = [];
 
   const flush = () => {
-    const item = markdownToSpeechText(pending.join(" "));
+    const item = markdownToSpeechText(pending.join(" "), provider);
     pending = [];
     if (!item) return;
     if (!sections.length) sections.push({ heading: "", items: [] });
@@ -56,7 +55,7 @@ export function orderedSections(markdown: string, order: string[]): Section[] {
     // Markdown soft wraps are continuations. Only a block boundary can end an item.
     if (isEmailMarkdownHeading(line) || /^\s*#{5,6}\s/.test(line)) {
       flush();
-      const heading = markdownToSpeechText(line);
+      const heading = markdownToSpeechText(line, provider);
       if (heading) sections.push({ heading, items: [] });
     } else {
       if (!line.trim() || /^\s*[-*]\s/.test(line)) flush();
@@ -77,24 +76,11 @@ function reject(reason: string): never {
 }
 
 function keywords(text: string): Set<string> {
-  const matches = text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+  const matches = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return new Set(matches.filter((token) => !stopWords.has(token)));
 }
 
-export function normalizeTurn(raw: string, normalize: SpeechNormalizer, index: number): string {
-  try {
-    return normalize(raw);
-  } catch (error) {
-    if (error instanceof TtsInputBudgetError) {
-      throw new TtsInputBudgetError(
-        `turn ${index} contains an unsafe number, abbreviation or symbol. Correct the text or pronunciation dictionary.`,
-      );
-    }
-    throw error;
-  }
-}
-
-export function scriptBudget(sections: Section[], format: AudioFormat): ScriptBudget {
+function scriptBudget(sections: Section[], format: AudioFormat): ScriptBudget {
   const sectionCount = sections.length;
   const itemCount = sections.reduce((sum, section) => sum + section.items.length, 0);
   const requiredSections = Math.ceil((format.coverage_target * sectionCount) / 100);
@@ -157,7 +143,6 @@ export function validateScript(
   value: unknown,
   sections: Section[],
   format: AudioFormat,
-  normalize: SpeechNormalizer,
 ): Turn[] {
   const budget = scriptBudget(sections, format);
   if (!Array.isArray(value) || value.length > MAX_TTS_CHUNKS) {
@@ -173,7 +158,6 @@ export function validateScript(
   const seen = new Set<string>();
   const bySection = new Map<number, string[]>();
   const turns: Turn[] = [];
-  const evidence = new Map<number, string[]>();
 
   for (const turn of value) {
     const turnNumber = turns.length + 1;
@@ -194,25 +178,11 @@ export function validateScript(
       reject(`has an invalid speaker, section or incomplete sentence at turn ${turnNumber}.`);
     }
 
-    const text = normalizeTurn(turn.text, normalize, turnNumber);
-    const source = sections[turn.section];
-    if (!evidence.has(turn.section)) {
-      const sourceText = normalizeTurn([source.heading, ...source.items].join(" "), normalize, turnNumber);
-      evidence.set(turn.section, normalize.facts(sourceText));
-    }
-
-    const supported = [...evidence.get(turn.section)!];
-    for (const fact of normalize.facts(text)) {
-      const index = supported.indexOf(fact);
-      if (index < 0) reject(`contains unsupported figures at turn ${turnNumber}.`);
-      supported.splice(index, 1);
-    }
-
     const group = bySection.get(turn.section) ?? [];
     group.push(turn.text);
     bySection.set(turn.section, group);
     seen.add(turn.speaker);
-    turns.push({ section: turn.section, speaker: turn.speaker, text });
+    turns.push(turn);
   }
 
   if (seen.size !== speakers.size) {
@@ -227,7 +197,10 @@ export function validateScript(
     const words = keywords((bySection.get(i) ?? []).join(" "));
     let matches = 0;
     for (const item of section.items) {
-      const terms = [...keywords(item)];
+      const tokens = [...keywords(item)];
+      // Keep the usual coverage threshold, even for items made entirely of short terms.
+      const long = tokens.filter(token => token.length >= 4);
+      const terms = long.length ? long : tokens;
       if (terms.length && terms.filter((term) => words.has(term)).length >= Math.ceil(terms.length * 0.3)) {
         matches++;
       }
@@ -252,7 +225,6 @@ export async function discussion(
   model: string,
   sections: Section[],
   format: AudioFormat,
-  normalize: SpeechNormalizer,
   checkLease: () => Promise<void>,
   deadlineMs?: number,
 ): Promise<Turn[]> {
@@ -368,11 +340,11 @@ export async function discussion(
   let script = await requestScript("", true);
   let turns: Turn[];
   try {
-    turns = validateScript(script?.turns, input, format, normalize);
+    turns = validateScript(script?.turns, input, format);
   } catch (error) {
     if (!(error instanceof TtsInputBudgetError)) throw error;
     script = await requestScript(`\nCorrect the following validation failure in the new script. ${error.message}`, false);
-    turns = validateScript(script?.turns, input, format, normalize);
+    turns = validateScript(script?.turns, input, format);
   }
 
   // Independent grounding review for relationships, unsupported claims and attribution.
@@ -384,7 +356,7 @@ export async function discussion(
       section_count: budget.sectionCount,
       item_count: budget.itemCount,
       sections: input,
-      turns: script?.turns,
+      turns,
     },
     {
       type: "object",

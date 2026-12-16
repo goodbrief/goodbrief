@@ -76,6 +76,18 @@ describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("settings field parity",()=>
     };
   }
 
+  it("checks partial MCP model changes against the saved speech provider", async () => {
+    const owner = "fixture-speech";
+    const tts = {provider: "gemini", voice: "Saved"};
+    await seed(owner, {tts});
+    const update = (model: string) => call(owner, "settings_update", {settings: {tts: {model}}});
+    await expect(update("retired")).rejects.toThrow("400");
+    expect(await stored(owner)).toEqual({tts});
+    const model = "gemini-3.8-flash-lite-tts";
+    await update(model);
+    expect(await call(owner, "settings_get")).toMatchObject({settings: {tts: {...tts, model}}});
+  });
+
   it("preserves the active location and forecast cache on locations-only HTTP patches", async () => {
     const owner = "fixture-general-weather";
     const location = {id: "sample", city: "Sample", lat: 0, lon: 0};

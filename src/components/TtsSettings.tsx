@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { GEMINI_TTS_MODELS, listTtsVoices, modernGeminiTts, previewTts, type TtsSettings as Settings, type TtsVoice } from "@/lib/ttsApi";
+import { GEMINI_TTS_MODELS, listTtsVoices, TTS_DEFAULTS, previewTts, type TtsSettings as Settings, type TtsVoice } from "@/lib/ttsApi";
 
 const field = "w-full text-sm bg-secondary rounded-lg px-3 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-primary";
 const button = "px-3 py-2 rounded-lg text-sm bg-secondary text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50";
@@ -12,8 +12,7 @@ const styles = [
 
 export function TtsSettings({ value, onChange }: { value: Settings; onChange: (value: Settings) => void }) {
   const provider = value.provider || "auto";
-  const model = value.model || "gemini-3.1-flash-tts-preview";
-  const modern = provider === "gemini" && modernGeminiTts(model);
+  const model = value.model || TTS_DEFAULTS.gemini.model;
   const launchPricing = Date.now() < Date.UTC(2027, 0, 1);
   const [search, setSearch] = useState("");
   const [language, setLanguage] = useState("");
@@ -70,15 +69,13 @@ export function TtsSettings({ value, onChange }: { value: Settings; onChange: (v
         {p === "auto" ? "Auto" : p === "xai" ? "xAI" : p === "gemini" ? "Gemini" : "OpenRouter"}
       </button>)}
     </div>
-    {provider === "auto" ? <p className="text-xs text-muted-foreground">Uses the first saved compatible key: xAI, Gemini, then OpenRouter. Existing provider defaults remain unchanged. Select a provider to customize its voice and model.</p> : <>
+    {provider === "auto" ? <p className="text-xs text-muted-foreground">Uses the first saved compatible key: xAI, Gemini, then OpenRouter. Gemini uses 3.8 Flash by default. Select a provider to customize its voice and model.</p> : <>
       {provider === "gemini" && <div>
         <label htmlFor="tts-model" className="block text-sm mb-1">Speech model</label>
-        <select id="tts-model" className={field} value={value.model || ""} onChange={e => set({ model: e.target.value || undefined, style: modernGeminiTts(e.target.value) ? value.style : undefined, ...(modernGeminiTts(e.target.value) ? {} : { voice: undefined }) })}>
-          <option value="">Use existing default (Gemini 3.1 Flash TTS Preview)</option>
+        <select id="tts-model" className={field} value={model} onChange={e => set({ model: e.target.value })}>
           {GEMINI_TTS_MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-          {value.model && !GEMINI_TTS_MODELS.some(m => m.id === value.model) && <option value={value.model}>{value.model} (saved model)</option>}
         </select>
-        <p className="text-xs text-muted-foreground mt-1">3.8 Flash-Lite favors cost; Flash favors expressive narration. Selecting either is optional.</p>
+        <p className="text-xs text-muted-foreground mt-1">Flash favors expressive narration. Choose Flash-Lite for lower cost.</p>
       </div>}
       {provider === "openrouter" && <div><label htmlFor="tts-or-model" className="block text-sm mb-1">Audio-output model</label>
         <input id="tts-or-model" className={field} value={value.model || ""} maxLength={160} placeholder="openai/gpt-audio-mini" onChange={e => set({ model: e.target.value || undefined })}/>
@@ -86,9 +83,8 @@ export function TtsSettings({ value, onChange }: { value: Settings; onChange: (v
       </div>}
       <div><label htmlFor="tts-voice" className="block text-sm mb-1">Voice ID</label>
         <input id="tts-voice" className={field} value={value.voice || ""} maxLength={160} placeholder={provider === "xai" ? "ara" : provider === "gemini" ? "Kore" : "alloy"} onChange={e => set({ voice: e.target.value || undefined })}/>
-        {provider === "gemini" && !modern && <p className="text-xs text-muted-foreground mt-1">Existing voices such as Kore and Puck work here. Choose a 3.8 model for the expanded library and delivery styles.</p>}
       </div>
-      {modern && <>
+      {provider === "gemini" && <>
         <details className="border-y border-border py-3">
           <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Browse Gemini voices</summary>
           <div className="space-y-2 mt-3">
@@ -122,7 +118,7 @@ export function TtsSettings({ value, onChange }: { value: Settings; onChange: (v
         <label htmlFor="tts-preview-text" className="block text-sm">Preview text</label>
         <textarea id="tts-preview-text" className={field} rows={2} maxLength={400} value={previewText} onChange={e => setPreviewText(e.target.value)}/>
         <p className="text-xs text-muted-foreground">Preview uses the selections above and your saved main Gemini key, without saving these settings. It sends this text to Google, counts toward your usage/caps, and is not published or saved as recap audio. No shared key or paid-key fallback.</p>
-        {modern && <p className="text-xs text-muted-foreground">Published standard paid audio rates{launchPricing ? " through Dec 31, 2026" : ""}: Flash-Lite ${launchPricing ? "6" : "12"} / million output tokens; Flash ${launchPricing ? "9" : "18"}, plus text input.{launchPricing ? " Rates double Jan 1, 2027." : ""} Free-tier quota may apply. Actual cost depends on returned tokens. <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener noreferrer" className="underline">Current Google pricing</a></p>}
+        <p className="text-xs text-muted-foreground">Published standard paid audio rates{launchPricing ? " through Dec 31, 2026" : ""}: Flash-Lite ${launchPricing ? "6" : "12"} / million output tokens; Flash ${launchPricing ? "9" : "18"}, plus text input.{launchPricing ? " Rates double Jan 1, 2027." : ""} Free-tier quota may apply. Actual cost depends on returned tokens. <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener noreferrer" className="underline">Current Google pricing</a></p>
         <button type="button" className={button} disabled={previewing || !previewText.trim() || !GEMINI_TTS_MODELS.some(m => m.id === model)} onClick={preview}>{previewing ? "Generating preview…" : "Generate voice preview (uses quota)"}</button>
         {audioUrl && <audio aria-label="Generated voice preview" className="w-full" controls src={audioUrl}/>}
       </div>}

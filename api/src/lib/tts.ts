@@ -7,9 +7,9 @@ import { adapterRecaps } from "../adapters/registry.js";
  * choice (xai | gemini | openrouter), billed strictly to the user's OWN keys
  * (preferences.api_keys.{xai,gemini,openrouter}; no shared fallback).
  *
- * Output formats differ per provider (all live-verified 2026-07-22):
+ * Output formats differ per provider:
  *  - xAI Grok TTS returns ready MP3 (24kHz/128kbps)            → stored .mp3
- *  - Gemini legacy TTS uses GenerateContent; opt-in 3.8 uses Interactions.
+ *  - Gemini 3.8 TTS uses Interactions.
  *    Raw PCM or complete WAV is normalized to PCM16 24kHz mono → WAV-wrapped
  *  - OpenRouter audio models (openai/gpt-audio-mini) REQUIRE stream:true and
  *    then only emit pcm16 (24kHz mono)                          → WAV-wrapped
@@ -17,14 +17,9 @@ import { adapterRecaps } from "../adapters/registry.js";
  */
 import { Storage } from "@google-cloud/storage";
 import { randomUUID } from "node:crypto";
-import { boundedSpeechChunks, MAX_TTS_CHARS, TtsInputBudgetError, pcmToWav } from "./ttsAudio.js";
-import { speechNormalizer } from "../recapAudio/speech.js";
-import { discussion, normalizeTurn, orderedSections } from "../recapAudio/script.js";
-import { renderVerified } from "../recapAudio/render.js";
-import type { AudioFormat, Pronunciation } from "../recapAudio/config.js";
-import { resolvePodcastSttSelection } from "./podcastSttConfig.js";
-import { IncompleteTranscriptError, PodcastSttInputError } from "./podcastSttModels.js";
-import { transcribePodcast } from "./podcastStt.js";
+import { boundedSpeechChunks, markdownToSpeechText, MAX_TTS_CHARS, TtsInputBudgetError, pcmToWav } from "./ttsAudio.js";
+import { discussion, orderedSections } from "../recapAudio/script.js";
+import type { AudioFormat } from "../recapAudio/config.js";
 import { getModelPreference } from "./aiModels.js";
 import { synthesizeGeminiPcm } from "./ttsGemini.js";
 import { TTS_DEFAULTS, type TtsProvider, validateTtsSettings } from "./ttsConfig.js";
@@ -36,10 +31,6 @@ import { privateRecapAudioReference } from "./recapAudioStorage.js";
 
 const XAI_TTS_URL = "https://api.x.ai/v1/tts";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MAX_CHARS_XAI = 15000;
-// Gemini TTS / OR audio models cap audio length per request — chunk small and
-// concatenate the raw PCM (identical rate/mono, so Buffer.concat is valid).
-const MAX_CHARS_PCM = 4000;
 const PCM_RATE = 24000;
 
 
@@ -59,6 +50,7 @@ async function resolveTts(userId: string) {
     t.provider === "xai" || t.provider === "gemini" || t.provider === "openrouter"
       ? t.provider
       : keys.xai ? "xai" : keys.gemini ? "gemini" : keys.openrouter ? "openrouter" : "xai";
+  if (!t.provider) validateTtsSettings({ ...t, provider });
   const credential = await resolveLLMCredential({
     provider,
     userId,
@@ -100,7 +92,7 @@ export function spokenIntro(digestType: string, createdAt: Date, timeZone = sche
 
 /** xAI Grok TTS → MP3. */
 async function synthesizeXai(
-  text: string,
+  chunk: string,
   voice: string,
   apiKey: string,
   userId: string,
@@ -108,35 +100,33 @@ async function synthesizeXai(
   keySource: KeySource,
   keyId: CredentialKeyId,
 ): Promise<Buffer> {
-  const buffers: Buffer[] = [];
-  for (const chunk of boundedSpeechChunks(text, MAX_CHARS_XAI)) {
-    const reservation = await reserveLLMBudget({
-      userId, keySource, keyId, provider: "xai", model,
-      feature: "podcast-tts", estimatedTokens: 0,
+  const reservation = await reserveLLMBudget({
+    userId, keySource, keyId, provider: "xai", model,
+    feature: "podcast-tts", estimatedTokens: 0,
+  });
+  try {
+    const res = await callLLMWithRetry(XAI_TTS_URL, {
+      method: "POST", signal: AbortSignal.timeout(180_000),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: chunk,
+        voice_id: voice,
+        text_normalization: true,
+        language: "en",
+        output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 128000 },
+      }),
     });
-    try {
-      const res = await callLLMWithRetry(XAI_TTS_URL, {
-        method: "POST", signal: AbortSignal.timeout(180_000),
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: chunk,
-          voice_id: voice,
-          language: "en",
-          output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 128000 },
-        }),
-      });
-      if (!res.ok) { await res.body?.cancel(); throw new Error(`xAI TTS error: ${res.status}`); }
-      buffers.push(Buffer.from(await res.arrayBuffer()));
-      await recordLLMUsage({
-        userId, feature: "podcast-tts", model, provider: "xai", keySource, keyId,
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, reservation,
-      });
-    } catch (err) {
-      void releaseLLMBudget(reservation);
-      throw err;
-    }
+    if (!res.ok) { await res.body?.cancel(); throw new Error(`xAI TTS error: ${res.status}`); }
+    const audio = Buffer.from(await res.arrayBuffer());
+    await recordLLMUsage({
+      userId, feature: "podcast-tts", model, provider: "xai", keySource, keyId,
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, reservation,
+    });
+    return audio;
+  } catch (err) {
+    void releaseLLMBudget(reservation);
+    throw err;
   }
-  return Buffer.concat(buffers);
 }
 
 /** OpenRouter audio model → raw PCM16. Audio output REQUIRES stream:true and
@@ -144,64 +134,60 @@ async function synthesizeXai(
  *  system prompt is load-bearing: without it the chat model RESPONDS to the
  *  text instead of reading it (verified — "Thank you for sharing that…"). */
 async function synthesizeOpenRouterPcm(
-  text: string, model: string, voice: string, apiKey: string, userId: string, keySource: KeySource, keyId: CredentialKeyId,
+  chunk: string, model: string, voice: string, apiKey: string, userId: string, keySource: KeySource, keyId: CredentialKeyId,
 ): Promise<Buffer> {
-  const buffers: Buffer[] = [];
-  for (const chunk of boundedSpeechChunks(text, MAX_CHARS_PCM)) {
-    const reservation = await reserveLLMBudget({
-      userId, keySource, keyId, provider: "openrouter", model,
-      feature: "podcast-tts", estimatedTokens: Math.ceil(chunk.length / 4) + 8192,
+  const reservation = await reserveLLMBudget({
+    userId, keySource, keyId, provider: "openrouter", model,
+    feature: "podcast-tts", estimatedTokens: Math.ceil(chunk.length / 4) + 8192,
+  });
+  try {
+    const res = await callLLMWithRetry(OPENROUTER_CHAT_URL, {
+      method: "POST", signal: AbortSignal.timeout(180_000),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        modalities: ["text", "audio"],
+        audio: { voice, format: "pcm16" },
+        stream: true,
+        messages: [
+          { role: "system", content: "You are a text-to-speech engine. When given text, speak it word for word exactly as written. Never respond, never comment, never add or change anything." },
+          { role: "user", content: `Repeat exactly: ${chunk}` },
+        ],
+      }),
     });
-    try {
-      const res = await callLLMWithRetry(OPENROUTER_CHAT_URL, {
-        method: "POST", signal: AbortSignal.timeout(180_000),
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          modalities: ["text", "audio"],
-          audio: { voice, format: "pcm16" },
-          stream: true,
-          messages: [
-            { role: "system", content: "You are a text-to-speech engine. When given text, speak it word for word exactly as written. Never respond, never comment, never add or change anything." },
-            { role: "user", content: `Repeat exactly: ${chunk}` },
-          ],
-        }),
-      });
-      if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(`OpenRouter TTS error: ${res.status}`); }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      const b64: string[] = [];
-      let usage: Record<string, unknown> = null;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() || "";
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t.startsWith("data: ") || t === "data: [DONE]") continue;
-          try {
-            const ch = JSON.parse(t.slice(6));
-            const a = ch.choices?.[0]?.delta?.audio;
-            if (a?.data) b64.push(a.data);
-            if (ch.usage) usage = ch.usage;
-          } catch { /* partial SSE line */ }
-        }
+    if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(`OpenRouter TTS error: ${res.status}`); }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    const b64: string[] = [];
+    let usage: Record<string, unknown> = null;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith("data: ") || t === "data: [DONE]") continue;
+        try {
+          const ch = JSON.parse(t.slice(6));
+          const a = ch.choices?.[0]?.delta?.audio;
+          if (a?.data) b64.push(a.data);
+          if (ch.usage) usage = ch.usage;
+        } catch { /* partial SSE line */ }
       }
-      if (!b64.length) throw new Error("OpenRouter TTS returned no audio");
-      buffers.push(Buffer.concat(b64.map(part => Buffer.from(part, "base64"))));
-      await recordLLMUsage({ userId, feature: "podcast-tts", model, provider: "openrouter", keySource, keyId, usage: normalizeUsage({ usage }), reservation });
-    } catch (err) {
-      void releaseLLMBudget(reservation);
-      throw err;
     }
+    if (!b64.length) throw new Error("OpenRouter TTS returned no audio");
+    const audio = Buffer.concat(b64.map(part => Buffer.from(part, "base64")));
+    await recordLLMUsage({ userId, feature: "podcast-tts", model, provider: "openrouter", keySource, keyId, usage: normalizeUsage({ usage }), reservation });
+    return audio;
+  } catch (err) {
+    void releaseLLMBudget(reservation);
+    throw err;
   }
-  return Buffer.concat(buffers);
 }
 
-/** No object exists until every voice turn has passed the same verification gate. */
 export async function generateEpisode(opts: {
   digestId: string;
   userId: string;
@@ -209,8 +195,6 @@ export async function generateEpisode(opts: {
   markdown: string;
   createdAt: Date;
   format: AudioFormat;
-  dictionary: Pronunciation[];
-  overrides: Pronunciation[];
   scriptModel?: string;
   deadlineMs?: number;
   checkLease: () => Promise<void>;
@@ -220,79 +204,55 @@ export async function generateEpisode(opts: {
     throw new TtsInputBudgetError("recap exceeds the speech input limit.");
   }
   const cfg = await resolveTts(userId);
-  const normalize = speechNormalizer(opts.dictionary, opts.overrides);
-  const sections = orderedSections(opts.markdown, format.section_order);
-  if (!sections.length) {
-    throw new TtsInputBudgetError("recap contains no speakable text.");
-  }
-  const stt = resolvePodcastSttSelection(cfg.prefs);
-  const turns =
-    format.kind === "discussion"
-      ? await discussion(
-          userId,
-          opts.scriptModel || getModelPreference(cfg.prefs, "digest"),
-          sections,
-          format,
-          normalize,
-          opts.checkLease,
-          opts.deadlineMs,
-        )
-      : [
-          {
-            speaker: format.hosts[0].name,
-            text: normalizeTurn(
-              [spokenIntro(opts.digestType, opts.createdAt, cfg.timeZone), ...sections.flatMap((s) => [s.heading, ...s.items])].join(" "),
-              normalize,
-              1,
-            ),
-          },
-        ];
   const mp3 = cfg.provider === "xai";
+  let turns: { text: string; voice: string }[];
+  if (format.kind === "discussion") {
+    const script = await discussion(
+      userId,
+      opts.scriptModel || getModelPreference(cfg.prefs, "digest"),
+      orderedSections(opts.markdown, format.section_order),
+      format,
+      opts.checkLease,
+      opts.deadlineMs,
+    );
+    turns = script.map(({ text, speaker }) => ({
+      text,
+      voice: format.hosts.find((host) => host.name === speaker)!.voice,
+    }));
+    if (turns.reduce((sum, turn) => sum + turn.text.length, 0) > MAX_TTS_CHARS) {
+      throw new TtsInputBudgetError("episode exceeds the speech length limit.");
+    }
+  } else {
+    const body = format.section_order.length
+      ? orderedSections(opts.markdown, format.section_order, cfg.provider)
+          .flatMap(({ heading, items }) => [heading, ...items]).filter(Boolean).join(mp3 ? " " : "\n")
+      : markdownToSpeechText(opts.markdown, cfg.provider);
+    if (!body) throw new TtsInputBudgetError("recap contains no speakable text.");
+    const intro = spokenIntro(opts.digestType, opts.createdAt, cfg.timeZone);
+    const fullText = mp3 ? `${intro} [long-pause] ${body}` : `${intro}\n\n${body}`;
+    turns = boundedSpeechChunks(fullText, cfg.provider)
+      .map((text) => ({ text, voice: format.hosts[0].voice || cfg.voice }));
+  }
   const ext = mp3 ? "mp3" : "wav";
   const contentType = mp3 ? "audio/mpeg" : "audio/wav";
   const style = (format.kind === "read_aloud" && format.prompt) || cfg.style;
   if (style) validateTtsSettings({ provider: cfg.provider, model: cfg.model, style });
-  const frames = await renderVerified(
-    turns.map((turn) => ({
-      text: turn.text,
-      voice: format.hosts.find((host) => host.name === turn.speaker)!.voice || cfg.voice,
-    })),
-    normalize,
-    {
-      async synthesize(text, voice) {
-        await opts.checkLease();
-        if (mp3) return synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId);
-        if (cfg.provider === "gemini") {
-          return synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style);
-        }
-        return synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
-      },
-      async transcribe(audio) {
-        await opts.checkLease();
-        try {
-          const result = await transcribePodcast({
-            userId,
-            provider: stt.provider,
-            model: stt.model,
-            audioBytes: mp3 ? audio : pcmToWav(audio),
-            audioMimeType: contentType,
-            durationSeconds: audio.length / (mp3 ? 16000 : PCM_RATE * 2),
-          });
-          return result.text;
-        } catch (error) {
-          if (
-            error instanceof PodcastSttInputError ||
-            error instanceof IncompleteTranscriptError ||
-            error instanceof SyntaxError
-          ) {
-            return "";
-          }
-          throw error;
-        }
-      },
-    },
-  );
+  const parts: Buffer[] = [];
+  let bytes = 0;
+  for (const { text, voice } of turns) {
+    await opts.checkLease();
+    const part = mp3
+      ? await synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId)
+      : cfg.provider === "gemini"
+        ? await synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style)
+        : await synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
+    if (!part.length) throw new Error("Speech provider returned no audio");
+    bytes += part.length;
+    if (bytes > 192 * 1024 * 1024) throw new TtsInputBudgetError("episode exceeds the audio size limit.");
+    parts.push(part);
+  }
   await opts.checkLease();
+  const frames = Buffer.concat(parts);
   const audioBuffer = mp3 ? frames : pcmToWav(frames);
   const durationSeconds = Math.round(frames.length / (mp3 ? 16000 : PCM_RATE * 2));
   const bucket = storage.bucket(storageBuckets.audio());
