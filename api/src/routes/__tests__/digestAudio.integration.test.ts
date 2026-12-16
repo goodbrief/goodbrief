@@ -94,19 +94,25 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
   });
   it("renews a live lease during long work and stops writes after lease loss or expiry", async () => {
     state.generate.mockImplementationOnce(async ({ checkLease }) => {
-      await state.pool.query("UPDATE recap_audio SET started_at=started_at-INTERVAL '20 minutes'");
-      // A stale started_at mismatch fails renewal.
-      await expect(checkLease()).rejects.toThrow("lease expired");
+      await state.pool.query("UPDATE recap_audio SET started_at=NOW()+INTERVAL '1 second'");
+      await checkLease();
       return audio;
     });
-    expect((await post()).status).toBe(422);
-    expect((await state.pool.query("SELECT audio_url FROM recap_audio")).rows[0].audio_url).toBeNull();
+    const lost = await post();
+    expect(lost.status).toBe(422);
+    expect(await lost.json()).toMatchObject({ generation_failed: true, error: expect.stringContaining("lease expired") });
+    const rowAfterLoss = (await state.pool.query("SELECT audio_url, started_at, failure FROM recap_audio")).rows[0];
+    expect(rowAfterLoss.audio_url).toBeNull();
+    expect(rowAfterLoss.started_at).not.toBeNull();
+    expect(rowAfterLoss.failure).toBeNull();
 
     await state.pool.query("TRUNCATE recap_audio");
     state.generate.mockImplementationOnce(async ({ checkLease }) => {
+      const before = (await state.pool.query("SELECT started_at FROM recap_audio")).rows[0].started_at;
+      await new Promise((resolve) => setTimeout(resolve, 15));
       await checkLease();
-      const afterRenew = (await state.pool.query("SELECT started_at FROM recap_audio")).rows[0].started_at;
-      expect(afterRenew).not.toBeNull();
+      const after = (await state.pool.query("SELECT started_at FROM recap_audio")).rows[0].started_at;
+      expect(after.getTime()).toBeGreaterThan(before.getTime());
       return audio;
     });
     expect((await post()).status).toBe(200);
