@@ -7,6 +7,7 @@ import { useDisposableDatabase } from "../../../test/baselineDatabase.js";
 
 const tools = new URL("../../../../../tools/", import.meta.url);
 const schema = readFileSync(new URL("dev/schema.sql", tools), "utf8");
+const pronunciations = readFileSync(new URL("db/seeds/recap-pronunciations.sql", tools), "utf8");
 const migrations = ["ingestion", "records", "authoring", "copy-head", "issue-copy", "listing-pages", "listing-history", "listing-repin-fast"].map(name =>
   readFileSync(new URL(`db/migrations/adapter-${name}.up.sql`, tools), "utf8").replace(/^BEGIN;\n|COMMIT;\n$/g,""));
 const tables = migrations.flatMap(m => [...m.matchAll(/^CREATE TABLE public\.(\w+) \(/gm)].map(match => match[1]));
@@ -35,6 +36,7 @@ export function useSchemaDatabase(kind: "previous" | "current") {
     try {
       await client.query(`SET ROLE ${owner}`);
       await client.query(sql.replace(/^\\(?:un)?restrict [a-zA-Z0-9]+$/gm, ""));
+      await client.query(pronunciations);
     } finally {
       client.release(true);
     }

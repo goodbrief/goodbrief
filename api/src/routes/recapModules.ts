@@ -30,6 +30,8 @@ async function body(c:Context) {
     return value;
   }catch{invalid("Expected JSON object");}
 }
+routes.get("/dictionary",async c=>c.json(await service.getDictionary(uid(c))));
+routes.patch("/dictionary",async c=>c.json(await service.updateDictionary(uid(c),await body(c),"ui")));
 routes.get("/types",c=>c.json(service.listModuleTypes()));
 routes.get("/editions",async c=>c.json(await service.listEditions(uid(c))));
 routes.post("/editions",async c=>c.json(await service.createEdition(uid(c),await body(c),"ui"),201));
@@ -48,6 +50,6 @@ routes.patch("/modules/:id",async c=>{
   return c.json(await service.updateModule(uid(c),c.req.param("id"),patch,expected_version,"ui"));
 });
 routes.delete("/modules/:id",async c=>c.json(await service.deleteModule(uid(c),c.req.param("id"),"ui")));
-routes.get("/revisions",async c=>c.json(await service.listRevisions(uid(c),{editionId:c.req.query("edition_id"),moduleId:c.req.query("module_id"),cursor:c.req.query("cursor")})));
+routes.get("/revisions",async c=>c.json(await service.listRevisions(uid(c),{dictionary:c.req.query("dictionary")==="true",editionId:c.req.query("edition_id"),moduleId:c.req.query("module_id"),cursor:c.req.query("cursor")})));
 routes.post("/revisions/:id/rollback",async c=>c.json(await service.rollback(uid(c),c.req.param("id"),"ui")));
 routes.post("/editions/:id/preview",async c=>c.json(await service.previewEdition(uid(c),c.req.param("id"),await body(c))));

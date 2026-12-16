@@ -15,7 +15,7 @@ Video Episode Brief switch, upstream prompt/model/language and email. Request au
 
 ## From an MCP client
 
-`generate_episode_recap`, `list_recaps`, `fetch`, `generate_recap_audio`. The publication tool maps to the YouTube recap route. See the [tool reference](/mcp/tools/) for arguments and permissions.
+Use `generate_episode_recap` to publish the recap, then `list_recaps` and `fetch` to read it. To narrate it, call `generate_recap_audio` with `recap_id` and `"kind":"read_aloud"`. The publication tool maps to the YouTube recap route. See the [tool reference](/mcp/tools/) for arguments and permissions.
 
 ## Try it
 

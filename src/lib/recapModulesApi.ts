@@ -1,3 +1,10 @@
+import type {
+  AudioFormat,
+  AudioHost,
+  EditionAudio,
+  Pronunciation,
+  PronunciationCategory,
+} from "../../api/src/recapAudio/config";
 import { http } from "./http";
 import type { RecapSchedule, StockTimeframe, TickerItem, WeatherLocation, WeatherMetric } from "./preferencesApi";
 
@@ -57,7 +64,24 @@ export interface ModuleInput {
 export interface RecapModule extends ModuleInput {
   id: string; edition_id: string; position: number; version: number; updated_at: string;
 }
+export type {
+  AudioFormat,
+  AudioHost,
+  EditionAudio,
+  Pronunciation,
+  PronunciationCategory,
+} from "../../api/src/recapAudio/config";
+export const PRONUNCIATION_CATEGORIES: readonly PronunciationCategory[] = [
+  "currency",
+  "unit",
+  "term",
+  "handle",
+];
+export const MIN_DISCUSSION_HOSTS = 2;
+export const MAX_DISCUSSION_HOSTS = 6;
+export type Dictionary = { entries: Pronunciation[]; version: number };
 export interface EditionInput {
+  audio?: EditionAudio;
   key: string; label: string; enabled: boolean; schedule: RecapSchedule | null; email_enabled: boolean;
   period_mode: "default" | "since_last_run"; deduplicate: boolean; model?: string | null;
 }
@@ -85,6 +109,9 @@ const editionUrl = (id: string) => root + "/editions/" + encodeURIComponent(id);
 const moduleUrl = (id: string) => root + "/modules/" + encodeURIComponent(id);
 
 export const recapApi = {
+  dictionary: () => http.get<Dictionary>(root + "/dictionary"),
+  updateDictionary: (entries:Pronunciation[],expected_version:number) =>
+    http.patch<Dictionary>(root + "/dictionary",{entries,expected_version}),
   editions: () => http.get<Edition[]>(root + "/editions"),
   types: () => http.get<ModuleTypeInfo[]>(root + "/types"),
   modules: (id: string) => http.get<RecapModule[]>(editionUrl(id) + "/modules"),
@@ -95,8 +122,8 @@ export const recapApi = {
   updateModule: (module: RecapModule, patch: Partial<ModuleInput>) =>
     http.patch(moduleUrl(module.id), { ...patch, expected_version: module.version }),
   reorder: (editionId: string, orderedIds: string[]) => http.post(editionUrl(editionId) + "/reorder", { ordered_ids: orderedIds }),
-  revisions: (editionId: string, cursor?: string) =>
-    http.get<{ revisions: Revision[]; next_cursor?: string | null }>(root + "/revisions", { query: { edition_id: editionId, cursor } }),
+  revisions: (editionId: string | undefined, cursor?: string) =>
+    http.get<{ revisions: Revision[]; next_cursor?: string | null }>(root + "/revisions", { query: { edition_id: editionId, cursor, dictionary:editionId ? undefined : "true" } }),
   rollback: (revisionId: string) => http.post(root + "/revisions/" + encodeURIComponent(revisionId) + "/rollback", {}),
   preview: (editionId: string, draft?: EditionDraft) =>
     http.post<EditionPreview>(editionUrl(editionId) + "/preview", draft ? { draft } : {}),

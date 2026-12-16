@@ -10,7 +10,7 @@ function revisionVersion(snapshot: unknown) {
   return null;
 }
 
-export default function VersionHistory({ editionId, modules, onRestore }: { editionId: string; modules: RecapModule[]; onRestore: (id: string) => void }) {
+export default function VersionHistory({ editionId, modules, onRestore }: { editionId?: string; modules: RecapModule[]; onRestore: (id: string) => void }) {
   const [rows, setRows] = useState<Revision[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export default function VersionHistory({ editionId, modules, onRestore }: { edit
   }, [editionId, cursor, retry]);
   return <section className="space-y-2 border-t pt-4"><h3 className="font-semibold">Version history</h3>
     {rows.length > 0 && <ol className="divide-y">{rows.map(row => {
-      const title = modules.find(m => m.id === row.module_id)?.title;
+      const title = !editionId ? "Dictionary" : modules.find(m => m.id === row.module_id)?.title;
       const before = revisionVersion(row.before);
       const after = revisionVersion(row.after);
       const action = row.action.replace(/_/g, " ");

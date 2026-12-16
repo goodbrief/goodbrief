@@ -8,6 +8,7 @@ import type { Feed } from "@/types/rss";
 import SettingsSectionHeader from "../SettingsSectionHeader";
 import SettingsSectionBody from "../SettingsSectionBody";
 import { Field, Toggle } from "./Fields";
+import { DictionaryEditor } from "./AudioFields";
 import EditionEditor from "./EditionEditor";
 import ModuleEditor, { CustomRules } from "./ModuleEditor";
 import Preview from "./Preview";
@@ -15,7 +16,7 @@ import VersionHistory from "./VersionHistory";
 import { changedFields } from "@/lib/changedFields";
 import { editionInput, initialModule, moduleChoices, moduleInput, typeLabel } from "./moduleDraft";
 
-type Editor = { type: "edition" | "new-edition" } | { type: "module"; row?: RecapModule; initial: ModuleInput };
+type Editor = {type:"dictionary"; initial:Awaited<ReturnType<typeof recapApi.dictionary>>} | { type: "edition" | "new-edition" } | { type: "module"; row?: RecapModule; initial: ModuleInput };
 const selectStyle = "min-h-10 w-full rounded-md border bg-background px-3 text-sm";
 
 export default function RecapSections({ feeds, onBack, onClose, mode = "all", focusEdition = "", onEditionChange }: { focusEdition?: string; mode?: "editions" | "sections" | "all"; onEditionChange?: () => void; feeds: Feed[]; onBack: () => void; onClose: () => void }) {
@@ -118,9 +119,19 @@ export default function RecapSections({ feeds, onBack, onClose, mode = "all", fo
             if (digestRunIsPending(result)) setStatus("Test recap queued.");
             else { assertDigestRunSucceeded(result); setStatus("Test recap generated."); }
           })}>Generate test recap</Button>}
+          {mode !== "sections" && <Button variant="outline" onClick={()=>void run(async()=>edit({type:"dictionary",initial:await recapApi.dictionary()}))}>Pronunciation dictionary</Button>}
           <Button variant="outline" onClick={() => showPreview()}>Preview</Button>
           <Button variant="outline" aria-expanded={history} onClick={() => setHistory(!history)}>Version history</Button>
         </div>}
+        {editor?.type === "dictionary" && <>
+          <DictionaryEditor
+            key={editor.initial.version}
+            initial={editor.initial}
+            save={(entries) => void run(() => recapApi.updateDictionary(entries, editor.initial.version), "Dictionary saved.")}
+            restore={(id) => void run(() => recapApi.rollback(id), "Dictionary restored.")}
+          />
+          <Button variant="ghost" className="justify-self-start" onClick={() => edit(null)}>Cancel</Button>
+        </>}
         {editor?.type === "edition" && <EditionEditor initial={editionInput(selected)} onCancel={() => edit(null)} onEdit={() => setPreview(null)}
           onPreview={v => previewDraft(v)} onSave={v => void run(async () => {
             await recapApi.updateEdition(selected, changedFields(editionInput(selected), v)); setSelection(v.key);

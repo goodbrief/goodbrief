@@ -17,14 +17,17 @@ vi.mock("../llmUsage.js", async importOriginal => ({ ...await importOriginal<typ
 import { geminiTtsRequest, listGeminiVoices, previewGeminiTts, synthesizeGeminiPcm } from "../ttsGemini.js";
 
 describe("TTS text and binary safety", () => {
-  it("retains tails, very long sentences, punctuation and Unicode without exceeding the bound", () => {
-    for (const text of ["One sentence. Then an unfinished tail", "a".repeat(9001), "a ".repeat(999)+"€100 中文😀", "....".repeat(3000)]) {
-      const chunks = chunkText(text, 25);
-      expect(chunks.join("")).toBe(text); expect(chunks.every(c => c.length <= 25 && c.length > 0)).toBe(true);
+  it("keeps complete sentences and refuses to slice a long clause", () => {
+    const text="One sentence. Then an unfinished tail";
+    expect(chunkText(text,25).join("")).toBe(text);
+    expect(chunkText("The U.S. deal closed. A second deal.",23)).toEqual(["The U.S. deal closed. ","A second deal."]);
+    expect(chunkText("First clause, next clause.",15)).toEqual(["First clause, ","next clause."]);
+    for (const s of ["a".repeat(9001), "a ".repeat(999)+"€100 中文😀", "....".repeat(3000)]) {
+      expect(()=>chunkText(s,25)).toThrow(TtsInputBudgetError);
     }
   });
   it("preserves currencies, numbers and non-Latin writing, removes citations and images", () => {
-    const text = markdownToSpeechText("## 📰 Markets\n- **€10.5bn** — £20; 中文 [[2]] [company](https://example.com) ![image](https://example.com/a.jpg)", "gemini");
+    const text = markdownToSpeechText("## 📰 Markets\n- **€10.5bn** — £20; 中文 [[2]] [company](https://example.com) ![image](https://example.com/a.jpg)");
     expect(text).toContain("Markets."); expect(text).toContain("€10.5bn — £20; 中文");
     expect(text).not.toMatch(/https|\[\[|📰|image/);
   });
@@ -55,7 +58,7 @@ describe("Gemini speech API and BYOK accounting", () => {
     expect(geminiTtsRequest("Hello",TTS_DEFAULTS.gemini.model,"Kore").body).toHaveProperty("contents");
   });
   it("concatenates frames, not WAV headers, and accounts for every chunk", async () => {
-    const result=await synthesizeGeminiPcm("a".repeat(4001),model,"Kore","key","alice","custom","own-gemini","Calm");
+    const result=await synthesizeGeminiPcm("Sentence. ".repeat(401),model,"Kore","key","alice","custom","own-gemini","Calm");
     expect(result).toEqual(Buffer.concat([pcm,pcm])); expect(mocks.record).toHaveBeenCalledTimes(2);
     expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({userId:"alice",keyId:"own-gemini",usage:{promptTokens:10,completionTokens:20,totalTokens:30}}));
   });

@@ -235,9 +235,9 @@ podcastRoutes.on(["GET", "HEAD"], "/audio/:digestId/:proof", async (c) => {
   const notFound = () => new Response(null, { status: 404, headers: recapAudioHeaders });
   if (!digestIdPattern.test(digestId) || !/^[0-9a-f]{64}$/.test(proof)) return notFound();
   const episode = await queryOne<{ user_id: string; audio_url: string; podcast_feed_token: string }>(
-    `SELECT d.user_id, d.audio_url, p.podcast_feed_token
-       FROM digests d JOIN profiles p ON p.user_id = d.user_id
-      WHERE d.id = $1 AND d.audio_url IS NOT NULL AND p.podcast_feed_token IS NOT NULL AND p.approved`,
+    `SELECT d.user_id, a.audio_url, p.podcast_feed_token
+       FROM recap_audio a JOIN digests d ON d.id=a.digest_id JOIN profiles p ON p.user_id = d.user_id
+      WHERE a.id = $1 AND a.audio_url IS NOT NULL AND p.podcast_feed_token IS NOT NULL AND p.approved`,
     [digestId],
   );
   if (!episode || !verifyRecapAudioProof(episode.podcast_feed_token, digestId, proof)) return notFound();
@@ -271,11 +271,11 @@ podcastRoutes.get("/:token", async (c) => {
   if (status !== "active") return c.text("Feed not found", 404, recapAudioHeaders);
 
   const episodes = await queryRows<{ id: string; digest_type: string; created_at: Date; audio_url: string;
-    audio_duration_seconds: number | null; audio_file_size: number | null; content: string | { refs?: { source?: string; title?: string }[] } }>(
-    `SELECT id, digest_type, created_at, audio_url, audio_duration_seconds, audio_file_size, content
-     FROM digests
-     WHERE user_id = $1 AND audio_url IS NOT NULL
-     ORDER BY created_at DESC
+    kind: string; duration_seconds: number | null; file_size: number | null; content: string | { refs?: { source?: string; title?: string }[] } }>(
+    `SELECT a.id, a.kind, d.digest_type, d.created_at, a.audio_url, a.duration_seconds, a.file_size, d.content
+     FROM digests d JOIN recap_audio a ON a.digest_id=d.id
+     WHERE d.user_id = $1 AND a.audio_url IS NOT NULL
+     ORDER BY d.created_at DESC, a.id
      LIMIT 50`,
     [profile.user_id],
   );
@@ -292,7 +292,7 @@ podcastRoutes.get("/:token", async (c) => {
       if (!object || !digestIdPattern.test(ep.id)) return "";
       const enclosure = publicPodcastEnclosureUrl(ep.id, recapAudioProof(token, ep.id));
       const pubDate = rfc2822(new Date(ep.created_at));
-      const title = `${digestLabel(ep.digest_type)} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone })}`;
+      const title = `${digestLabel(ep.digest_type)}${ep.kind==="discussion"?" · Discussion":""} - ${new Date(ep.created_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone })}`;
       let description: string;
       if (ep.digest_type === "youtube_episode" || ep.digest_type === "podcast_episode") {
         const content = typeof ep.content === "string" ? JSON.parse(ep.content) : ep.content;
@@ -307,10 +307,10 @@ podcastRoutes.get("/:token", async (c) => {
       return `    <item>
       <title>${escXml(title)}</title>
       <description>${escXml(description)}</description>
-      <enclosure url="${escXml(enclosure)}" length="${ep.audio_file_size || 0}" type="${recapAudioMime(object)}"/>
+      <enclosure url="${escXml(enclosure)}" length="${ep.file_size || 0}" type="${recapAudioMime(object)}"/>
       <guid isPermaLink="false">${ep.id}</guid>
       <pubDate>${pubDate}</pubDate>
-      <itunes:duration>${formatDuration(ep.audio_duration_seconds || 0)}</itunes:duration>
+      <itunes:duration>${formatDuration(ep.duration_seconds || 0)}</itunes:duration>
       <itunes:episodeType>full</itunes:episodeType>
     </item>`;
     })

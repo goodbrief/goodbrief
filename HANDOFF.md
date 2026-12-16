@@ -1,13 +1,13 @@
 # Handoff
 
-Branch `fix/recap-audio-signed-redirect` sits on `dee6b11` (#180) and addresses #181.
+Branch `feat/recap-audio-formats-184` is based on `22446e5`. Commit `01a4a67` expands the public global pronunciation seed and upgrade migration for #184 on PR #185.
 
-What changed: `GET` and `HEAD /api/podcast/audio/:digestId/:proof` in `api/src/routes/podcast.ts` now return `302` with a one-hour V4 signed Cloud Storage read URL from `signRecapAudioUrl` in `api/src/lib/recapAudioStorage.ts` (`responseType` pinned to `recapAudioMime(key)`), keeping private no-store headers on the redirect. Existing route checks stay in order before signing, signing errors return `503` with a fixed bounded warning, and the streaming/range path (`serveRecapAudioObject`, `recapAudioRange`) is removed. Feed XML, enclosure URLs, proof verification, and the `@example.com` placeholder in `podcast.ts` are unchanged. Unit and route tests cover V4 options, offline V4 signing, redirects, rejected paths without signing, signing failures, and no signed-URL logging. Architecture, deployment-settings, and changelog docs are updated.
+Custom discussion settings and pronunciation entries live in PostgreSQL. Unconfigured editions default to read-aloud only; discussion stays disabled until an owner configures a prompt and two to six hosts with voices in Settings or MCP. No edition name or schedule enables discussion automatically.
 
-Verified: API typecheck, build, non-database Vitest suites, root ESLint, markdown link check, recap module check, and outgoing privacy/secret scans pass. Database integration tests were skipped locally without PostgreSQL and need CI.
+Table `recap_pronunciations` seeds generic global currency, unit (including `bps`) and common abbreviation readings (`user_id IS NULL`) identically in `tools/db/seeds/recap-pronunciations.sql` and `tools/db/migrations/recap-audio-formats.up.sql`, overlaid with owner rows and suppressions (`currency`, `unit`, `term`, `handle`). The speech normalizer and transcript checks use only database rows with no code fallback, and account erasure preserves global defaults.
 
-Decisions: one-hour V4 TTL matches `routes/storage.ts` for ranged playback, with one redirect path and no streaming fallback.
+See `tools/db/migrations/recap-audio-formats.md` for the reversible migration. No production migration was applied.
 
-Remaining work: open the PR and run full CI. Before release, the release preparer must confirm the API runtime identity can sign URLs.
+Local typechecks, lint, unit tests, builds, startup smoke, recap contracts, docs build, link checks and privacy/secret scans passed. Cloud PostgreSQL 15 integration suites verified the global seed normalization path, migration upgrade/rollback/re-upgrade, owner overrides, account erasure, enclosures and MCP dictionary tools.
 
-This checkpoint describes code and CI state. It is not a release instruction.
+Remaining work: review, merge and operator deployment with owner-specific configuration outside this repo. Live voice quality, latency and cost remain unverified. No blockers.

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useReaderTimeZone } from "@/hooks/useReaderTimeZone";
 import { Button } from "@/components/ui/button";
 import type { EditionInput } from "@/lib/recapModulesApi";
+import { AudioFields } from "./AudioFields";
 import { Choice, TextField, Toggle } from "./Fields";
 
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -14,9 +15,37 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
   const { zone } = useReaderTimeZone();
   const change = (patch: Partial<EditionInput>) => { setValue(v => ({ ...v, ...patch })); onEdit?.(); };
   const schedule = value.schedule;
+  const draft = (): EditionInput => ({
+    ...value,
+    label: value.label.trim(),
+    ...(value.audio && {
+      audio: {
+        formats: value.audio.formats.map((format) => {
+          const hosts = format.hosts
+            .map((host) => ({
+              name: host.name.trim(),
+              role: host.role.trim(),
+              voice: host.voice.trim(),
+            }))
+            .filter((host) => format.kind !== "discussion" || format.enabled || host.name || host.role || host.voice);
+          return {
+            ...format,
+            hosts,
+            coverage_target: Number.isNaN(format.coverage_target) ? 100 : format.coverage_target,
+            section_order: format.section_order.map((name) => name.trim()).filter(Boolean),
+          };
+        }),
+        pronunciations: value.audio.pronunciations.map((entry) => ({
+          token: entry.token.trim(),
+          spoken: entry.spoken.trim(),
+          category: entry.category,
+        })),
+      },
+    }),
+  });
   return <form className="grid min-w-0 gap-3 border-y py-4" onSubmit={e => {
     e.preventDefault();
-    onSave({ ...value, label: value.label.trim() });
+    onSave(draft());
   }}>
     <h3 className="font-semibold">{initial.key ? "Edit edition" : "New edition"}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -37,8 +66,9 @@ export default function EditionEditor({ initial = newEdition, onSave, onCancel, 
     <div id={"recap-deduplicate-" + initial.key}><Toggle label="Deduplicate against recent recaps" checked={value.deduplicate} onChange={deduplicate => change({ deduplicate })} /></div>
     <Choice label="Period mode" options={["default", "since_last_run"] as const} value={value.period_mode}
       labels={{ default: "Default window", since_last_run: "Since the last scheduled run" }} onChange={period_mode => change({ period_mode })} />
+    {value.audio && <AudioFields value={value.audio} onChange={audio=>change({audio})}/>}
     <div className="flex flex-wrap gap-2"><Button type="submit">Save edition</Button>{onPreview && <Button type="button" variant="outline"
-        onClick={event => { if (event.currentTarget.form?.reportValidity()) onPreview({ ...value, label: value.label.trim() }); }}>Preview draft</Button>}
+        onClick={event => { if (event.currentTarget.form?.reportValidity()) onPreview(draft()); }}>Preview draft</Button>}
       <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button></div>
   </form>;
 }

@@ -16,7 +16,7 @@ Per-source automatic processing, media-specific models/prompts, language, episod
 
 ## From an MCP client
 
-`sync_feed` and `process_podcast_episode` for shows, or `sync_feed` with automatic video processing and `generate_episode_recap` for summarized video. Then `list_recaps`, `generate_recap_audio`. Subscribe in a player. See the [tool reference](/mcp/tools/) for arguments and permissions.
+`sync_feed` and `process_podcast_episode` for shows, or `sync_feed` with automatic video processing and `generate_episode_recap` for summarized video. Find the saved result with `list_recaps` and call `generate_recap_audio` with `recap_id` and `"kind":"read_aloud"`. Subscribe in a player. See the [tool reference](/mcp/tools/) for arguments and permissions.
 
 ## Try it
 

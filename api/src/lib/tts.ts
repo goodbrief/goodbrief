@@ -17,7 +17,15 @@ import { adapterRecaps } from "../adapters/registry.js";
  */
 import { Storage } from "@google-cloud/storage";
 import { randomUUID } from "node:crypto";
-import { boundedSpeechChunks, markdownToSpeechText, pcmToWav } from "./ttsAudio.js";
+import { boundedSpeechChunks, MAX_TTS_CHARS, TtsInputBudgetError, pcmToWav } from "./ttsAudio.js";
+import { speechNormalizer } from "../recapAudio/speech.js";
+import { discussion, normalizeTurn, orderedSections } from "../recapAudio/script.js";
+import { renderVerified } from "../recapAudio/render.js";
+import type { AudioFormat, Pronunciation } from "../recapAudio/config.js";
+import { resolvePodcastSttSelection } from "./podcastSttConfig.js";
+import { IncompleteTranscriptError, PodcastSttInputError } from "./podcastSttModels.js";
+import { transcribePodcast } from "./podcastStt.js";
+import { getModelPreference } from "./aiModels.js";
 import { synthesizeGeminiPcm } from "./ttsGemini.js";
 import { TTS_DEFAULTS, type TtsProvider, validateTtsSettings } from "./ttsConfig.js";
 export type { TtsProvider } from "./ttsConfig.js";
@@ -39,7 +47,7 @@ const storage = new Storage();
 
 /** Per-user TTS config: provider/voice from preferences.tts; the key comes
  *  strictly from the user's own api_keys — LLMKeyRequiredError otherwise. */
-async function resolveTts(userId: string): Promise<{ timeZone: string; provider: TtsProvider; voice: string; model: string; style: string; apiKey: string; keySource: KeySource; keyId: CredentialKeyId }> {
+async function resolveTts(userId: string) {
   const prefs = await getUserAIPreferences(userId);
   const t = prefs.tts || {};
   validateTtsSettings(t);
@@ -60,6 +68,7 @@ async function resolveTts(userId: string): Promise<{ timeZone: string; provider:
   }, prefs);
   return {
     provider,
+    prefs,
     timeZone: userTimeZone(prefs, scheduleTimeZone),
     voice: t.voice || TTS_DEFAULTS[provider].voice,
     model: t.model || TTS_DEFAULTS[provider].model,
@@ -79,7 +88,7 @@ export function spokenIntro(digestType: string, createdAt: Date, timeZone = sche
     youtube_episode: "YouTube episode briefing",
     podcast_episode: "podcast episode briefing",
   };
-  const label = typeLabels[digestType] || `${digestType} recap`;
+  const label = typeLabels[digestType] || `${digestType.replace(/[_-]/g," ")} recap`;
   const dateStr = createdAt.toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
@@ -107,7 +116,7 @@ async function synthesizeXai(
     });
     try {
       const res = await callLLMWithRetry(XAI_TTS_URL, {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(180_000),
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           text: chunk,
@@ -116,7 +125,7 @@ async function synthesizeXai(
           output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 128000 },
         }),
       });
-      if (!res.ok) throw new Error(`xAI TTS error: ${res.status} ${await res.text()}`);
+      if (!res.ok) { await res.body?.cancel(); throw new Error(`xAI TTS error: ${res.status}`); }
       buffers.push(Buffer.from(await res.arrayBuffer()));
       await recordLLMUsage({
         userId, feature: "podcast-tts", model, provider: "xai", keySource, keyId,
@@ -145,7 +154,7 @@ async function synthesizeOpenRouterPcm(
     });
     try {
       const res = await callLLMWithRetry(OPENROUTER_CHAT_URL, {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(180_000),
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
@@ -158,7 +167,7 @@ async function synthesizeOpenRouterPcm(
           ],
         }),
       });
-      if (!res.ok || !res.body) throw new Error(`OpenRouter TTS error: ${res.status} ${await res.text()}`);
+      if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(`OpenRouter TTS error: ${res.status}`); }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -192,52 +201,99 @@ async function synthesizeOpenRouterPcm(
   return Buffer.concat(buffers);
 }
 
-/**
- * Generate podcast audio for a digest and upload to GCS.
- * Returns metadata for storing in the digests table.
- */
-export async function generateDigestAudio(
-  digestId: string,
-  userId: string,
-  digestType: string,
-  markdownText: string,
-  createdAt: Date,
-): Promise<{ audioUrl: string; durationSeconds: number; fileSize: number }> {
-  const bucket = storage.bucket(storageBuckets.audio());
-  const cfg = await resolveTts(userId);
-  const intro = spokenIntro(digestType, createdAt, cfg.timeZone);
-  const body = markdownToSpeechText(markdownText, cfg.provider);
-  const fullText = cfg.provider === "xai" ? `${intro} [long-pause] ${body}` : `${intro}\n\n${body}`;
-  // Validate overall narration length and chunk cap before any paid provider call.
-  boundedSpeechChunks(fullText, cfg.provider === "xai" ? MAX_CHARS_XAI : MAX_CHARS_PCM);
-
-  let audioBuffer: Buffer;
-  let ext: "mp3" | "wav";
-  let contentType: string;
-  let durationSeconds: number;
-
-  // Guard EVERY provider, not just the metered ones: xAI TTS is the auto-picked
-  // default when an xai key exists and is the priciest feature per character.
-  // xAI returns no token counts, so it is recorded as a zero-token paid call;
-  // the request cap and tripwire still apply per chunk.
-  const ttsKeySource = cfg.keySource;
-  if (cfg.provider === "xai") {
-    audioBuffer = await synthesizeXai(
-      fullText, cfg.voice, cfg.apiKey, userId, cfg.model, ttsKeySource, cfg.keyId,
-    );
-    ext = "mp3";
-    contentType = "audio/mpeg";
-    durationSeconds = Math.round(audioBuffer.length / 16000); // 128kbps → 16KB/s
-  } else {
-    const keySource = ttsKeySource;
-    const pcm = cfg.provider === "gemini"
-      ? await synthesizeGeminiPcm(fullText, cfg.model, cfg.voice, cfg.apiKey, userId, keySource, cfg.keyId, cfg.style)
-      : await synthesizeOpenRouterPcm(fullText, cfg.model, cfg.voice, cfg.apiKey, userId, keySource, cfg.keyId);
-    durationSeconds = Math.round(pcm.length / (PCM_RATE * 2));
-    audioBuffer = pcmToWav(pcm);
-    ext = "wav";
-    contentType = "audio/wav";
+/** No object exists until every voice turn has passed the same verification gate. */
+export async function generateEpisode(opts: {
+  digestId: string;
+  userId: string;
+  digestType: string;
+  markdown: string;
+  createdAt: Date;
+  format: AudioFormat;
+  dictionary: Pronunciation[];
+  overrides: Pronunciation[];
+  scriptModel?: string;
+  checkLease: () => Promise<void>;
+}) {
+  const { digestId, userId, format } = opts;
+  if (opts.markdown.length > MAX_TTS_CHARS) {
+    throw new TtsInputBudgetError("recap exceeds the speech input limit.");
   }
+  const cfg = await resolveTts(userId);
+  const normalize = speechNormalizer(opts.dictionary, opts.overrides);
+  const sections = orderedSections(opts.markdown, format.section_order);
+  if (!sections.length) {
+    throw new TtsInputBudgetError("recap contains no speakable text.");
+  }
+  const stt = resolvePodcastSttSelection(cfg.prefs);
+  const turns =
+    format.kind === "discussion"
+      ? await discussion(
+          userId,
+          opts.scriptModel || getModelPreference(cfg.prefs, "digest"),
+          sections,
+          format,
+          normalize,
+          opts.checkLease,
+        )
+      : [
+          {
+            speaker: format.hosts[0].name,
+            text: normalizeTurn(
+              [spokenIntro(opts.digestType, opts.createdAt, cfg.timeZone), ...sections.flatMap((s) => [s.heading, ...s.items])].join(" "),
+              normalize,
+              1,
+            ),
+          },
+        ];
+  const mp3 = cfg.provider === "xai";
+  const ext = mp3 ? "mp3" : "wav";
+  const contentType = mp3 ? "audio/mpeg" : "audio/wav";
+  const style = (format.kind === "read_aloud" && format.prompt) || cfg.style;
+  if (style) validateTtsSettings({ provider: cfg.provider, model: cfg.model, style });
+  const frames = await renderVerified(
+    turns.map((turn) => ({
+      text: turn.text,
+      voice: format.hosts.find((host) => host.name === turn.speaker)!.voice || cfg.voice,
+    })),
+    normalize,
+    {
+      async synthesize(text, voice) {
+        await opts.checkLease();
+        if (mp3) return synthesizeXai(text, voice, cfg.apiKey, userId, cfg.model, cfg.keySource, cfg.keyId);
+        if (cfg.provider === "gemini") {
+          return synthesizeGeminiPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId, style);
+        }
+        return synthesizeOpenRouterPcm(text, cfg.model, voice, cfg.apiKey, userId, cfg.keySource, cfg.keyId);
+      },
+      async transcribe(audio) {
+        await opts.checkLease();
+        try {
+          const result = await transcribePodcast({
+            userId,
+            provider: stt.provider,
+            model: stt.model,
+            audioBytes: mp3 ? audio : pcmToWav(audio),
+            audioMimeType: contentType,
+            durationSeconds: audio.length / (mp3 ? 16000 : PCM_RATE * 2),
+          });
+          return result.text;
+        } catch (error) {
+          if (
+            error instanceof PodcastSttInputError ||
+            error instanceof IncompleteTranscriptError ||
+            error instanceof SyntaxError
+          ) {
+            return "";
+          }
+          throw error;
+        }
+      },
+    },
+  );
+  await opts.checkLease();
+  const audioBuffer = mp3 ? frames : pcmToWav(frames);
+  const durationSeconds = Math.round(frames.length / (mp3 ? 16000 : PCM_RATE * 2));
+  const bucket = storage.bucket(storageBuckets.audio());
 
   // A superseded request must never overwrite the bytes of a newer saved episode.
   const gcsPath = `${userId}/${digestId}-${randomUUID()}.${ext}`;

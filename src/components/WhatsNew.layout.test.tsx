@@ -9,7 +9,7 @@ vi.mock("@/lib/preferencesApi",()=>({saveUserPreferences:vi.fn().mockResolvedVal
 vi.mock("@/lib/recapAudio",()=>({reconcileRecapAudio:vi.fn()}));
 vi.mock("@/hooks/use-toast",()=>({useToast:()=>({toast:mocks.toast})}));
 import WhatsNew from "./WhatsNew";
-const row={id:"brief",digest_type:"morning",created_at:"2026-11-06T06:00:00Z",read_at:"2026-11-06T07:00:00Z",article_count:3,content:JSON.stringify({text:"## Heading\nOne\nTwo\nThree\nOnly in full report",refs:[]})};
+const row={audio:[{kind:"read_aloud",ready:false,in_progress:false}],id:"brief",digest_type:"morning",created_at:"2026-11-06T06:00:00Z",read_at:"2026-11-06T07:00:00Z",article_count:3,content:JSON.stringify({text:"## Heading\nOne\nTwo\nThree\nOnly in full report",refs:[]})};
 const open=(url="/?view=whatsnew")=>render(<MemoryRouter initialEntries={[url]}><AppRouteProvider><WhatsNew/></AppRouteProvider></MemoryRouter>);
 beforeEach(()=>{vi.clearAllMocks();mocks.patch.mockReset();mocks.get.mockResolvedValue([row]);mocks.post.mockResolvedValue({results:[{status:"ok"}]});vi.stubGlobal("IntersectionObserver",class{observe(){}disconnect(){}});});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
@@ -114,7 +114,7 @@ describe("What's New feed layout",()=>{
     fireEvent.click(title);
     expect(screen.getByText("Only in full report")).toBeInTheDocument();
     expect(title).toHaveAttribute("aria-expanded","true");
-    expect(screen.getByRole("button",{name:"Generate podcast episode"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Generate read-aloud episode"})).toBeInTheDocument();
   });
   it("requests filtered pages from the server and discards a late previous filter",async()=>{
     let resolve!:(rows: (typeof row & { custom_prompt?: string })[])=>void;

@@ -49,8 +49,7 @@ import {
   renderEmailMarkdownLine,
   safeExternalUrl,
 } from "../lib/html.js";
-import { TtsInputBudgetError } from "../lib/ttsAudio.js";
-import { TtsValidationError } from "../lib/ttsConfig.js";
+import { audioConfigSql, audioStatusSql, generateRecording, withAudioStatus } from "../recapAudio/episodes.js";
 import {
   weatherEmailHtml, stocksEmailHtml, stocksPlainText,
 } from "../lib/weather-stocks.js";
@@ -1243,112 +1242,22 @@ digestsRoutes.post("/youtube-recap", requireAuth, async (c) => {
 
 /* ─── On-demand podcast audio generation ─────────────────────────────────── */
 
-// Longer than Cloud Run's 30-minute request window; never steal a live TTS job.
-const AUDIO_LEASE_SECONDS = 31 * 60;
-
 digestsRoutes.post("/:id/generate-audio", requireAuth, async (c) => {
-  const userId = c.get("userId");
-  const digestId = c.req.param("id");
-  let lease: string | null = null;
   c.header("Cache-Control", "private, no-store");
-
+  const body=await c.req.json().catch(()=>null);
+  if(!body || Object.keys(body).length!==1 || !["read_aloud","discussion"].includes(body.kind))
+    return c.json({error:"Choose an audio format."},400);
   try {
-    const digest = await queryOne(
-      `SELECT id, user_id, digest_type, content, audio_url, audio_duration_seconds, audio_file_size, audio_generation_started_at, created_at
-       FROM digests WHERE id = $1 AND user_id = $2`,
-      [digestId, userId],
-    );
-    if (!digest) return c.json({ error: "Digest not found" }, 404);
-
-    // Idempotent — return existing audio if already generated
-    if (digest.audio_url) {
-      return c.json({
-        audio_url: digest.audio_url,
-        duration_seconds: digest.audio_duration_seconds,
-        file_size: digest.audio_file_size,
-        already_existed: true,
-      });
-    }
-
-    // Atomic lock claim: only one concurrent generation per digest.
-    // Keep the exact PostgreSQL timestamp as the fencing token (JS Date loses precision).
-    const lockResult = await queryOne(
-      `UPDATE digests
-         SET audio_generation_started_at = NOW()
-       WHERE id = $1 AND user_id = $2
-         AND audio_url IS NULL
-         AND (audio_generation_started_at IS NULL OR audio_generation_started_at < NOW() - INTERVAL '${AUDIO_LEASE_SECONDS} seconds')
-       RETURNING audio_generation_started_at::text AS lease`,
-      [digestId, userId],
-    );
-    if (!lockResult) {
-      // Another request is generating right now.
-      return c.json({
-        error: "Episode is already being generated. Long recaps can take several minutes.",
-        in_progress: true,
-      }, 409);
-    }
-    lease = lockResult.lease;
-
-    // Ensure user has a podcast feed token (so the new episode is actually reachable)
-    await query(
-      `UPDATE profiles SET podcast_feed_token = COALESCE(podcast_feed_token, gen_random_uuid()::text)
-       WHERE user_id = $1`,
-      [userId],
-    );
-
-    // Extract the text content from the JSON payload
-    let contentText: string;
-    try {
-      const parsed = typeof digest.content === "string" ? JSON.parse(digest.content) : digest.content;
-      contentText = parsed?.text || (typeof digest.content === "string" ? digest.content : "");
-    } catch {
-      contentText = typeof digest.content === "string" ? digest.content : "";
-    }
-    if (!contentText.trim()) return c.json({ error: "Digest has no content" }, 400);
-
-    const { generateDigestAudio } = await import("../lib/tts.js");
-    const audio = await generateDigestAudio(
-      digestId, userId, digest.digest_type, contentText, new Date(digest.created_at),
-    );
-    const saved = await queryOne(
-      `UPDATE digests SET audio_url = $1, audio_duration_seconds = $2, audio_file_size = $3, audio_generation_started_at = NULL
-       WHERE id = $4 AND user_id = $5 AND audio_generation_started_at = $6::timestamptz
-       RETURNING id`,
-      [audio.audioUrl, audio.durationSeconds, audio.fileSize, digestId, userId, lease],
-    );
-    if (!saved) return c.json({ error: "Audio status changed; refresh to check the saved episode.", in_progress: true }, 409);
-    return c.json({
-      audio_url: audio.audioUrl,
-      duration_seconds: audio.durationSeconds,
-      file_size: audio.fileSize,
-      already_existed: false,
-    });
-  } catch (e: unknown) {
-    console.error("generate-audio error:", e);
-    if (e instanceof TtsInputBudgetError || e instanceof TtsValidationError) {
-      return c.json({ error: e.message, generation_failed: true }, 400);
-    }
-    await logError("generate-audio", e);
-    return c.json({ error: (e as Error).message || "Failed to generate podcast episode", generation_failed: true }, 500);
-  } finally {
-    // Includes empty content and failures. A late request cannot release a newer lease.
-    if (lease) await query(
-      `UPDATE digests SET audio_generation_started_at = NULL
-       WHERE id = $1 AND user_id = $2 AND audio_generation_started_at = $3::timestamptz`,
-      [digestId, userId, lease],
-    ).catch(() => {});
+    const {body:result,status}=await generateRecording(c.get("userId"),c.req.param("id"),body.kind);
+    return c.json(result,status);
+  } catch {
+    return c.json({error:"Could not confirm saved audio status."},500);
   }
 });
 
-/* ─── Typed list/read endpoints (replace the /api/db proxy reads) ────────── */
-
-// Exactly the columns the frontend consumes (WhatsNew mapRow + ArticleList
-// banner check + audio status). Expose a derived boolean, never the internal lease.
 const DIGEST_COLUMNS =
-  `id, digest_type, content, period_start, period_end, article_count, custom_prompt, audio_url, created_at, read_at, is_test,
-   (audio_url IS NULL AND audio_generation_started_at IS NOT NULL
-     AND audio_generation_started_at >= NOW() - INTERVAL '${AUDIO_LEASE_SECONDS} seconds') AS audio_generation_in_progress`;
+  `id, digest_type, content, period_start, period_end, article_count, custom_prompt, created_at, read_at, is_test,
+   ${audioConfigSql}, ${audioStatusSql}`;
 
 // Explicit read state is independent from visiting the feed or dismissing its banner.
 digestsRoutes.patch("/:id/read", requireAuth, async (c) => {
@@ -1407,15 +1316,14 @@ digestsRoutes.get("/", requireAuth, async (c) => {
        LIMIT $${params.length}`,
       params,
     );
-    return c.json(rows);
+    return c.json(rows.map(withAudioStatus));
   } catch (err: unknown) {
     console.error("GET /digests error:", err);
     return c.json({ error: "An unexpected error occurred." }, 500);
   }
 });
 
-// Single digest (WhatsNew polls this for audio_url after a 409 on
-// generate-audio). MUST be registered after every named GET route above
+// Single digest, including each format’s status. MUST be registered after every named GET route above
 // (/prompt-defaults, /ai-settings-defaults) so it doesn't shadow them.
 digestsRoutes.get("/:id", requireAuth, async (c) => {
   c.header("Cache-Control", "private, no-store");
@@ -1427,7 +1335,7 @@ digestsRoutes.get("/:id", requireAuth, async (c) => {
       [digestId, userId],
     );
     if (!row) return c.json({ error: "Digest not found" }, 404);
-    return c.json(row);
+    return c.json(withAudioStatus(row));
   } catch (err: unknown) {
     console.error("GET /digests/:id error:", err);
     return c.json({ error: "An unexpected error occurred." }, 500);

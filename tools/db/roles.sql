@@ -74,6 +74,7 @@ GRANT USAGE ON SCHEMA public TO :"runtime_role";
 
 \if :empty_schema
   \ir ../dev/schema.sql
+  \ir seeds/recap-pronunciations.sql
 \endif
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, :"runtime_role";

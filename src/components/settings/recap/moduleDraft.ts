@@ -33,8 +33,8 @@ export function moduleInput(row: RecapModule): ModuleInput {
   return { key, title, emoji, kind, renderer, enabled, inputs, placement, prompt_snippet, always_include, custom_ref, widget_config, image_selector };
 }
 export function editionInput(row: Edition): EditionInput {
-  const { key, label, enabled, schedule, email_enabled, period_mode, deduplicate, model } = row;
-  return { key, label, enabled, schedule, email_enabled, period_mode, deduplicate, model };
+  const { key, label, enabled, schedule, email_enabled, period_mode, deduplicate, model, audio } = row;
+  return { key, label, enabled, schedule, email_enabled, period_mode, deduplicate, model, audio };
 }
 export function moduleProblem(input: ModuleInput) {
   if (!input.title.trim()) return "Enter a section title.";

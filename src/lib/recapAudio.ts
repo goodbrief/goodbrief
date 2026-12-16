@@ -1,11 +1,13 @@
 import { ApiError, http } from "@/lib/http";
 
 export interface RecapAudioStatus {
-  audio_url?: string | null;
-  audio_generation_in_progress?: boolean;
+  kind: "read_aloud" | "discussion";
+  ready: boolean;
+  in_progress: boolean;
+  failure?: string;
 }
 export type RecapAudioOutcome =
-  | { state: "ready"; audioUrl: string }
+  | { state: "ready" }
   | { state: "failed"; message: string }
   | { state: "idle" | "unconfirmed" };
 
@@ -25,16 +27,16 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
  * never a second paid generation. Persisted audio always wins over response errors. */
 export async function reconcileRecapAudio(
   id: string,
-  options: { start: boolean; signal: AbortSignal },
+  options: { kind: RecapAudioStatus["kind"]; start: boolean; signal: AbortSignal },
 ): Promise<RecapAudioOutcome> {
   const path = `/api/digests/${encodeURIComponent(id)}`;
   let confirmedError: string | null = null;
   let uncertain = false;
   if (options.start && !options.signal.aborted) {
     try {
-      const result = await http.post<RecapAudioStatus>(`${path}/generate-audio`, undefined, { timeoutMs: 90_000, retry: false });
+      const result = await http.post<RecapAudioStatus>(`${path}/generate-audio`, {kind: options.kind}, { timeoutMs: 90_000, retry: false });
       if (options.signal.aborted) return { state: "unconfirmed" };
-      if (typeof result?.audio_url === "string" && result.audio_url) return { state: "ready", audioUrl: result.audio_url };
+      if (result?.kind === options.kind && result.ready === true) return { state: "ready" };
       uncertain = true; // A malformed/empty success response does not prove success or failure.
     } catch (error) {
       if (error instanceof ApiError) {
@@ -55,12 +57,15 @@ export async function reconcileRecapAudio(
       continue;
     }
     try {
-      const status = await http.get<RecapAudioStatus>(path, { timeoutMs: 15_000, retry: false });
+      const row = await http.get<{audio:RecapAudioStatus[]}>(path, { timeoutMs: 15_000, retry: false });
       if (options.signal.aborted) return { state: "unconfirmed" };
-      if (status?.audio_url) return { state: "ready", audioUrl: status.audio_url };
-      if (typeof status?.audio_generation_in_progress !== "boolean") return { state: "unconfirmed" };
+      const status = row?.audio?.find(item => item.kind === options.kind);
+      if (status?.ready) return { state: "ready" };
+      if (!status && confirmedError) return {state:"failed", message:confirmedError};
+      if (typeof status?.in_progress !== "boolean") return { state: "unconfirmed" };
       failedReads = 0;
-      if (!status.audio_generation_in_progress) {
+      if (!status.in_progress) {
+        if (status.failure) return {state:"failed",message:status.failure};
         if (confirmedError) return { state: "failed", message: confirmedError };
         // A lost POST may not have reached the server yet. Never turn that uncertainty
         // into a failed-generation assertion (or an automatic paid retry).
