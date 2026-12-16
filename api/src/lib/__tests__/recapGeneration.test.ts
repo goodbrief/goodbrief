@@ -4,11 +4,13 @@ vi.mock("../llm.js", () => ({ callLLM: vi.fn(async () => ({ text: "Recap" })) })
 import { callLLM } from "../llm.js";
 import { queryOne } from "../db.js";
 import { callRecapModel, publishRecap, RECAP_MODEL_MS, RECAP_WORK_MS, RECAP_LEASE_MS } from "../recapGeneration.js";
+import { discussionCallTimeoutMs } from "../../recapAudio/script.js";
 import { STORY_HTTP_TIMEOUT_MS } from "../storyLLMTransport.js";
 import {
   recapAudioLeaseMs,
   recapModelBudget,
   RECAP_AUDIO_LEASE_MS,
+  RECAP_AUDIO_REVIEW_RESERVE_MS,
   RECAP_AUDIO_SPEECH_RESERVE_MS,
   RECAP_REASONING_MODEL_MS,
   RECAP_BACKGROUND_WORK_MS,
@@ -24,7 +26,10 @@ describe("bounded recap execution", () => {
     expect(recapModelBudget('gemini-4-argon','recap-audio-grounding')).toBe(RECAP_REASONING_MODEL_MS);
     expect(recapModelBudget('gemini-3.8-flash','recap-audio-script')).toBe(RECAP_MODEL_MS);
     expect(recapModelBudget('gemini-4-neon','recap-prefilter')).toBe(RECAP_MODEL_MS);
-    expect(RECAP_REASONING_MODEL_MS + RECAP_AUDIO_SPEECH_RESERVE_MS).toBeLessThanOrEqual(RECAP_BACKGROUND_WORK_MS);
+    const reservesMs = RECAP_AUDIO_SPEECH_RESERVE_MS + RECAP_AUDIO_REVIEW_RESERVE_MS;
+    const firstScriptMs = discussionCallTimeoutMs("gemini-4-neon", "recap-audio-script", RECAP_BACKGROUND_WORK_MS, true, 0);
+    expect(firstScriptMs).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(firstScriptMs + reservesMs).toBeLessThanOrEqual(RECAP_BACKGROUND_WORK_MS);
     expect(RECAP_REASONING_MODEL_MS).toBeLessThan(RECAP_BACKGROUND_WORK_MS);
     expect(RECAP_BACKGROUND_WORK_MS).toBeLessThan(RECAP_BACKGROUND_LEASE_MS);
     expect(RECAP_BACKGROUND_LEASE_MS).toBeLessThan(RECAP_JOB_MS);

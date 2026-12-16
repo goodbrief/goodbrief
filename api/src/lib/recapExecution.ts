@@ -7,7 +7,10 @@ export const RECAP_JOB_MS = 80 * 60_000;
 export const RECAP_WORK_MS = 25 * 60_000;
 export const RECAP_LEASE_MS = 28 * 60_000;
 export const RECAP_AUDIO_LEASE_MS = 31 * 60_000;
-export const RECAP_AUDIO_SPEECH_RESERVE_MS = 10 * 60_000;
+// 40 sequential 4,000-character chunks × ~30–40 s for synthesis and verification ≈ 20–27 min before retries.
+export const RECAP_AUDIO_SPEECH_RESERVE_MS = 25 * 60_000;
+export const RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS = 10 * 60_000;
+export const RECAP_AUDIO_REVIEW_RESERVE_MS = 10 * 60_000;
 const RECAP_REASONING_FEATURES = new Set(["recap", "recap-audio-script", "recap-audio-grounding"]);
 export function recapAudioLeaseMs(kind: "read_aloud" | "discussion"): number {
   return kind === "discussion" ? RECAP_BACKGROUND_LEASE_MS : RECAP_AUDIO_LEASE_MS;

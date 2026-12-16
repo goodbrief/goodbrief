@@ -2,6 +2,8 @@ import { isEmailMarkdownHeading } from "../lib/html.js";
 import { fenceUntrustedData, withUntrustedSystemRule } from "../lib/promptFence.js";
 import { callLLM, type LLMRequest } from "../lib/llm.js";
 import {
+  RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS,
+  RECAP_AUDIO_REVIEW_RESERVE_MS,
   RECAP_AUDIO_SPEECH_RESERVE_MS,
   RECAP_BACKGROUND_WORK_MS,
   RECAP_MODEL_MS,
@@ -134,7 +136,10 @@ export function discussionCallTimeoutMs(
   if (totalRemainingMs <= 0) {
     reject("exceeded its generation time budget.");
   }
-  const remainingBeforeReserveMs = totalRemainingMs - RECAP_AUDIO_SPEECH_RESERVE_MS;
+  const speechReserveMs =
+    modelBudgetMs > RECAP_MODEL_MS ? RECAP_AUDIO_SPEECH_RESERVE_MS : RECAP_AUDIO_REQUEST_SPEECH_RESERVE_MS;
+  const reviewReserveMs = feature === "recap-audio-script" ? RECAP_AUDIO_REVIEW_RESERVE_MS : 0;
+  const remainingBeforeReserveMs = totalRemainingMs - speechReserveMs - reviewReserveMs;
   if (remainingBeforeReserveMs <= 0) {
     if (isFirstScriptCall) {
       return Math.min(modelBudgetMs, Math.min(totalRemainingMs, MIN_FIRST_SCRIPT_TIMEOUT_MS));

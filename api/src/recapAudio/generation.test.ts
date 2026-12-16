@@ -8,7 +8,7 @@ import {
   RECAP_AUDIO_SPEECH_RESERVE_MS,
   RECAP_BACKGROUND_WORK_MS,
   RECAP_MODEL_MS,
-  RECAP_REASONING_MODEL_MS,
+  RECAP_WORK_MS,
 } from "../lib/recapExecution.js";
 import { MAX_TTS_CHUNKS, TtsInputBudgetError } from "../lib/ttsAudio.js";
 import { PodcastSttInputError } from "../lib/podcastSttModels.js";
@@ -86,7 +86,9 @@ describe("shared episode generation with offline providers", () => {
       prompt: "Ask about terms.",
       hosts: panel.hosts.map((h, i) => ({ ...h, voice: "Voice" + i })),
     };
-    const result = await generateEpisode({ ...request, format, scriptModel: "fixture/model" });
+    const result = await generateEpisode({
+      ...request, format, scriptModel: "fixture/model", deadlineMs: Date.now() + RECAP_WORK_MS,
+    });
     const [scriptCall] = fake.script.mock.calls[0];
     const [groundingCall] = fake.script.mock.calls[1];
     expect(scriptCall).toMatchObject({
@@ -96,13 +98,15 @@ describe("shared episode generation with offline providers", () => {
       useProviderOutputLimit: true,
       longRunning: true,
       maxRetries: 0,
-      generationTimeoutMs: RECAP_MODEL_MS,
       system: expect.stringContaining(format.prompt),
     });
+    expect(scriptCall.generationTimeoutMs).toBeGreaterThan(0);
+    expect(scriptCall.generationTimeoutMs).toBeLessThanOrEqual(5 * 60_000);
     expect(scriptCall.maxTokens).toBeUndefined();
     expect(groundingCall).toMatchObject({
       model: "fixture/model",
       feature: "recap-audio-grounding",
+      generationTimeoutMs: RECAP_MODEL_MS,
       credentialPolicy: "user-only",
       useProviderOutputLimit: true,
       longRunning: true,
@@ -136,15 +140,19 @@ describe("shared episode generation with offline providers", () => {
     expect(scriptCall.maxTokens).toBeUndefined();
     expect(scriptCall.useProviderOutputLimit).toBe(true);
     expect(scriptCall.longRunning).toBe(true);
-    expect(scriptCall.generationTimeoutMs).toBeGreaterThanOrEqual(RECAP_REASONING_MODEL_MS - 5_000);
-    expect(scriptCall.generationTimeoutMs).toBeLessThanOrEqual(RECAP_REASONING_MODEL_MS);
-    expect(groundingCall.generationTimeoutMs).toBeGreaterThanOrEqual(RECAP_REASONING_MODEL_MS - 5_000);
-    expect(groundingCall.generationTimeoutMs).toBeLessThanOrEqual(RECAP_REASONING_MODEL_MS);
+    expect(scriptCall.generationTimeoutMs).toBeGreaterThanOrEqual(35 * 60_000 - 5_000);
+    expect(scriptCall.generationTimeoutMs).toBeLessThanOrEqual(35 * 60_000);
+    expect(groundingCall.generationTimeoutMs).toBeGreaterThanOrEqual(45 * 60_000 - 5_000);
+    expect(groundingCall.generationTimeoutMs).toBeLessThanOrEqual(45 * 60_000);
 
     // Tighter deadline shrinks subsequent calls while preserving the speech reserve and the 180 s first-call floor.
     expect(
       discussionCallTimeoutMs("gemini-4-neon", "recap-audio-script", now + 40 * 60_000, false, now),
-    ).toBe(40 * 60_000 - RECAP_AUDIO_SPEECH_RESERVE_MS);
+    ).toBe(5 * 60_000);
+    // Even a script that uses all 35 minutes leaves the full grounding review.
+    expect(
+      discussionCallTimeoutMs("gemini-4-neon", "recap-audio-grounding", now + RECAP_BACKGROUND_WORK_MS, false, now + 35 * 60_000),
+    ).toBe(10 * 60_000);
     expect(
       discussionCallTimeoutMs("gemini-3.8-flash", "recap-audio-script", now + 11 * 60_000, true, now),
     ).toBe(180_000);
