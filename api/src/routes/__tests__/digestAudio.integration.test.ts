@@ -24,6 +24,7 @@ vi.mock("../../middleware/auth.js", () => ({ requireAuth: async (c: Context, nex
 import { digestsRoutes } from "../digests.js";
 import { readRecapStatus } from "../../lib/recapStatus.js";
 import { RECAP_BACKGROUND_WORK_MS } from "../../lib/recapExecution.js";
+import { audioStatusSql } from "../../recapAudio/episodes.js";
 import { runRecapJob } from "../../scripts/runRecapJob.js";
 const app = new Hono().route("/digests", digestsRoutes);
 const digestId = "00000000-0000-4000-8000-000000000010";
@@ -56,11 +57,42 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
     expect((await app.request(`/digests/${digestId}`, { headers: { Authorization: "bob" } })).status).toBe(404);
     expect(state.generate).not.toHaveBeenCalled();
   });
+  it.each([["read_aloud", 31], ["discussion", 75]] as const)(
+    "reports a stopped %s only after the inclusive lease boundary", async (kind, minutes) => {
+      const db = await state.pool.connect();
+      try {
+        // PostgreSQL now() stays fixed inside one transaction, down to the microsecond.
+        await db.query("BEGIN");
+        await db.query("INSERT INTO recap_audio(digest_id, kind) VALUES ($1, $2)", [digestId, kind]);
+        const status = async () => (await db.query(`SELECT ${audioStatusSql} FROM digests WHERE id = $1`, [digestId])).rows[0].recordings[0];
+        expect(await status()).toEqual({ kind, ready: false, in_progress: false, failure: null });
+        for (const offset of [1, 0, -1]) {
+          await db.query(`UPDATE recap_audio SET started_at = now() - $1 * interval '1 minute'
+            + $2 * interval '1 microsecond'`, [minutes, offset]);
+          expect(await status()).toEqual({
+            kind, ready: false, in_progress: offset >= 0,
+            failure: offset < 0 ? "Audio generation stopped. Please try again." : null,
+          });
+        }
+        expect((await db.query("SELECT failure FROM recap_audio")).rows[0].failure).toBeNull();
+        await db.query("UPDATE recap_audio SET failure = 'Saved failure'");
+        expect((await status()).failure).toBe("Saved failure");
+        await db.query("UPDATE recap_audio SET failure = NULL, audio_url = 'stored.wav'");
+        expect(await status()).toEqual({ kind, ready: true, in_progress: false, failure: null });
+      } finally {
+        await db.query("ROLLBACK");
+        db.release();
+      }
+    },
+  );
   it("protects a long-running lease and recovers a stale one", async () => {
     await state.pool.query("INSERT INTO recap_audio(digest_id,kind,started_at) SELECT id,'read_aloud',NOW()-INTERVAL '10 minutes' FROM digests");
     expect((await post()).status).toBe(409);
     expect(state.generate).not.toHaveBeenCalled();
     await state.pool.query("UPDATE recap_audio SET started_at=NOW()-INTERVAL '32 minutes'");
+    expect(await (await app.request(`/digests/${digestId}`)).json()).toMatchObject({
+      audio: [{ kind: "read_aloud", in_progress: false, failure: "Audio generation stopped. Please try again." }],
+    });
     expect((await post()).status).toBe(200);
     expect(state.generate).toHaveBeenCalledTimes(1);
   });
@@ -196,6 +228,10 @@ describe.skipIf(!url)("audio leases against disposable PostgreSQL", () => {
       [jobLease.type],
     );
     await state.pool.query("UPDATE recap_audio SET started_at = NOW() - INTERVAL '76 minutes' WHERE kind = 'discussion'");
+    const stale = await (await app.request(`/digests/${digestId}`)).json();
+    expect(stale.audio).toContainEqual({
+      kind: "discussion", ready: false, in_progress: false, failure: "Audio generation stopped. Please try again.",
+    });
     await expect(runRecapJob()).rejects.toThrow("Recap audio execution did not complete");
     expect(state.generate).not.toHaveBeenCalled();
     expect((await state.pool.query("SELECT audio_url FROM recap_audio WHERE kind = 'discussion'")).rows[0].audio_url).toBeNull();

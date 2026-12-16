@@ -106,15 +106,21 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await result).toEqual({ state: "ready" });
   });
-  it("bounds the entire watch without declaring failure", async () => {
-    fetchMock.mockResolvedValue(response({audio:[{kind:"read_aloud",in_progress:true}]}));
-    // Return a fresh response because its body can only be consumed once.
-    fetchMock.mockImplementation(async () => response({audio:[{kind:"read_aloud",in_progress:true}]}));
-    const result = run(false);
-    await vi.advanceTimersByTimeAsync(31 * 60_000);
-    expect(await result).toEqual({ state: "unconfirmed" });
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(186);
-  });
+  it.each([["read_aloud", 31, 25], ["discussion", 75, 70]] as const)(
+    "observes a renewed %s lease through expiry without replaying generation", async (kind, lease, work) => {
+      const started = Date.now();
+      const expires = started + (lease + work) * 60_000;
+      const failure = "Audio generation stopped. Please try again.";
+      fetchMock.mockImplementation(async () => {
+        const live = Date.now() <= expires;
+        return response({ audio: [{ kind, ready: false, in_progress: live, failure: live ? null : failure }] });
+      });
+      const result = reconcileRecapAudio("recap", { kind, start: false, signal: controller.signal });
+      await vi.advanceTimersByTimeAsync(expires - started + 10_000);
+      expect(await result).toEqual({ state: "failed", message: failure });
+      expect(fetchMock.mock.calls.every(([, opts]) => opts.method === "GET")).toBe(true);
+    },
+  );
   it("watches queued background discussions through the 75-minute background lease window", async () => {
     fetchMock.mockResolvedValueOnce(response({ kind: "discussion", ready: false, in_progress: true, queued: true }, 202));
     let polls = 0;
@@ -128,13 +134,12 @@ describe("recap audio reconciliation through the real HTTP client", () => {
     expect(await result).toEqual({ state: "ready" });
     expect(fetchMock.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
   });
-  it("bounds a stuck discussion watch cleanly at 75 minutes without declaring failure", async () => {
+  it("bounds a persistently live discussion without inventing a failure", async () => {
     fetchMock.mockImplementation(async () => response({ audio: [{ kind: "discussion", in_progress: true }] }));
     const result = reconcileRecapAudio("recap", { kind: "discussion", start: false, signal: controller.signal });
-    await vi.advanceTimersByTimeAsync(75 * 60_000);
+    await vi.advanceTimersByTimeAsync(145 * 60_000 + 10_000);
     expect(await result).toEqual({ state: "unconfirmed" });
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(186);
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(450);
+    expect(fetchMock).toHaveBeenCalledTimes(872);
   });
   it("bounds stalled response bodies as well as headers and reconciles", async () => {
     fetchMock.mockImplementationOnce(async (_url, opts) => ({
