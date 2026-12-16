@@ -39,6 +39,36 @@ const fixtureDictionary: Pronunciation[] = [
 const say = speechNormalizer(fixtureDictionary);
 
 describe("spoken facts", () => {
+  it.each([
+    ["Funding / M&A and growth/retention", "Funding slash M and A and growth slash retention"],
+    ["RM-1, GLP-1 and AI-2", "R M one, G L P one and A I two"],
+    ["early-2027, mid-2027, end-2027", "early two thousand twenty seven, mid two thousand twenty seven, end two thousand twenty seven"],
+    ["v1.9.0 and v2.10", "version one point nine point zero and version two point ten"],
+    ["9/4 at 13:51 and 09:05", "nine slash four at thirteen fifty one and nine oh five"],
+    ["YC DAU MAU ARR MRR SAFE GPU CPU COO", "Y C D A U M A U A R R M R R safe G P U C P U C O O"],
+    ["CEO CTO CFO AI API B2B SaaS", "C E O C T O C F O A I A P I B to B sass"],
+  ])("speaks common notation without a dictionary and verifies %s", (raw, spoken) => {
+    const normalize = speechNormalizer();
+    expect(normalize(raw)).toBe(spoken);
+    expect(normalize.sourceFacts(raw)).toEqual(normalize.facts(spoken));
+    expect(checkTranscript(spoken, raw, normalize)).toBe("pass");
+  });
+
+  it("gives dictionary terms and edition overrides priority over built-ins", () => {
+    const custom = speechNormalizer(
+      [{ token: "YC", spoken: "why see", category: "term" }, { token: "AI", spoken: "ay eye", category: "term" }],
+      [{ token: "AI", spoken: "artificial intelligence", category: "term" }],
+    );
+    expect(custom("YC and AI")).toBe("why see and artificial intelligence");
+  });
+
+  it("keeps sourced quantities intact beside unspoken identifiers and symbols", () => {
+    const amounts = "more than €25.5m, with 12 GWh and +3%";
+    expect(say.sourceFacts("QQZ X-12 @other_4 # " + amounts)).toEqual(say.facts(say(amounts)));
+    expect(say.sourceFacts("9/4 at 09:05")).toEqual(["nine slash four", "nine oh five"]);
+    expect(() => say.sourceFacts("¥25")).toThrow(/pronunciation/);
+  });
+
   it("refuses currencies, units, acronyms and digit handles when the dictionary is empty", () => {
     const empty = speechNormalizer([]);
     for (const raw of ["$25", "€25 million", "AUD 42.5bn", "10 GW", "Lab7", "@studio_4", "~$10"]) {
@@ -87,6 +117,19 @@ describe("spoken facts", () => {
     "$3#",
     "£1,23",
     "123/5",
+    "9/4/2027",
+    "9/4-2027",
+    "AI-1.23",
+    "9//4",
+    "€9/4",
+    "24:01",
+    "13:60",
+    "13:51:02",
+    "v1.9.0beta",
+    "GLP-1.5",
+    "YC / QQZ",
+    "Funding /",
+    "GPU #",
     "8 QQZ",
     "2 Ω±",
     "@",

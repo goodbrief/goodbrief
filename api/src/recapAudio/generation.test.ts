@@ -80,6 +80,55 @@ beforeEach(() => {
 });
 
 describe("shared episode generation with offline providers", () => {
+  const notation = "## Funding / M&A\n- Bluepond raised €25 million. " +
+    "RM-1 and GLP-1, early-2027 to mid-2027 and end-2027. " +
+    "Release v1.9.0 on 9/4 at 13:51. YC, DAU, MAU, ARR, MRR, SAFE, GPU, CPU, COO, CEO, CTO, CFO, AI, API, B2B SaaS.";
+
+  it("grounds safe dialogue even when the cited section has unpronounceable text", async () => {
+    await generateEpisode({ ...request, markdown: notation + " QQZ # @other_4 X-12." });
+    expect(fake.script.mock.calls.map(([call]) => call.feature)).toEqual(["recap-audio-script", "recap-audio-grounding"]);
+    expect(fake.tts.mock.calls[1][0]).toContain("twenty five million euros");
+    expect(fake.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the same notation aloud and verifies the recording without scripting", async () => {
+    await generateEpisode({ ...request, format: reader, markdown: notation });
+    expect(fake.script).not.toHaveBeenCalled();
+    expect(fake.tts).toHaveBeenCalledTimes(1);
+    expect(fake.tts.mock.calls[0][0]).toContain("version one point nine point zero on nine slash four at thirteen fifty one");
+    expect(fake.stt).toHaveBeenCalledTimes(1);
+    expect(fake.save).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["€26 million", "unsupported_figure"],
+    ["€25 billion", "unsupported_figure"],
+    ["QQZ", "unsafe_speech"],
+    ["#", "unsafe_speech"],
+  ])("allows one correction for a failed spoken turn with %s and never synthesizes it", async (phrase, code) => {
+    const invalid = turns.map((turn, i) => i === 1 ? { ...turn, text: `Private wording ${phrase}.` } : turn);
+    fake.script.mockReset().mockResolvedValue({ text: JSON.stringify({ turns: invalid }) });
+    const failure = generateEpisode({ ...request, markdown: notation });
+    await expect(failure).rejects.toThrow(new RegExp(`turn 2 .*\\(${code}\\)`));
+    await expect(failure).rejects.not.toThrow(/Private wording|Bluepond/);
+    expect(fake.script).toHaveBeenCalledTimes(2);
+    expect(fake.script.mock.calls[1][0].system).not.toContain("Private wording");
+    expect(fake.tts).not.toHaveBeenCalled();
+    expect(fake.save).not.toHaveBeenCalled();
+  });
+
+  it("reports the cited section and stops before correction, review or speech on invalid source figures", async () => {
+    const cited = turns.map((turn) => ({ ...turn, section: 1 }));
+    fake.script.mockReset().mockResolvedValue({ text: JSON.stringify({ turns: cited }) });
+    const markdown = request.markdown + "\n## Details\n- Private wording about €1,23.";
+    await expect(generateEpisode({ ...request, markdown })).rejects.toThrow(
+      /^Audio narration could not be prepared safely: source section 2 could not be checked for figures \(source_figures\)\.$/,
+    );
+    expect(fake.script).toHaveBeenCalledTimes(1);
+    expect(fake.tts).not.toHaveBeenCalled();
+    expect(fake.save).not.toHaveBeenCalled();
+  });
+
   it("uses configured hosts, prompt, model and voice, verifying WAVs before a single upload", async () => {
     const format = {
       ...panel,

@@ -76,6 +76,8 @@ function reject(reason: string): never {
   throw new TtsInputBudgetError("discussion script " + reason);
 }
 
+class SourceFigureError extends TtsInputBudgetError {}
+
 function keywords(text: string): Set<string> {
   const matches = text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
   return new Set(matches.filter((token) => !stopWords.has(token)));
@@ -87,7 +89,7 @@ export function normalizeTurn(raw: string, normalize: SpeechNormalizer, index: n
   } catch (error) {
     if (error instanceof TtsInputBudgetError) {
       throw new TtsInputBudgetError(
-        `turn ${index} contains an unsafe number, abbreviation or symbol. Correct the text or pronunciation dictionary.`,
+        `turn ${index} contains an unsafe number, abbreviation or symbol (unsafe_speech). Correct the text or pronunciation dictionary.`,
       );
     }
     throw error;
@@ -194,17 +196,21 @@ export function validateScript(
       reject(`has an invalid speaker, section or incomplete sentence at turn ${turnNumber}.`);
     }
 
-    const text = normalizeTurn(turn.text, normalize, turnNumber);
-    const source = sections[turn.section];
     if (!evidence.has(turn.section)) {
-      const sourceText = normalizeTurn([source.heading, ...source.items].join(" "), normalize, turnNumber);
-      evidence.set(turn.section, normalize.facts(sourceText));
+      const source = sections[turn.section];
+      try {
+        evidence.set(turn.section, [source.heading, ...source.items].flatMap(normalize.sourceFacts));
+      } catch (error) {
+        if (!(error instanceof TtsInputBudgetError)) throw error;
+        throw new SourceFigureError(`source section ${turn.section + 1} could not be checked for figures (source_figures).`);
+      }
     }
 
+    const text = normalizeTurn(turn.text, normalize, turnNumber);
     const supported = [...evidence.get(turn.section)!];
     for (const fact of normalize.facts(text)) {
       const index = supported.indexOf(fact);
-      if (index < 0) reject(`contains unsupported figures at turn ${turnNumber}.`);
+      if (index < 0) reject(`turn ${turnNumber} contains unsupported figures (unsupported_figure).`);
       supported.splice(index, 1);
     }
 
@@ -370,7 +376,7 @@ export async function discussion(
   try {
     turns = validateScript(script?.turns, input, format, normalize);
   } catch (error) {
-    if (!(error instanceof TtsInputBudgetError)) throw error;
+    if (!(error instanceof TtsInputBudgetError) || error instanceof SourceFigureError) throw error;
     script = await requestScript(`\nCorrect the following validation failure in the new script. ${error.message}`, false);
     turns = validateScript(script?.turns, input, format, normalize);
   }

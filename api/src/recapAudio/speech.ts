@@ -7,6 +7,11 @@ const small =
   );
 const tens = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const scales = ["", "thousand", "million", "billion", "trillion", "quadrillion"];
+const commonTerms: Record<string, string> = {
+  YC: "Y C", DAU: "D A U", MAU: "M A U", ARR: "A R R", MRR: "M R R", SAFE: "safe",
+  GPU: "G P U", CPU: "C P U", COO: "C O O", CEO: "C E O", CTO: "C T O", CFO: "C F O",
+  AI: "A I", API: "A P I", B2B: "B to B", B2C: "B to C", SaaS: "sass", "M&A": "M and A",
+};
 const shortcuts: Record<string, string> = {
   k: "thousand",
   m: "million",
@@ -120,6 +125,7 @@ export interface SpeechNormalizer {
   (raw: string, transcript?: boolean): string;
   tokens(text: string): string[];
   facts(text: string): string[];
+  sourceFacts(raw: string): string[];
 }
 
 export function speechNormalizer(
@@ -127,6 +133,7 @@ export function speechNormalizer(
   overrides: Pronunciation[] = [],
 ): SpeechNormalizer {
   const dict = new Map<string, Pronunciation>();
+  for (const [token, spoken] of Object.entries(commonTerms)) dict.set(token, { token, spoken, category: "term" });
   for (const entry of entries) dict.set(entry.token, entry);
   for (const entry of overrides) dict.set(entry.token, entry);
 
@@ -170,10 +177,13 @@ export function speechNormalizer(
     "gu",
   );
 
-  const suffixParts = ["%", ...(money ? [money] : []), ...(unit ? [unit] : [])];
-  const prefixPart = money ? String.raw`(${money})?` : String.raw`((?!))?`;
+  // Unknown currency symbols must reach label lookup, never count as unitless evidence.
+  const currency = money ? String.raw`${money}|\p{Sc}` : String.raw`\p{Sc}`;
+  const suffixParts = ["%", currency, ...(unit ? [unit] : [])];
+  // Unexpanded identifiers such as X-12 must retain their digits for the
+  // speech check without providing evidence for a standalone quantity.
   const quantityRegex = new RegExp(
-    String.raw`(?<![\p{L}\p{N}_])([+−-]?)\s*${prefixPart}\s*(${amountPattern})(?:\s*(${scalePattern})(?![\p{L}\p{N}]))?(?:\s*(${suffixParts.join("|")}))?(?![\p{L}\p{N}_])`,
+    String.raw`(?<![\p{L}\p{N}_]|\p{L}-)([+−-]?)\s*(${currency})?\s*(${amountPattern})(?:\s*(${scalePattern})(?![\p{L}\p{N}]))?(?:\s*(${suffixParts.join("|")}))?(?![\p{L}\p{N}_])`,
     "gu",
   );
 
@@ -219,7 +229,7 @@ export function speechNormalizer(
     ? new RegExp(String.raw`\b(?:${labelPatterns.join("|")})\b`, "g")
     : null;
 
-  function normalize(raw: string, transcript = false): string {
+  function expand(raw: string): string {
     let text = raw.normalize("NFC").replace(/\s+/g, " ").trim();
 
     // Remove only handles that duplicate the immediately preceding display name.
@@ -240,9 +250,25 @@ export function speechNormalizer(
       if (handleMarker) return handleMarker;
       const termMarker = termPlaceholder.get(name);
       if (termMarker) return termMarker;
-      if (/\d/.test(name) || !/\p{L}/u.test(name)) unsafe();
+      // Leave an unspeakable marker without turning handle digits into evidence.
+      if (/\d/.test(name) || !/\p{L}/u.test(name)) return "@";
       return name.replaceAll("_", " ").replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
     });
+
+    // Expand complete forms before the numeric guards. Keep slash pairs literal
+    // so neither a locale nor a fractional value is inferred.
+    text = text
+      .replace(/\bv(\d+(?:\.\d+){1,3})\b(?!\.\d)/gi, (_, version: string) =>
+        "version " + version.split(".").map(numberWords).join(" point "),
+      )
+      .replace(/(\b[A-Z]{2,5}|[\ue000-\uf8ff])-(\d{1,3})\b(?![.-]\d)/g, (_, name: string, n: string) =>
+        name.split("").join(" ") + " " + numberWords(n),
+      )
+      .replace(/\b(early|mid|late|end)-((?:19|20)\d{2})\b/gi, "$1 $2")
+      .replace(/(?<![\d.:/])\b([01]?\d|2[0-3]):([0-5]\d)\b(?![:/]|\.\d)/g, (_, h: string, m: string) =>
+        integer(+h) + " " + (m === "00" ? "zero zero" : +m < 10 ? "oh " + integer(+m) : integer(+m)),
+      )
+      .replace(/(?<![\d.:/\p{Sc}-])\b([1-9]\d?)\/([1-9]\d?)\b(?![:/%\p{Sc}]|[.-]\d)/gu, "$1 slash $2");
 
     if (/\d[.,]\d+(?:st|nd|rd|th|s)\b/.test(text)) unsafe();
 
@@ -282,7 +308,7 @@ export function speechNormalizer(
     if (/\d,\d{1,2}(?!\d)|\d,\d{4}|\d\.\d+\.\d|\d\s*[-–—]\s*\d+\s*[-–—]\s*\d|(?<!\d)\.\d/.test(text)) {
       unsafe();
     }
-    if (/\p{L}-\d|\d[-.]\p{Lu}|\d[/\\:]\d|\d\s*[-–—]\s*$|\d{1,3},\d{3}\.\d+,\d/u.test(text)) {
+    if (/[\ue000-\uf8ff]-\d|\p{L}-\d+[.,-]\d|\d[-.]\p{Lu}|\d[\\:]\d|\d\/|\/\d|\d\s*[-–—]\s*$|\d{1,3},\d{3}\.\d+,\d/u.test(text)) {
       unsafe();
     }
 
@@ -313,7 +339,13 @@ export function speechNormalizer(
     if (standaloneRegex) {
       text = text.replace(standaloneRegex, lookupQuantityLabel);
     }
-    text = text.replace(/[\ue000-\uf8ff]/g, (marker) => placeholderSpoken.get(marker) ?? unsafe());
+    return text
+      .replace(/[\ue000-\uf8ff]/g, (marker) => placeholderSpoken.get(marker) ?? unsafe())
+      .replace(/(?<=\p{L})\/(?=\p{L})/gu, " slash ");
+  }
+
+  function normalize(raw: string, transcript = false): string {
+    const text = expand(raw);
 
     // Reject unknown acronyms and identifiers. Recognition can itself capitalize words.
     if (
@@ -349,7 +381,8 @@ export function speechNormalizer(
         current = [];
         continue;
       }
-      if (numericWords.has(token) || labelTokens.has(token)) {
+      const connector = (token === "slash" || token === "oh") && current.length > 0 && numericWords.has(words[i + 1]);
+      if (numericWords.has(token) || labelTokens.has(token) || connector) {
         if (!current.length) groups.push(current);
         current.push(token);
       } else if (token !== "and" || current.at(-1) !== "hundred") {
@@ -359,7 +392,8 @@ export function speechNormalizer(
     return groups.map((group) => group.join(" "));
   }
 
-  return Object.assign(normalize, { tokens, facts });
+  // Only spoken text must pass the final alphabet and abbreviation checks.
+  return Object.assign(normalize, { tokens, facts, sourceFacts: (raw: string) => facts(expand(raw)) });
 }
 
 export function checkTranscript(
