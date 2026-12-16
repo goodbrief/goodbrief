@@ -36,6 +36,8 @@ Call `get_user_settings` with `{}` and `settings:read` to read the allowlisted l
 | `weather`, `market_tickers` | Projected weather locations and the legacy ticker symbol/label array. The per-edition widget config and the canonical shared `market_watchlist` object have separate shapes. |
 | `time_zone`, `tts`, `podcast_stt` | Stored schedule zone and permitted speech/transcription preferences |
 
+For native Gemini speech, set `settings.tts.provider` to `gemini` in `settings_update`. The supported models are `gemini-3.8-flash-tts` (default) and `gemini-3.8-flash-lite-tts`. Omitting `model` preserves a saved choice. Set `voice` and `style` in the same object. The [podcast guide](/delivery/podcast-feed/) explains speech request limits.
+
 Other projected keys are `theme`, `colorMode`, `model_preferences`, `custom_prompts`, `ai_fallback`, `llm_caps` and `top_stories_enabled`. Defaults are returned in `defaults.models`, `defaults.prompts` and `defaults.recap_prompts`. Credentials, grants and administrative fields are excluded. Use the edition and module tools for versioned configuration and history. The legacy aggregate write retains its existing `settings` **and** `ai_actions` requirements.
 
 Use `list_recap_editions` and `list_recap_modules` for recurring recap settings. The aggregate names `settings_update` and `update_user_settings` reject `recaps` and `recap_extras`. Save the edition’s audio, schedule, model and delivery with `update_recap_edition`. Use `set_recap_module_prompt` and `update_recap_module` for its sections.

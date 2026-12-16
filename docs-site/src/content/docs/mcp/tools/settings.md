@@ -5476,31 +5476,65 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
           "additionalProperties": false
         },
         "tts": {
-          "type": "object",
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "xai",
-                "gemini",
-                "openrouter"
-              ]
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "gemini"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "enum": [
+                    "gemini-3.8-flash-tts",
+                    "gemini-3.8-flash-lite-tts"
+                  ],
+                  "default": "gemini-3.8-flash-tts"
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "provider"
+              ],
+              "additionalProperties": false
             },
-            "model": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "voice": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "style": {
-              "type": "string",
-              "maxLength": 300
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "xai",
+                    "openrouter"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [],
+              "additionalProperties": false
             }
-          },
-          "required": [],
-          "additionalProperties": false
+          ]
         },
         "ai_fallback": {
           "type": "object",
@@ -5654,7 +5688,7 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
 
 </details>
 
-<!-- Discovery fingerprint: a896a8f9eb2b6e17b9d08ce8c3fa6965e0acb5b7ba0bb464198785de6de7b1ff -->
+<!-- Discovery fingerprint: b5618425011f16c16d28ca155fb14584b5e4688b23d78f8d36d55e701ebafbf5 -->
 
 ## source_update_inbox
 
@@ -7008,31 +7042,65 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
           "additionalProperties": false
         },
         "tts": {
-          "type": "object",
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "xai",
-                "gemini",
-                "openrouter"
-              ]
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "gemini"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "enum": [
+                    "gemini-3.8-flash-tts",
+                    "gemini-3.8-flash-lite-tts"
+                  ],
+                  "default": "gemini-3.8-flash-tts"
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "provider"
+              ],
+              "additionalProperties": false
             },
-            "model": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "voice": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "style": {
-              "type": "string",
-              "maxLength": 300
+            {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "xai",
+                    "openrouter"
+                  ]
+                },
+                "model": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "voice": {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": [],
+              "additionalProperties": false
             }
-          },
-          "required": [],
-          "additionalProperties": false
+          ]
         },
         "ai_fallback": {
           "type": "object",
@@ -7186,4 +7254,4 @@ Update personal models, prompts, budgets, transcription and audio preferences. U
 
 </details>
 
-<!-- Discovery fingerprint: 7cdafc14001f0c15be310ccf2bbb8a5e71ce0dd5e662dcebe450ce44a70c5e11 -->
+<!-- Discovery fingerprint: 6196d067038edcd71faa0a20db686daafac2ab6b609bf6ac74290e872184bd05 -->

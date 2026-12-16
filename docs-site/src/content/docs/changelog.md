@@ -5,6 +5,7 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Gemini speech now defaults to 3.8 Flash TTS. Saved preview choices move to Flash on upgrade. Read-aloud groups sentences into requests of up to 1,500 characters on Gemini.
 - [Recap audio](/delivery/podcast-feed/) now sends text directly to the speech provider. Generating an episode no longer uses transcription quota. The pronunciation dictionary and its MCP tools have been removed. Discussion scripts still receive a factual review.
 
 - Discussion script requests now state exact section, item and turn budgets (instructing the model to group multiple items per turn when needed, rejecting impossible section targets before calling a model), remove the fixed 32,768-token cap in favor of the provider output limit, reserve time for factual review and speech synthesis within one generation deadline, and run reasoning-model discussions in the background recap worker with a 75-minute lease and reader watch window. A completed script that still fails validation gets one correction attempt before factual review, and sanitized structured diagnostics record call metadata without recap text. [Podcast formats](/personalization/recap-customization/#podcast-formats)
