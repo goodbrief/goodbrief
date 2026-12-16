@@ -12,7 +12,7 @@ The panel IDs below identify Settings destinations. The proposed names provide a
 | `list_audio_voices`, `generate_recap_audio` | Recaps · `recaps` / editions | `recap_list_audio_voices`, `recap_generate_audio` |
 | `generate_recap`, `generate_episode_recap` | Recaps · `recaps` / editions | `recap_generate`, `recap_generate_episode` |
 | `get_recap_status` | Recaps · `recaps` / editions | `recap_get_status` |
-| Edition, pronunciation dictionary, module and revision tools | Recaps · `recaps` / editions and sections | Both verb-first and `recap_` names are available. [Per-tool mapping](/mcp/recap-tools/) |
+| Edition, module and revision tools | Recaps · `recaps` / editions and sections | Both verb-first and `recap_` names are available. [Per-tool mapping](/mcp/recap-tools/) |
 | `list_feeds`, `add_feed`, `update_feed` | Sources & feeds · `sources` | `source_list`, `source_add`, `source_update` |
 | `get_source_health`, `update_source_health_settings`, `apply_source_health_decisions` | Sources & feeds · `sources` | `source_get_health`, `source_update_health`, `source_apply_health_decisions` |
 | `list_user_notifications` | Notifications & delivery · `delivery` | `delivery_list_notifications` |

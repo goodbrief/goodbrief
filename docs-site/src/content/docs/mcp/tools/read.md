@@ -198,33 +198,9 @@ Fetch any owned goodbrief:// URI returned by search or list tools. Article fetch
 
 <!-- Discovery fingerprint: 8fe8fdb095bb324932a685777bbbfa4349d8f36c4653369026b39a1c2a87ee2e -->
 
-## get_recap_dictionary
-
-Read your effective versioned pronunciation dictionary (global database defaults merged with owner rows). Each entry carries token, spoken and category (currency, unit, term or handle). Edition audio.pronunciations override matching tokens.
-
-**Discovery grants** `settings:read`
-
-**Declared hints** `readOnlyHint`, `idempotentHint`
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {},
-  "required": [],
-  "additionalProperties": false
-}
-```
-
-</details>
-
-<!-- Discovery fingerprint: 628fb20e0d5a13f0b1af83647d6828f61701cc511a0b1f63fba5f679a7d6c96e -->
-
 ## get_recap_edition
 
-Read an edition by UUID or key, including audio formats, pronunciation overrides and current version.
+Read an edition by UUID or key, including audio formats and current version.
 
 **Discovery grants** `settings:read`
 
@@ -252,7 +228,7 @@ Read an edition by UUID or key, including audio formats, pronunciation overrides
 
 </details>
 
-<!-- Discovery fingerprint: 9b3f1e0f0504082018755e52768b1bd05e2deb21fd54c62f6bb37b1dce280a39 -->
+<!-- Discovery fingerprint: 7a04d5336e18d7ab1fa286352351ce942243e0f9805aa32d860bdf4843b3496b -->
 
 ## get_recap_module
 
@@ -1556,46 +1532,10 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                   "maxItems": 2,
                   "minItems": 2,
                   "uniqueItems": false
-                },
-                "pronunciations": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "token": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "spoken": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      },
-                      "category": {
-                        "enum": [
-                          "currency",
-                          "unit",
-                          "term",
-                          "handle"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "token",
-                      "spoken",
-                      "category"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "maxItems": 256,
-                  "minItems": 0,
-                  "uniqueItems": false
                 }
               },
               "required": [
-                "formats",
-                "pronunciations"
+                "formats"
               ],
               "additionalProperties": false
             },
@@ -2450,7 +2390,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: 885967decea8fba1498556fed7290efa2b1fc45ffbaa9c61bd35885912cf9c47 -->
+<!-- Discovery fingerprint: c991e7490f6a8c8cddaf7960d763c8dbba0a2a3d1c65e98f5646bcf0f4b071ec -->
 
 ## reading_get_history
 
@@ -2500,33 +2440,9 @@ Read your saved navigation settings and the version for field updates.
 
 <!-- Discovery fingerprint: fb8b9a0b4185e228e9eb44bd967ec7cdc2670a442bba42b2f2acf12e7f401163 -->
 
-## recap_get_dictionary
-
-Read your effective versioned pronunciation dictionary (global database defaults merged with owner rows). Each entry carries token, spoken and category (currency, unit, term or handle). Edition audio.pronunciations override matching tokens.
-
-**Discovery grants** `settings:read`
-
-**Declared hints** `readOnlyHint`, `idempotentHint`
-
-<details>
-<summary>Input schema</summary>
-
-```json
-{
-  "type": "object",
-  "properties": {},
-  "required": [],
-  "additionalProperties": false
-}
-```
-
-</details>
-
-<!-- Discovery fingerprint: 73ae6580b063e1bff2e79bbf16e8478de6394f51d009cca50fea1ad6f14b8220 -->
-
 ## recap_get_edition
 
-Read an edition by UUID or key, including audio formats, pronunciation overrides and current version.
+Read an edition by UUID or key, including audio formats and current version.
 
 **Discovery grants** `settings:read`
 
@@ -2554,7 +2470,7 @@ Read an edition by UUID or key, including audio formats, pronunciation overrides
 
 </details>
 
-<!-- Discovery fingerprint: a378a4e3d2ec153c17bce7e209426088469ac30fee200ce28a78c4a584e97732 -->
+<!-- Discovery fingerprint: a641724f2b9400873eeff833548627cb5608daf0baae3d0eb463c6485657b305 -->
 
 ## recap_get_module
 
@@ -2885,46 +2801,10 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
                   "maxItems": 2,
                   "minItems": 2,
                   "uniqueItems": false
-                },
-                "pronunciations": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "token": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "spoken": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      },
-                      "category": {
-                        "enum": [
-                          "currency",
-                          "unit",
-                          "term",
-                          "handle"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "token",
-                      "spoken",
-                      "category"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "maxItems": 256,
-                  "minItems": 0,
-                  "uniqueItems": false
                 }
               },
               "required": [
-                "formats",
-                "pronunciations"
+                "formats"
               ],
               "additionalProperties": false
             },
@@ -3779,7 +3659,7 @@ Compose a preview without generation, delivery or saving. Supply edition_id, a f
 
 </details>
 
-<!-- Discovery fingerprint: 1cdea31088ee575c3ead3161bdd88bd53b48516d5ef0863e4157ddd796a7ec4e -->
+<!-- Discovery fingerprint: 29daf7a5b773fed0552e6d5e8af29c4dd57a85f79c81213377f505a720bbb0c4 -->
 
 ## search
 

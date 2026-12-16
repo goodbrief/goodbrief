@@ -80,7 +80,7 @@ Generate a test/custom recap using saved settings and locks. Tests may send a la
 
 ## generate_recap_audio
 
-Generate and verify one enabled format for an owned recap. May consume script, speech and transcription quota. Inspect list_recaps before retrying.
+Generate one enabled audio format for an owned recap. Uses speech quota and, for discussions, script and factual review quota. Inspect list_recaps before retrying.
 
 **Discovery grants** `ai_actions`
 
@@ -116,7 +116,7 @@ Generate and verify one enabled format for an owned recap. May consume script, s
 
 </details>
 
-<!-- Discovery fingerprint: 61a797ab41e9ca857ca97da13a74ad92fefc7874f1151a6587b95c5b3d1b0aaa -->
+<!-- Discovery fingerprint: f9dac1971e567db251d4809efa37de06292e8528b83431be1cb9468ce969eeea -->
 
 ## process_podcast_episode
 

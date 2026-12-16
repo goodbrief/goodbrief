@@ -7,7 +7,7 @@ A reader may use email for most editions and want audio for only one. Automatica
 
 ## Decision
 
-Request a format from an existing recap. Verify every spoken turn before saving the episode to the private feed. Each format has its own generation lock and enclosure.
+Request a format from an existing recap. Read-aloud uses the saved text. Discussion uses a script that the edition model reviews against the recap before synthesis. Each format has its own generation lock and enclosure.
 
 ## Consequences
 
