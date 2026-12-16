@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAudio, type AudioFormat, type Pronunciation } from "./config.js";
 import { generateEpisode } from "../lib/tts.js";
-import { TtsInputBudgetError } from "../lib/ttsAudio.js";
+import { geminiBody, openRouterBody } from "../lib/llm.js";
+import { LLMBudgetError } from "../lib/llmUsage.js";
+import { MAX_TTS_CHUNKS, TtsInputBudgetError } from "../lib/ttsAudio.js";
 import { PodcastSttInputError } from "../lib/podcastSttModels.js";
 
 const fake = vi.hoisted(() => ({
@@ -18,7 +20,10 @@ vi.mock("@google-cloud/storage", () => ({
     }
   },
 }));
-vi.mock("../lib/llm.js", () => ({ callLLM: fake.script }));
+vi.mock("../lib/llm.js", async (original) => ({
+  ...(await original<typeof import("../lib/llm.js")>()),
+  callLLM: fake.script,
+}));
 vi.mock("../lib/ttsGemini.js", () => ({ synthesizeGeminiPcm: fake.tts }));
 vi.mock("../lib/podcastStt.js", () => ({ transcribePodcast: fake.stt }));
 vi.mock("../lib/llmCredentials.js", () => ({
@@ -97,6 +102,88 @@ describe("shared episode generation with offline providers", () => {
     expect(fake.tts.mock.calls[0][2]).toBe("Saved");
     expect(fake.stt).toHaveBeenCalledTimes(1);
     expect(fake.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("constrains turns in both providers' outbound schemas", async () => {
+    const twoSections = request.markdown + "\n## Empty\n## Figures\n- Bluepond raised €25 million.";
+    const secondSectionTurns = turns.map((turn, i) => ({ ...turn, section: i === 0 ? 0 : 1 }));
+    fake.script.mockReset()
+      .mockResolvedValueOnce({ text: JSON.stringify({ turns: secondSectionTurns }) })
+      .mockResolvedValueOnce({ text: '{"grounded":true}' });
+    await generateEpisode({ ...request, markdown: twoSections });
+    const [scriptRequest] = fake.script.mock.calls[0];
+    const schema = {
+      properties: {
+        turns: {
+          minItems: panel.hosts.length,
+          maxItems: MAX_TTS_CHUNKS,
+          items: {
+            properties: {
+              speaker: { enum: panel.hosts.map(({ name }) => name) },
+              section: { minimum: 0, maximum: 1 },
+            },
+          },
+        },
+      },
+    };
+    expect(geminiBody(scriptRequest).generationConfig?.responseSchema).toMatchObject(schema);
+    expect(openRouterBody(scriptRequest).response_format?.json_schema.schema).toMatchObject(schema);
+  });
+
+  it("corrects a rejected script and reviews only the accepted turns before synthesis", async () => {
+    const rejectedText = "Repeat this model output.";
+    const invalidTurns = turns.map(() => ({ ...turns[0], text: rejectedText }));
+    fake.script.mockReset()
+      .mockResolvedValueOnce({ text: JSON.stringify({ turns: invalidTurns }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({ turns }) })
+      .mockResolvedValueOnce({ text: '{"grounded":true}' });
+    await generateEpisode(request);
+    expect(fake.script).toHaveBeenCalledTimes(3);
+    const [[first], [retry], [review]] = fake.script.mock.calls;
+    expect(retry.system).toContain(panel.prompt);
+    const missing = panel.hosts.slice(1).map(({ name }) => name).join(", ");
+    expect(retry.system).toContain(`missing configured speakers: ${missing}.`);
+    expect(retry.system).not.toContain(rejectedText);
+    expect(retry.messages[0].content).not.toContain(rejectedText);
+    expect(retry.responseSchema).toEqual(first.responseSchema);
+    expect(review.messages[0].content).toContain(JSON.stringify(turns));
+    expect(fake.tts.mock.calls.map((call) => call[2])).toEqual(panel.hosts.map(({ voice }) => voice));
+    expect(fake.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces the second rejection and stops before review or synthesis", async () => {
+    const singleHost = turns.map((turn) => ({ ...turn, speaker: turns[0].speaker }));
+    fake.script.mockReset()
+      .mockResolvedValueOnce({ text: '{"turns":[]}' })
+      .mockResolvedValueOnce({ text: JSON.stringify({ turns: singleHost }) });
+    await expect(generateEpisode(request)).rejects.toThrow("missing configured speakers");
+    expect(fake.script).toHaveBeenCalledTimes(2);
+    expect(fake.tts).not.toHaveBeenCalled();
+  });
+
+  it("checks the lease before spending quota on a correction", async () => {
+    const expired = new TtsInputBudgetError("generation lease expired.");
+    fake.check.mockResolvedValueOnce(undefined).mockRejectedValueOnce(expired);
+    fake.script.mockReset().mockResolvedValueOnce({ text: '{"turns":[]}' });
+    await expect(generateEpisode(request)).rejects.toBe(expired);
+    expect(fake.script).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([new LLMBudgetError("Budget exhausted"), new DOMException("Timed out", "TimeoutError")])(
+    "propagates a request error without retrying", async (error) => {
+      fake.script.mockReset().mockRejectedValueOnce(error);
+      await expect(generateEpisode(request)).rejects.toBe(error);
+      expect(fake.script).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    [{ text: '{"turns":[]}', finishReason: "length" }, "was incomplete"],
+    [{ text: "{" }, "was invalid"],
+  ] as const)("stops before script validation on a failed completion", async (result, reason) => {
+    fake.script.mockReset().mockResolvedValueOnce(result);
+    await expect(generateEpisode(request)).rejects.toThrow(reason);
+    expect(fake.script).toHaveBeenCalledTimes(1);
   });
 
   it("refuses currency amounts when the dictionary is empty", async () => {

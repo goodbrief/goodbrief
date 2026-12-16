@@ -5,6 +5,8 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Discussion episodes can recover when the script model returns too few turns or leaves out a host. A script that fails validation gets one correction attempt before factual review. [Podcast formats](/personalization/recap-customization/#podcast-formats)
+
 - Saved recaps can have separate read-aloud and multi-host discussion episodes. Discussion stays disabled until you configure hosts, voices and a prompt. Edit audio formats, section order, coverage and categorized pronunciations in [Recaps settings](/personalization/recap-customization/#podcast-formats) or [MCP](/mcp/recap-tools/#podcast-audio). Both formats now check synthesized speech before publication. MCP callers must supply `kind` to `generate_recap_audio`. Existing enclosure links stay valid.
 
 - Long recap episodes (over 32 MiB) now play in podcast apps: after checking the private episode capability, the audio route redirects to a short-lived signed Cloud Storage read URL instead of streaming through the API. [Podcast feed](/delivery/podcast-feed/)

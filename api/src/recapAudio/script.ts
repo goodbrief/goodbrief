@@ -86,6 +86,9 @@ export function validateScript(
   if (!Array.isArray(value) || value.length > MAX_TTS_CHUNKS) {
     reject("has an invalid turn count.");
   }
+  if (value.length < format.hosts.length) {
+    reject(`returned too few turns. Include at least ${format.hosts.length} turns, one for each configured speaker.`);
+  }
 
   const speakers = new Set(format.hosts.map((host) => host.name));
   const seen = new Set<string>();
@@ -134,7 +137,8 @@ export function validateScript(
   }
 
   if (seen.size !== speakers.size) {
-    reject("must use every configured speaker.");
+    const missing = [...speakers].filter((name) => !seen.has(name));
+    reject(`is missing configured speakers: ${missing.join(", ")}.`);
   }
 
   let covered = 0;
@@ -198,8 +202,8 @@ export async function discussion(
     }
   };
 
-  const script = await request(
-    format.prompt + scriptContract(MAX_TTS_CHUNKS),
+  const requestScript = (correction = "") => request(
+    format.prompt + scriptContract(MAX_TTS_CHUNKS) + correction,
     {
       hosts: format.hosts.map(({ name, role }) => ({ name, role })),
       coverage_percent: format.coverage_target,
@@ -210,11 +214,13 @@ export async function discussion(
       properties: {
         turns: {
           type: "array",
+          minItems: format.hosts.length,
+          maxItems: MAX_TTS_CHUNKS,
           items: {
             type: "object",
             properties: {
-              speaker: { type: "string" },
-              section: { type: "integer" },
+              speaker: { type: "string", enum: format.hosts.map(({ name }) => name) },
+              section: { type: "integer", minimum: 0, maximum: input.length - 1 },
               text: { type: "string" },
             },
             required: ["speaker", "section", "text"],
@@ -225,7 +231,15 @@ export async function discussion(
     },
   );
 
-  const turns = validateScript(script?.turns, input, format, normalize);
+  let script = await requestScript();
+  let turns: Turn[];
+  try {
+    turns = validateScript(script?.turns, input, format, normalize);
+  } catch (error) {
+    if (!(error instanceof TtsInputBudgetError)) throw error;
+    script = await requestScript(`\nCorrect the following validation failure in the new script. ${error.message}`);
+    turns = validateScript(script?.turns, input, format, normalize);
+  }
 
   // Independent grounding review for relationships, unsupported claims and attribution.
   const review = await request(
