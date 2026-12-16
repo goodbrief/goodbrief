@@ -1,9 +1,9 @@
 # Handoff
 
-PR #187 continues on `fix/recap-discussion-script-retry`. Commit `de65227` revises discussion timeouts from the previously green checkpoint `ae398ed`.
+Branch `simplify/recap-audio-plain-tts` starts at `208ff3b`. Commit `ac92cc1` simplifies recap generation and settings. Commit `10229a6` updates the guides, landing page and generated MCP reference. This work supersedes #189.
 
-The background recap worker has seventy minutes of work time within its seventy-five-minute lease and eighty-minute job timeout. Script generation and its optional validation retry share the time before the grounding and speech reserves. A script can take up to thirty-five minutes. If it uses the full allowance, ten minutes remain for grounding before the twenty-five minutes reserved for sequential synthesis and transcript verification. An earlier script finish gives grounding more time.
+Read-aloud strips Markdown and splits text at the provider limit. Discussion sends reviewed turns unchanged to each host’s voice. Both formats check the lease before synthesis and upload. The discussion schema, single correction, factual review, worker deadlines and diagnostics remain. The xAI request enables text normalization. Subscribed podcast transcription is independent of generated audio.
 
-Standard-model discussions run inside the twenty-five-minute API work budget. They keep ten minutes for speech and reserve ten for review. The first script call retains its three-minute floor within the time left. Read-aloud continues directly to speech verification.
+Existing databases require the coordinated upgrade in `tools/db/migrations/recap-audio-plain-tts.md`. Back up settings and drain work first. The migration removes dictionary data and cleans edition snapshots while retaining versions, recordings and leases. Downgrade recreates the previous schema with empty overrides. Recover removed data from backup if needed. MCP clients should refresh tool schemas.
 
-Offline generation tests cover the full script allowance, the grounding cutoff, a shorter retry deadline and both model calls in a standard request. API and frontend typechecks, the offline API suite, lint and documentation checks passed locally. The PR records verification details. Check final-head CI before landing.
+Local checks covered PostgreSQL migration and rollback, playback, worker fencing, settings edits, both reader controls, offline text preparation and script validation. The application and documentation builds passed. Speech and model calls were simulated. Audio quality has not been assessed. Check final-head CI before landing. No merge or release has been made.
