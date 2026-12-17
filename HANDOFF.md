@@ -1,11 +1,11 @@
 # Handoff
 
-Branch `fix/future-feed-dates` starts at `1c07989`. Commit `3489026` caps future feed dates and corrects publication times during RSS sync.
+Branch `fix/future-feed-dates` starts at `1c07989`. Commit `3489026` caps future feed dates. Commit `b119971` fixes publication time drift on repeat syncs.
 
-The shared date parser uses the current time for a parsed date in the future. Past dates retain their parsed timestamps. Missing and invalid dates still use the current time, so an item that repeatedly supplies one of those values can receive a new timestamp on each sync.
+RSS, Atom and YC Launches distinguish a parsed feed date from a fallback timestamp. A new item with a missing or invalid date gets the current time. An existing article keeps its stored publication time until the publisher supplies a usable date for that URL. A parsed future date is capped at the time of parsing. Feed previews continue to show a timestamp in all three cases.
 
-The existing batch upsert corrects a saved article when its incoming publication time differs. A date correction alone preserves the body, excerpt, image and content source. Ordinary hydration and forced gallery refresh retain their existing update rules. A saved article can receive a correction the next time its URL appears in the feed. The change requires no migration or backfill.
+The batch upsert uses the URLs with parsed dates to decide which rows qualify for a date correction. An undated row can still receive a hydration update while retaining its publication time. The existing guards on the body, excerpt, image and content source also apply during a date correction. Corrections take effect when an item reappears in the feed. The change requires no migration or backfill.
 
-The regression tests failed against the base and passed with the fix. A disposable PostgreSQL check exercised a future-dated insert, a publisher correction, a repeat sync with zero writes, a hydration retry and a forced gallery refresh. The API and root test suites completed with skips. Both typechecks and builds, the API startup check and the Markdown link check passed. Root lint completed with warnings.
+A regression test reproduced the drift on disposable PostgreSQL. With the fix, a second sync a day later kept both missing-date and invalid-date rows in place and wrote only the publisher correction in the same batch. The API and root suites passed with skips. Both typechecks and builds, the API startup check and the Markdown link check passed. Lint completed with warnings.
 
-This is a local checkpoint. Opening a PR, reviewing its CI results, merging and releasing await maintainer approval.
+The branch is committed locally. PR review, CI, merge and release remain pending.
