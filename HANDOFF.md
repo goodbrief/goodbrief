@@ -1,13 +1,11 @@
 # Handoff
 
-Branch `fix/recap-worker-memory` starts at `b34428b`. Commit `a23d76e` changes episode assembly and upload. Commit `8b388c9` handles expired audio leases and updates the guides.
+Branch `fix/future-feed-dates` starts at `1c07989`. Commit `3489026` caps future feed dates and corrects publication times during RSS sync.
 
-Read-aloud and discussion now append each speech segment to one private temporary file. WAV output gets a single header with the final PCM length. MP3 bytes stay in order. The storage client streams the completed file in bounded chunks after a lease check. The payload cap, duration, enclosure size, object precondition and publication fence are unchanged.
+The shared date parser uses the current time for a parsed date in the future. Past dates retain their parsed timestamps. Missing and invalid dates still use the current time, so an item that repeatedly supplies one of those values can receive a new timestamp on each sync.
 
-Cloud Run counts the temporary file against instance memory. Budget for one file per concurrent recording plus provider responses and upload buffers. A synthetic long WAV had identical bytes and lower peak process memory through a loopback upload. Interrupted writes and uploads cleaned up locally.
+The existing batch upsert corrects a saved article when its incoming publication time differs. A date correction alone preserves the body, excerpt, image and content source. Ordinary hydration and forced gallery refresh retain their existing update rules. A saved article can receive a correction the next time its URL appears in the feed. The change requires no migration or backfill.
 
-Digest and MCP reads derive a retryable failure when an unsaved recording has an expired heartbeat. The boundary remains inclusive. The reader can observe a late renewal through expiry and never resubmits during polling. A retry still needs an explicit request.
+The regression tests failed against the base and passed with the fix. A disposable PostgreSQL check exercised a future-dated insert, a publisher correction, a repeat sync with zero writes, a hydration retry and a forced gallery refresh. The API and root test suites completed with skips. Both typechecks and builds, the API startup check and the Markdown link check passed. Root lint completed with warnings.
 
-Local checks covered both builds, disposable PostgreSQL, worker fencing, feed playback, browser controls at both widths and documentation. No database migration or deployment change is included. Live synthesis and hosted memory use remain unverified.
-
-This checkpoint precedes push and PR checks. Verify CI on the final head before landing. No merge or release has been made.
+This is a local checkpoint. Opening a PR, reviewing its CI results, merging and releasing await maintainer approval.
