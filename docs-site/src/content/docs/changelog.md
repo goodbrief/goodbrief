@@ -5,6 +5,8 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Feed sync applies publisher date corrections to saved articles. Items with missing or invalid dates keep their place in publication-date order on later syncs. [RSS and newsletters](/sources/rss-and-newsletters/)
+
 - Long [recap episodes](/delivery/podcast-feed/) use less memory during assembly and upload. If generation stops before saving, the recap now shows an error and offers another attempt when the generation lock expires.
 
 - Gemini speech now defaults to 3.8 Flash TTS. Saved preview choices move to Flash on upgrade. Read-aloud groups sentences into requests of up to 1,500 characters on Gemini.

@@ -90,6 +90,15 @@ describe("parseYcLaunchesJson", () => {
     expect(articles[0].image_url).toBeNull();
   });
 
+  it("only marks launches with a usable creation date for publication time corrections", () => {
+    const articles = parseYcLaunchesJson(JSON.stringify({ hits: [
+      { slug: "dated", title: "Dated", created_at: "2006-01-02" },
+      { slug: "undated", title: "Undated" },
+      { slug: "invalid", title: "Invalid", created_at: "invalid" },
+    ] }));
+    expect(articles.map(article => article.hasFeedDate)).toEqual([true, false, false]);
+  });
+
   it("returns no articles for malformed or unrelated JSON", () => {
     expect(parseYcLaunchesJson("not json")).toEqual([]);
     expect(parseYcLaunchesJson(JSON.stringify({ items: [] }))).toEqual([]);

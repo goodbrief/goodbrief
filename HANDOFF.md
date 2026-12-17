@@ -1,13 +1,11 @@
 # Handoff
 
-Branch `fix/recap-worker-memory` starts at `b34428b`. Commit `a23d76e` changes episode assembly and upload. Commit `8b388c9` handles expired audio leases and updates the guides.
+Branch `fix/future-feed-dates` starts at `1c07989`. Commit `3489026` caps future feed dates. Commit `b119971` fixes publication time drift on repeat syncs.
 
-Read-aloud and discussion now append each speech segment to one private temporary file. WAV output gets a single header with the final PCM length. MP3 bytes stay in order. The storage client streams the completed file in bounded chunks after a lease check. The payload cap, duration, enclosure size, object precondition and publication fence are unchanged.
+RSS, Atom and YC Launches distinguish a parsed feed date from a fallback timestamp. A new item with a missing or invalid date gets the current time. An existing article keeps its stored publication time until the publisher supplies a usable date for that URL. A parsed future date is capped at the time of parsing. Feed previews continue to show a timestamp in all three cases.
 
-Cloud Run counts the temporary file against instance memory. Budget for one file per concurrent recording plus provider responses and upload buffers. A synthetic long WAV had identical bytes and lower peak process memory through a loopback upload. Interrupted writes and uploads cleaned up locally.
+The batch upsert uses the URLs with parsed dates to decide which rows qualify for a date correction. An undated row can still receive a hydration update while retaining its publication time. The existing guards on the body, excerpt, image and content source also apply during a date correction. Corrections take effect when an item reappears in the feed. The change requires no migration or backfill.
 
-Digest and MCP reads derive a retryable failure when an unsaved recording has an expired heartbeat. The boundary remains inclusive. The reader can observe a late renewal through expiry and never resubmits during polling. A retry still needs an explicit request.
+A regression test reproduced the drift on disposable PostgreSQL. With the fix, a second sync a day later kept both missing-date and invalid-date rows in place and wrote only the publisher correction in the same batch. The API and root suites passed with skips. Both typechecks and builds, the API startup check and the Markdown link check passed. Lint completed with warnings.
 
-Local checks covered both builds, disposable PostgreSQL, worker fencing, feed playback, browser controls at both widths and documentation. No database migration or deployment change is included. Live synthesis and hosted memory use remain unverified.
-
-This checkpoint precedes push and PR checks. Verify CI on the final head before landing. No merge or release has been made.
+The branch is committed locally. PR review, CI, merge and release remain pending.

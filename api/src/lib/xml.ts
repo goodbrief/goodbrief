@@ -52,29 +52,33 @@ export function extractImageFromHtml(html: string): string | null {
   return safeExternalUrl(match?.[1]?.trim() || "");
 }
 
+export function parseArticleDate(dateStr?: string | null) {
+  let cleaned = typeof dateStr === "string" ? dateStr.trim() : "";
+  cleaned = cleaned.replace(
+    /^(\w{3},\s+\d{1,2}\s+\w{3}\s+)(\d{2})(\s+\d{2}:\d{2})/,
+    (_m, prefix, yy, rest) => `${prefix}20${yy}${rest}`,
+  );
+  cleaned = cleaned.replace(
+    /(\d{4}-\d{2}-\d{2})[A-Z]{2,5}(\d{2}:\d{2})/,
+    "$1T$2",
+  );
+  cleaned = cleaned
+    .replace(
+      /\b(CET|CEST|EST|EDT|PST|PDT|GMT|UTC|MEZ|MESZ|ET|PT|CT|MT)\b/g,
+      "",
+    )
+    .trim();
+  const timestamp = Date.parse(cleaned);
+  const hasFeedDate = Number.isFinite(timestamp);
+  const now = Date.now();
+  return {
+    published_at: new Date(hasFeedDate ? Math.min(timestamp, now) : now).toISOString(),
+    hasFeedDate,
+  };
+}
+
 export function safeDate(dateStr?: string | null): string {
-  if (!dateStr) return new Date().toISOString();
-  try {
-    let cleaned = dateStr.trim();
-    cleaned = cleaned.replace(
-      /^(\w{3},\s+\d{1,2}\s+\w{3}\s+)(\d{2})(\s+\d{2}:\d{2})/,
-      (_m, prefix, yy, rest) => `${prefix}20${yy}${rest}`,
-    );
-    cleaned = cleaned.replace(
-      /(\d{4}-\d{2}-\d{2})[A-Z]{2,5}(\d{2}:\d{2})/,
-      "$1T$2",
-    );
-    cleaned = cleaned
-      .replace(
-        /\b(CET|CEST|EST|EDT|PST|PDT|GMT|UTC|MEZ|MESZ|ET|PT|CT|MT)\b/g,
-        "",
-      )
-      .trim();
-    const d = new Date(cleaned);
-    return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
-  } catch {
-    return new Date().toISOString();
-  }
+  return parseArticleDate(dateStr).published_at;
 }
 
 export function stripCdata(text: string): string {
@@ -90,6 +94,7 @@ export interface ParsedArticle {
   url: string;
   image_url: string | null;
   published_at: string;
+  hasFeedDate: boolean;
 }
 
 export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
@@ -145,7 +150,7 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
         descImage ||
         "",
       ).trim()),
-      published_at: safeDate(pubDate),
+      ...parseArticleDate(pubDate),
     });
   }
 
@@ -183,7 +188,7 @@ export function parseRSSorAtom(xmlText: string): ParsedArticle[] {
         content,
         url: link,
         image_url: safeExternalUrl(decodeEntities(imgFromContent || imgTag || "").trim()),
-        published_at: safeDate(published),
+        ...parseArticleDate(published),
       });
     }
   }

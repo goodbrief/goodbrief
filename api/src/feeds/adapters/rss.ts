@@ -410,8 +410,10 @@ export async function syncRss(feed: FeedRow, ctx: SyncContext): Promise<SyncResu
       // summary fallback).
       const values: unknown[] = [];
       const placeholders: string[] = [];
+      const datedUrls: string[] = [];
       let idx = 1;
       for (const a of dedupedArticles) {
+        if (a.hasFeedDate) datedUrls.push(a.url);
         placeholders.push(
           `($${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++})`,
         );
@@ -440,20 +442,26 @@ export async function syncRss(feed: FeedRow, ctx: SyncContext): Promise<SyncResu
         );
       }
 
+      // EXCLUDED.published_at includes the insert fallback even for an undated item.
+      values.push(datedUrls);
+      const hasFeedDate = `EXCLUDED.url = ANY($${values.length}::text[])`;
+      const updateHydratedContent = `(articles.content_source IN ('feed', 'feed_retry')
+                  AND EXCLUDED.content_source IN ('web', 'feed_unavailable'))
+              OR (${ctx.force && wantsHydration ? "TRUE" : "FALSE"}
+                  AND articles.content_source IN ('web', 'feed_unavailable')
+                  AND EXCLUDED.content_source = 'web')`;
       try {
         await query(
           `INSERT INTO articles (feed_id, user_id, title, excerpt, content, url, image_url, published_at, content_source)
            VALUES ${placeholders.join(", ")}
            ON CONFLICT (user_id, url) DO UPDATE
-             SET content = EXCLUDED.content,
-                 excerpt = CASE WHEN NULLIF(btrim(articles.excerpt), '') IS NULL THEN EXCLUDED.excerpt ELSE articles.excerpt END,
-                 image_url = COALESCE(EXCLUDED.image_url, articles.image_url),
-                 content_source = EXCLUDED.content_source
-           WHERE (articles.content_source IN ('feed', 'feed_retry')
-                  AND EXCLUDED.content_source IN ('web', 'feed_unavailable'))
-              OR (${ctx.force && wantsHydration ? "TRUE" : "FALSE"}
-                  AND articles.content_source IN ('web', 'feed_unavailable')
-                  AND EXCLUDED.content_source = 'web')`,
+             SET published_at = CASE WHEN ${hasFeedDate} THEN EXCLUDED.published_at ELSE articles.published_at END,
+                 content = CASE WHEN ${updateHydratedContent} THEN EXCLUDED.content ELSE articles.content END,
+                 excerpt = CASE WHEN (${updateHydratedContent}) AND NULLIF(btrim(articles.excerpt), '') IS NULL
+                                THEN EXCLUDED.excerpt ELSE articles.excerpt END,
+                 image_url = CASE WHEN ${updateHydratedContent} THEN COALESCE(EXCLUDED.image_url, articles.image_url) ELSE articles.image_url END,
+                 content_source = CASE WHEN ${updateHydratedContent} THEN EXCLUDED.content_source ELSE articles.content_source END
+           WHERE (${hasFeedDate} AND articles.published_at IS DISTINCT FROM EXCLUDED.published_at) OR ${updateHydratedContent}`,
           values,
         );
         insertedCount = dedupedArticles.length;
