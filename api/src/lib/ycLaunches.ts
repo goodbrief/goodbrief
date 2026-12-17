@@ -1,4 +1,4 @@
-import { safeDate, type ParsedArticle } from "./xml.js";
+import { parseArticleDate, type ParsedArticle } from "./xml.js";
 import { normalizePreviewText, truncatePreview } from "./previewText.js";
 
 export const YC_LAUNCHES_URL = "https://www.ycombinator.com/launches";
@@ -135,7 +135,7 @@ export function parseYcLaunchesJson(payload: string): ParsedArticle[] {
       content: renderContent(hit, company),
       url,
       image_url: safeHttpUrl(company.logo),
-      published_at: safeDate(cleanString(hit.created_at)),
+      ...parseArticleDate(cleanString(hit.created_at)),
     });
   }
   return articles;

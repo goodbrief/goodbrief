@@ -1,3 +1,5 @@
+import type { Pool } from "pg";
+import { useBaselineDatabase } from "../../../test/baselineDatabase.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -121,19 +123,67 @@ describe("generic RSS full-text hydration", () => {
     expect(insert![1][8]).toBe("feed");
   });
 
-  it("updates a changed publication date while preserving stored fields unless hydration applies", async () => {
+  it("only corrects rows with a parsed feed date and preserves stored content unless hydration applies", async () => {
+    mocks.safeFetch.mockResolvedValueOnce(new Response(`<rss><channel>
+      <item><link>https://example.com/undated</link></item>
+      <item><link>https://example.com/dated</link><pubDate>2006-01-02</pubDate></item>
+    </channel></rss>`));
     await syncRss(feed({ hydrate_content: false }), { isCron: true });
 
     const insert = mocks.query.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO articles"));
     const sql = insert![0].replace(/\s+/g, " ");
     const hydrate = "(articles.content_source IN ('feed', 'feed_retry') AND EXCLUDED.content_source IN ('web', 'feed_unavailable'))"
       + " OR (FALSE AND articles.content_source IN ('web', 'feed_unavailable') AND EXCLUDED.content_source = 'web')";
-    expect(sql).toContain("ON CONFLICT (user_id, url) DO UPDATE SET published_at = EXCLUDED.published_at");
-    expect(sql).toContain(`WHERE articles.published_at IS DISTINCT FROM EXCLUDED.published_at OR ${hydrate}`);
+    const hasFeedDate = "EXCLUDED.url = ANY($19::text[])";
+    expect(insert![1][18]).toEqual(["https://example.com/dated"]);
+    expect(sql).toContain(`SET published_at = CASE WHEN ${hasFeedDate} THEN EXCLUDED.published_at ELSE articles.published_at END`);
+    expect(sql).toContain(`WHERE (${hasFeedDate} AND articles.published_at IS DISTINCT FROM EXCLUDED.published_at) OR ${hydrate}`);
     expect(sql).toContain(`content = CASE WHEN ${hydrate} THEN EXCLUDED.content ELSE articles.content END`);
     expect(sql).toContain(`excerpt = CASE WHEN (${hydrate}) AND NULLIF(btrim(articles.excerpt), '') IS NULL THEN EXCLUDED.excerpt ELSE articles.excerpt END`);
     expect(sql).toContain(`image_url = CASE WHEN ${hydrate} THEN COALESCE(EXCLUDED.image_url, articles.image_url) ELSE articles.image_url END`);
     expect(sql).toContain(`content_source = CASE WHEN ${hydrate} THEN EXCLUDED.content_source ELSE articles.content_source END`);
+  });
+
+  describe.skipIf(!process.env.MCP_TEST_DATABASE_URL)("publication dates in PostgreSQL", () => {
+    let db: Pool;
+    useBaselineDatabase(process.env.MCP_TEST_DATABASE_URL, pool => { db = pool; });
+
+    it("keeps undated rows in place across syncs while accepting a publisher correction in the same batch", async () => {
+      const source = feed({ hydrate_content: false });
+      await db.query("INSERT INTO profiles(user_id) VALUES ($1)", [source.user_id]);
+      const savedFeed = await db.query("INSERT INTO feeds(user_id, title, url) VALUES ($1, $2, $3) RETURNING id",
+        [source.user_id, source.title, source.url]);
+      source.id = savedFeed.rows[0].id;
+      const writes: number[] = [];
+      mocks.query.mockImplementation(async (sql, params) => {
+        const result = await db.query(sql, params);
+        writes.push(result.rowCount!);
+        return result;
+      });
+      const sync = async (thirdDate: string) => {
+        mocks.safeFetch.mockResolvedValueOnce(new Response(`<rss><channel>
+          <item><link>https://example.com/a</link></item>
+          <item><link>https://example.com/b</link><pubDate>invalid</pubDate></item>
+          <item><link>https://example.com/c</link><pubDate>${thirdDate}</pubDate></item>
+        </channel></rss>`));
+        expect((await syncRss(source, { isCron: true })).status).toBe("success");
+        return (await db.query("SELECT published_at FROM articles WHERE feed_id = $1 ORDER BY url", [source.id]))
+          .rows.map(row => row.published_at.toISOString());
+      };
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const firstSync = "2025-01-01T00:00:00.000Z";
+        const corrected = "2024-12-30T00:00:00.000Z";
+        vi.setSystemTime(firstSync);
+        expect(await sync("2030-01-01")).toEqual([firstSync, firstSync, firstSync]);
+        vi.setSystemTime("2025-01-02T00:00:00Z");
+        expect(await sync(corrected)).toEqual([firstSync, firstSync, corrected]);
+        expect(writes).toEqual([3, 1]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("lets an explicit force refresh bypass the per-feed sync interval", async () => {
