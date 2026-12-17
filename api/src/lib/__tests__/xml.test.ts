@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   decodeEntities,
   stripHtml,
@@ -238,6 +238,15 @@ describe("extractImageFromHtml", () => {
 });
 
 describe("safeDate", () => {
+  const now = "2026-07-01T12:00:00.000Z";
+  beforeEach(() => { vi.useFakeTimers({ now: new Date(now) }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(["Thu, 02 Jul 2026 12:00:00 GMT", "2026-07-01T12:00:00.001Z"])(
+    "caps a future publication date (%s) at now",
+    (date) => { expect(safeDate(date)).toBe(now); },
+  );
+
   it("parses RFC822 with a numeric +0000 offset deterministically", () => {
     // A numeric offset survives the named-timezone stripping in safeDate,
     // so the result is host-timezone-independent.

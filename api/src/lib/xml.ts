@@ -71,7 +71,7 @@ export function safeDate(dateStr?: string | null): string {
       )
       .trim();
     const d = new Date(cleaned);
-    return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    return d.getTime() <= Date.now() ? d.toISOString() : new Date().toISOString();
   } catch {
     return new Date().toISOString();
   }

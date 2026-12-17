@@ -121,6 +121,21 @@ describe("generic RSS full-text hydration", () => {
     expect(insert![1][8]).toBe("feed");
   });
 
+  it("updates a changed publication date while preserving stored fields unless hydration applies", async () => {
+    await syncRss(feed({ hydrate_content: false }), { isCron: true });
+
+    const insert = mocks.query.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO articles"));
+    const sql = insert![0].replace(/\s+/g, " ");
+    const hydrate = "(articles.content_source IN ('feed', 'feed_retry') AND EXCLUDED.content_source IN ('web', 'feed_unavailable'))"
+      + " OR (FALSE AND articles.content_source IN ('web', 'feed_unavailable') AND EXCLUDED.content_source = 'web')";
+    expect(sql).toContain("ON CONFLICT (user_id, url) DO UPDATE SET published_at = EXCLUDED.published_at");
+    expect(sql).toContain(`WHERE articles.published_at IS DISTINCT FROM EXCLUDED.published_at OR ${hydrate}`);
+    expect(sql).toContain(`content = CASE WHEN ${hydrate} THEN EXCLUDED.content ELSE articles.content END`);
+    expect(sql).toContain(`excerpt = CASE WHEN (${hydrate}) AND NULLIF(btrim(articles.excerpt), '') IS NULL THEN EXCLUDED.excerpt ELSE articles.excerpt END`);
+    expect(sql).toContain(`image_url = CASE WHEN ${hydrate} THEN COALESCE(EXCLUDED.image_url, articles.image_url) ELSE articles.image_url END`);
+    expect(sql).toContain(`content_source = CASE WHEN ${hydrate} THEN EXCLUDED.content_source ELSE articles.content_source END`);
+  });
+
   it("lets an explicit force refresh bypass the per-feed sync interval", async () => {
     const recent = feed({ min_hours_between_syncs: 24 });
     recent.sync_last_success_at = new Date().toISOString();
