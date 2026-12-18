@@ -86,6 +86,34 @@ describe("safe processing failure explanations", () => {
       expect(body).not.toContain('Source Health');
     }
   });
+  it('reports scheduled recap retrying and final stopped alerts for ECONNRESET and EPIPE transport drops',()=>{
+    const reset=Object.assign(new TypeError('terminated',{cause:Object.assign(new Error('read ECONNRESET'),{code:'ECONNRESET'})}),{provider:'gemini'});
+    const epipe=new TypeError('terminated',{cause:Object.assign(new Error('write EPIPE'),{code:'EPIPE'})});
+    expect(processingFailureReason(reset)).toContain('ECONNRESET');
+    expect(processingFailureReason(epipe)).toContain('EPIPE');
+    const retrying=processingFailureEmail({
+      job:'recap:weekly',title:'Weekly recap',stage:'Scheduled news recap',
+      reason:processingFailureReason(reset),outcome:'retrying',next_retry_at:'2026-12-03T17:05:00.000Z',
+      diagnostics:{provider:'gemini',transportCode:'ECONNRESET',model:'gemini-4-neon',attempt:1,maxAttempts:3,elapsedSeconds:132},
+    });
+    expect(retrying.subject).toContain('Processing delayed');
+    for(const body of [retrying.html,retrying.text]){
+      expect(body).toContain('Network code: ECONNRESET');
+      expect(body).toContain('Attempt: 1 of 3');
+      expect(body).toContain('eligible to retry at 2026-12-03T17:05:00.000Z');
+    }
+    const stopped=processingFailureEmail({
+      job:'recap:weekly',title:'Weekly recap',stage:'Scheduled news recap',
+      reason:processingFailureReason(reset),outcome:'stopped',
+      diagnostics:{provider:'gemini',transportCode:'ECONNRESET',model:'gemini-4-neon',attempt:3,maxAttempts:3,elapsedSeconds:135},
+    });
+    expect(stopped.subject).toContain('Processing failed');
+    for(const body of [stopped.html,stopped.text]){
+      expect(body).toContain('Network code: ECONNRESET');
+      expect(body).toContain('Attempt: 3 of 3');
+      expect(body).toContain('no further retry is queued');
+    }
+  });
   it("keeps fixed actionable transcription validation messages in owner emails", () => {
     const message = "Gemini Transcribe supports episodes up to 30 minutes.";
     expect(processingFailureReason(new PodcastSttInputError(message))).toBe(message);
