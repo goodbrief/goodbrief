@@ -127,6 +127,7 @@ const NON_RETRYABLE_RECAP_ERROR_NAMES = new Set([
   "RecapCheckpointError",
   "RecapUncertainStepError",
   "AbortError",
+  "TimeoutError",
 ]);
 
 function hasNonRetryableRecapErrorName(error: unknown): boolean {

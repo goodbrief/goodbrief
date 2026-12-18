@@ -9,7 +9,7 @@ vi.mock('../llmUsage.js',async original=>({
   releaseLLMBudget:vi.fn(),recordLLMUsage:vi.fn(),
 }));
 vi.mock('../storyLLMTransport.js',()=>({fetchStoryLLM:vi.fn(),fetchRecapLLM:vi.fn()}));
-import {callLLM,callLLMStream,LLMProviderError,LLMRateLimitError,LLMTransientError} from '../llm.js';
+import {callLLM,callLLMStream,isRetryableLLMError,LLMProviderError,LLMRateLimitError,LLMTransientError} from '../llm.js';
 import {recordLLMUsage,releaseLLMBudget,reserveLLMBudget} from '../llmUsage.js';
 import {fetchStoryLLM,fetchRecapLLM} from '../storyLLMTransport.js';
 import {resolveLLMCredential} from '../llmCredentials.js';
@@ -413,6 +413,45 @@ describe('story LLM routing and safe failures',()=>{
       for await (const _ of callLLMStream({ ...request, signal: new AbortController().signal })) {
         /* consume */
       }
-    })()).rejects.toMatchObject({ name: 'LLMProviderError', status: 503 });
+    })()).rejects.toBeInstanceOf(LLMTransientError);
+  });
+
+  it('maps mid-stream Gemini 429/503 errors to retryable LLM errors', async () => {
+    const baseReq = {
+      ...request,
+      feature: 'recap',
+      model: 'gemini-4-neon',
+      credentialPolicy: undefined,
+      longRunning: true,
+      signal: AbortSignal.timeout(10_000),
+    };
+    vi.mocked(resolveLLMCredential).mockResolvedValue({ provider: 'gemini', key: 'test-main', keyId: 'own-gemini', keySource: 'custom' });
+
+    vi.mocked(fetchRecapLLM).mockResolvedValueOnce(sse({ error: { code: 429, message: 'Rate limited' } }));
+    const err429 = await callLLM(baseReq).catch((e) => e);
+    expect(err429).toBeInstanceOf(LLMRateLimitError);
+    expect(isRetryableLLMError(err429)).toBe(true);
+
+    vi.mocked(fetchRecapLLM).mockResolvedValueOnce(sse({ error: { code: 503, message: 'Overloaded' } }));
+    const err503 = await callLLM(baseReq).catch((e) => e);
+    expect(err503).toBeInstanceOf(LLMTransientError);
+    expect(isRetryableLLMError(err503)).toBe(true);
+  });
+
+  it('cancels the underlying stream reader on early error or exit', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.mocked(fetchStoryLLM).mockResolvedValueOnce(new Response(stream));
+    for await (const _ of callLLMStream({ ...request, signal: new AbortController().signal })) {
+      break;
+    }
+    expect(cancelled).toBe(true);
   });
 });

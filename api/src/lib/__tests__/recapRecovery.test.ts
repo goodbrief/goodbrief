@@ -170,4 +170,18 @@ describe("recap retry policy for transport drops and safety invariants", () => {
     expect(mocks.queryOne.mock.calls.at(-1)?.[1]?.[3]).toBe("stopped");
     expect(mocks.queryOne.mock.calls.at(-1)?.[1]?.[4]).toBeNull();
   });
+
+  it("treats TimeoutError (including with an ECONNRESET cause) as non-retryable", async () => {
+    const timeoutErr = Object.assign(new Error("The operation was timed out"), {
+      name: "TimeoutError",
+      cause: transportDrop("ECONNRESET"),
+    });
+    const lease = makeLease(1);
+    await expect(recapStep(lease, "final", "snapshot", async () => { throw timeoutErr; })).rejects.toBe(timeoutErr);
+    const finalKey = recapFingerprint([1, "final", "snapshot"]);
+    expect(lease.recovery!.checkpoint[finalKey]).toEqual({ state: "pending" });
+    await failRecapRecovery(lease, timeoutErr);
+    expect(lease.recovery!.stopped).toBe(true);
+    expect(mocks.queryOne.mock.calls.at(-1)?.[1]?.[3]).toBe("stopped");
+  });
 });

@@ -488,6 +488,7 @@ async function* readSSEPayloads(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let completed = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -505,7 +506,9 @@ async function* readSSEPayloads(
       const parsed = parseSSEDataLine(tailLine);
       if (parsed) yield parsed;
     }
+    completed = true;
   } finally {
+    if (!completed) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
@@ -524,6 +527,8 @@ function geminiStreamError(
     ? String(errObj.message || errObj.status || JSON.stringify(errObj))
     : String(errorPayload)
   ).slice(0, 500);
+  if (status === 429) return rateLimitError("gemini", detail, req, attempt);
+  if (status === 503) return transientError("gemini", detail, req, attempt);
   return new LLMProviderError("gemini", status, detail, credentialErrorContext(req, attempt));
 }
 
