@@ -467,6 +467,134 @@ export function nativeFunctionArgs(data: { candidates?: GeminiCandidate[] }): Re
   return parts.find((p) => p?.functionCall)?.functionCall?.args ?? null;
 }
 
+function parseSSEDataLine(rawLine: string): Record<string, unknown> | null {
+  const line = rawLine.trim();
+  if (!line.startsWith("data:")) return null;
+  const jsonStr = line.slice(5).trim();
+  if (!jsonStr || jsonStr === "[DONE]") return null;
+  try {
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function* readSSEPayloads(
+  body: ReadableStream<Uint8Array> | null,
+  provider: LLMProviderName,
+): AsyncGenerator<Record<string, unknown>> {
+  if (!body) throw new Error(`${provider} returned an empty stream`);
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let completed = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) !== -1) {
+        const parsed = parseSSEDataLine(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        if (parsed) yield parsed;
+      }
+    }
+    buffer += decoder.decode();
+    for (const tailLine of buffer.split("\n")) {
+      const parsed = parseSSEDataLine(tailLine);
+      if (parsed) yield parsed;
+    }
+    completed = true;
+  } finally {
+    if (!completed) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+function geminiStreamError(
+  errorPayload: unknown,
+  req: LLMRequest & { userId: string },
+  attempt: LLMAttempt,
+): LLMProviderError {
+  const errObj = errorPayload && typeof errorPayload === "object"
+    ? (errorPayload as { code?: unknown; status?: unknown; message?: unknown })
+    : null;
+  const numericCode = typeof errObj?.code === "number" ? errObj.code : Number(errObj?.code);
+  const status = Number.isInteger(numericCode) && numericCode >= 400 && numericCode <= 599 ? numericCode : 500;
+  const detail = (errObj
+    ? String(errObj.message || errObj.status || JSON.stringify(errObj))
+    : String(errorPayload)
+  ).slice(0, 500);
+  if (status === 429) return rateLimitError("gemini", detail, req, attempt);
+  if (status === 503) return transientError("gemini", detail, req, attempt);
+  return new LLMProviderError("gemini", status, detail, credentialErrorContext(req, attempt));
+}
+
+async function readGeminiSSEStream(
+  res: Response,
+  req: LLMRequest & { userId: string },
+  attempt: LLMAttempt,
+) {
+  let chunkCount = 0;
+  const textParts: string[] = [];
+  let functionCall: LLMResult["functionCall"] = null;
+  let finishReason: string | undefined;
+  let lastUsage: { usageMetadata?: Record<string, unknown> } | null = null;
+  const sourcesByUrl = new Map<string, { url: string; title?: string; supportText?: string }>();
+
+  for await (const parsed of readSSEPayloads(res.body, "gemini")) {
+    if (parsed.error) throw geminiStreamError(parsed.error, req, attempt);
+    chunkCount++;
+    if (parsed.usageMetadata && typeof parsed.usageMetadata === "object") {
+      lastUsage = parsed as { usageMetadata?: Record<string, unknown> };
+    }
+    const candidate = (parsed.candidates as GeminiCandidate[] | undefined)?.[0];
+    if (!candidate) continue;
+    if (typeof candidate.finishReason === "string" && candidate.finishReason) {
+      finishReason = candidate.finishReason;
+    }
+    for (const part of candidate.content?.parts || []) {
+      if (part?.text && !part.thought) textParts.push(part.text);
+      if (!functionCall && part?.functionCall) {
+        functionCall = { name: part.functionCall.name, args: part.functionCall.args };
+      }
+    }
+    for (const src of geminiGroundedSources(candidate)) {
+      const existing = sourcesByUrl.get(src.url);
+      if (!existing) {
+        if (sourcesByUrl.size < 40) sourcesByUrl.set(src.url, { ...src });
+      } else {
+        if (!existing.title && src.title) existing.title = src.title;
+        if (src.supportText !== undefined) {
+          if (existing.supportText === undefined) {
+            existing.supportText = src.supportText;
+          } else if (src.supportText) {
+            const merged = [
+              ...existing.supportText.split("\n"),
+              ...src.supportText.split("\n"),
+            ].filter(Boolean);
+            existing.supportText = [...new Set(merged)].join("\n").slice(0, 16000);
+          }
+        }
+      }
+    }
+  }
+
+  const text = textParts.join("").trim();
+  if (chunkCount === 0 || (!text && !functionCall && !finishReason)) {
+    throw new Error("gemini returned an empty stream");
+  }
+  return {
+    text,
+    functionCall,
+    finishReason,
+    lastUsage,
+    sources: [...sourcesByUrl.values()],
+  };
+}
+
 /* ─── Request builders ───────────────────────────────────────────────────── */
 
 export function geminiBody(req: LLMRequest) {
@@ -658,7 +786,8 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
         console.warn(`[llm-fallback] ${req.feature || "unknown"}: retrying ${req.model} via ${attempt.fallbackKind}${attempt.model !== req.model ? ` (${attempt.model})` : ""}`);
       }
       if (attempt.provider === "gemini") {
-        const res = await callLLMWithRetry(geminiNativeUrl(attempt.model), {
+        const useStream = Boolean(req.longRunning);
+        const res = await callLLMWithRetry(geminiNativeUrl(attempt.model, useStream), {
           method: "POST",
           headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
           body: JSON.stringify(geminiBody(activeReq)),
@@ -669,6 +798,22 @@ export async function callLLM(req: LLMRequest & { userId: string }): Promise<LLM
           if (res.status === 429) throw rateLimitError("gemini", detail, req, attempt);
           if (res.status === 503) throw transientError("gemini", detail, req, attempt);
           throw new LLMProviderError("gemini", res.status, detail, credentialErrorContext(req, attempt));
+        }
+        if (useStream) {
+          const streamed = await readGeminiSSEStream(res, req, attempt);
+          const usageSource = streamed.lastUsage || {};
+          await recordLLMUsage({ userId: req.userId, feature: req.feature, model: attempt.model, provider: attempt.provider, keySource, keyId, usage: normalizeUsage(usageSource), reservation });
+          usageSettled = true;
+          const usage = extractUsageCounts(usageSource);
+          return {
+            text: streamed.text,
+            ...(req.reportTokenCost ? { tokenCost: (streamed.lastUsage?.usageMetadata?.totalTokenCount as number | undefined) ?? null } : {}),
+            ...(prepared ? { inputBudget: prepared.metadata } : {}),
+            ...(streamed.finishReason ? { finishReason: streamed.finishReason } : {}),
+            ...(usage ? { usage } : {}),
+            functionCall: streamed.functionCall,
+            ...(streamed.sources.length ? { sources: streamed.sources } : {}),
+          };
         }
         const data = await res.json();
         await recordLLMUsage({ userId: req.userId, feature: req.feature, model: attempt.model, provider: attempt.provider, keySource, keyId, usage: normalizeUsage(data), reservation });
@@ -816,43 +961,29 @@ export async function* callLLMStream(req: LLMRequest & { userId: string }): Asyn
   const activeProvider = active.provider;
   const reservation = activeReservation;
 
-  const reader = upstream.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let lastUsage: Parameters<typeof normalizeUsage>[0] = null; // the final chunk carries usageMetadata/usage
+  let lastUsage: Parameters<typeof normalizeUsage>[0] = {}; // the final chunk carries usageMetadata/usage
   let emittedText = false;
   // try/finally: an aborted consumer (client disconnect, thrown write) closes
   // this generator via .return(), which would skip a trailing record() and let
   // a user dodge their own cap by aborting every stream (audit 2026-08-02).
   try {
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) !== -1) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line.startsWith("data:")) continue;
-      const jsonStr = line.slice(5).trim();
-      if (!jsonStr || jsonStr === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(jsonStr);
-        if (parsed?.usageMetadata || parsed?.usage) lastUsage = parsed;
-        const delta =
-          activeProvider === "gemini"
-            ? parsed?.candidates?.[0]?.content?.parts?.map((p) => (p?.thought ? "" : p?.text || "")).join("")
-            : parsed?.choices?.[0]?.delta?.content;
-        if (delta) {
-          emittedText = true;
-          yield delta;
-        }
-      } catch {
-        /* skip unparseable chunk */
+    for await (const parsed of readSSEPayloads(upstream.body, activeProvider)) {
+      if (activeProvider === "gemini" && parsed.error) {
+        throw geminiStreamError(parsed.error, req, active);
+      }
+      if (parsed.usageMetadata || parsed.usage) lastUsage = parsed;
+      const delta =
+        activeProvider === "gemini"
+          ? ((parsed.candidates as GeminiCandidate[] | undefined)?.[0]?.content?.parts || [])
+              .map((p) => (p?.thought ? "" : p?.text || ""))
+              .join("")
+          : ((parsed.choices as { delta?: { content?: string } }[] | undefined)?.[0]?.delta?.content);
+      if (delta) {
+        emittedText = true;
+        yield delta;
       }
     }
-  }
-  if (!emittedText) throw new Error(`${activeProvider} returned an empty stream`);
+    if (!emittedText) throw new Error(`${activeProvider} returned an empty stream`);
   } finally {
     await recordLLMUsage({
       userId: req.userId, feature: req.feature, model: active.model, provider: activeProvider, keySource,

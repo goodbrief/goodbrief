@@ -8,6 +8,7 @@ import type {RecapLease} from '../recapGeneration.js';
 const slot='2026-11-27T13:00:00Z',config='stable-fixture';
 const claim=async(user='alice',type='sample_weekly',override=false)=>(await claimRecapRecovery(user,type,slot,config,override,true)).lease;
 const reject429=()=>Object.assign(new Error('fixture quota'),{provider:'gemini',status:429});
+const transportDrop=(code:string)=>Object.assign(new TypeError('terminated',{cause:Object.assign(new Error(`socket ${code}`),{code})}),{provider:'gemini'});
 describe('recap retry clock',()=>{
   it('makes the December evening retry eligible before the normally jittered :05 check',()=>{
     const retry=recapRetryEligibility(Date.parse('2026-12-03T16:05:14.983Z'),1);
@@ -119,6 +120,45 @@ describe.skipIf(!url)('durable recap progress and bounded per-slot admission wit
   it('does not treat provider gateway timeouts as definite non-billed rejections',()=>{
     expect(recapRetryAllowed(Object.assign(new Error('quota'),{status:429}))).toBe(true);
     expect(recapRetryAllowed(Object.assign(new Error('gateway'),{status:504}))).toBe(false);
+  });
+  it('clears pending checkpoint and retries on transient ECONNRESET/EPIPE drops while reusing earlier steps, bounded at 3 attempts',async()=>{
+    const filterWork=vi.fn(async()=>({text:'[1,2]'}));
+    const first=(await claim())!;
+    expect(await recapStep(first,'filter',{model:'neon',source:'snapshot'},filterWork)).toEqual({text:'[1,2]'});
+    const reset=transportDrop('ECONNRESET');
+    await expect(recapStep(first,'final','same-input',async()=>{throw reset;})).rejects.toBe(reset);
+    await failRecapRecovery(first,reset);await releaseRecapRecovery(first);
+    expect(first.recovery?.stopped).toBe(false);
+    expect(first.recovery?.nextRetryAt).toBeTruthy();
+
+    await state.pool.query(`UPDATE profiles SET recap_generation_state=jsonb_set(recap_generation_state,'{sample_weekly,nextRetryAt}',to_jsonb((now()-interval '1 second')::text)) WHERE user_id='alice'`);
+    const second=(await claim())!;expect(second.recovery?.attempt).toBe(2);
+    await recapStep(second,'filter',{model:'neon',source:'snapshot'},filterWork);expect(filterWork).toHaveBeenCalledTimes(1);
+    const epipe=transportDrop('EPIPE');
+    await expect(recapStep(second,'final','same-input',async()=>{throw epipe;})).rejects.toBe(epipe);
+    await failRecapRecovery(second,epipe);await releaseRecapRecovery(second);
+    expect(second.recovery?.stopped).toBe(false);
+    expect(second.recovery?.nextRetryAt).toBeTruthy();
+
+    await state.pool.query(`UPDATE profiles SET recap_generation_state=jsonb_set(recap_generation_state,'{sample_weekly,nextRetryAt}',to_jsonb((now()-interval '1 second')::text)) WHERE user_id='alice'`);
+    const third=(await claim())!;expect(third.recovery?.attempt).toBe(3);
+    await expect(recapStep(third,'final','same-input',async()=>{throw reset;})).rejects.toBe(reset);
+    await failRecapRecovery(third,reset);await releaseRecapRecovery(third);
+    expect(third.recovery?.stopped).toBe(true);
+    expect(third.recovery?.nextRetryAt).toBeUndefined();
+    const saved=(await state.pool.query("SELECT recap_generation_state->'sample_weekly' AS state FROM profiles WHERE user_id='alice'")).rows[0].state;
+    expect(saved).toMatchObject({slot,attempt:3,status:'stopped',nextRetryAt:null});
+    expect(await claim()).toBeNull();
+  });
+  it('keeps ABORT_ERR pending and non-retryable instead of clearing checkpoint',async()=>{
+    const first=(await claim())!;
+    const aborted=transportDrop('ABORT_ERR');
+    await expect(recapStep(first,'final','snapshot',async()=>{throw aborted;})).rejects.toBe(aborted);
+    await failRecapRecovery(first,aborted);await releaseRecapRecovery(first);
+    expect(first.recovery?.stopped).toBe(true);
+    expect(await claim()).toBeNull();
+    const saved=(await state.pool.query("SELECT recap_generation_state->'sample_weekly' AS state FROM profiles WHERE user_id='alice'")).rows[0].state;
+    expect(Object.values(saved.checkpoint as Record<string,{state:string}>)).toEqual([{state:'pending'}]);
   });
   it('prunes removed definitions and expires evidence without reopening an uncertain running attempt',async()=>{
     const lease=(await claim())!;await queueRecapLease(lease,{automatic:true,generationAt:new Date().toISOString()});

@@ -109,6 +109,52 @@ async function saveCheckpoint(lease: RecapLease) {
   if (!row) throw new RecapCheckpointError();
 }
 
+const RETRYABLE_RECAP_TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+const NON_RETRYABLE_RECAP_ERROR_NAMES = new Set([
+  "RecapGenerationDeadlineError",
+  "RecapCheckpointError",
+  "RecapUncertainStepError",
+  "AbortError",
+  "TimeoutError",
+]);
+
+function hasNonRetryableRecapErrorName(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current = error;
+  for (let depth = 0; depth < 8 && current && typeof current === "object" && !seen.has(current); depth++) {
+    seen.add(current);
+    if (current instanceof RecapCheckpointError || current instanceof RecapUncertainStepError) return true;
+    const e = current as { name?: unknown; cause?: unknown };
+    if (typeof e.name === "string" && NON_RETRYABLE_RECAP_ERROR_NAMES.has(e.name)) return true;
+    current = e.cause;
+  }
+  return false;
+}
+
+/** True only for allowlisted transient network drops with no HTTP status and
+ * no local deadline/abort/checkpoint error. ABORT_ERR is intentionally excluded. */
+export function isRetryableRecapTransportError(
+  error: unknown,
+  diagnostic = processingErrorDiagnostics(error),
+): boolean {
+  if (diagnostic.httpStatus) return false;
+  if (!diagnostic.transportCode || !RETRYABLE_RECAP_TRANSPORT_CODES.has(diagnostic.transportCode)) return false;
+  if (hasNonRetryableRecapErrorName(error)) return false;
+  return true;
+}
+
 /** Fingerprint only caller-supplied NON-credential inputs. Never share cached
  * user text across owners, settings, source snapshots or scheduled slots. */
 export async function recapStep<T>(lease: RecapLease | null, name: string, input: unknown, work:()=>Promise<T>):Promise<T> {
@@ -123,8 +169,10 @@ export async function recapStep<T>(lease: RecapLease | null, name: string, input
   try { value=await work(); }
   catch(error) {
     const diagnostic=processingErrorDiagnostics(error);
-    // A definite provider rejection is not an unknown completed generation.
-    if (diagnostic.httpStatus && [400,401,402,403,404,409,422,429,503].includes(diagnostic.httpStatus)) {
+    // Definite provider rejections and allowlisted transient transport drops
+    // clear the pending checkpoint so bounded retries can re-run the step.
+    if ((diagnostic.httpStatus && [400,401,402,403,404,409,422,429,503].includes(diagnostic.httpStatus))
+      || isRetryableRecapTransportError(error, diagnostic)) {
       delete lease.recovery.checkpoint[key];
       await saveCheckpoint(lease);
     }
@@ -137,9 +185,9 @@ export async function recapStep<T>(lease: RecapLease | null, name: string, input
 
 export function recapRetryAllowed(error: unknown): boolean {
   const d=processingErrorDiagnostics(error);
-  // Caller/network deadlines are ambiguous billed outcomes, not invitations to
-  // silently resend. Retry definite transient rejections only, bounded per slot.
-  return d.httpStatus===429 || d.httpStatus===503;
+  // Caller deadlines and HTTP 500/502/504 remain non-retryable. Retry definite
+  // 429/503 rejections and allowlisted transient transport drops, bounded per slot.
+  return d.httpStatus===429 || d.httpStatus===503 || isRetryableRecapTransportError(error, d);
 }
 
 /** Eligibility is checked by the existing hourly scheduler at :05. Snap the

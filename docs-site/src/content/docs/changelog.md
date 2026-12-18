@@ -5,6 +5,8 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Long-running Gemini recap calls now use streaming SSE responses (`streamGenerateContent?alt=sse`) to keep sockets active during extended reasoning and generation, and scheduled recaps allow bounded retries (up to three attempts per slot, reusing completed steps) after transient network drops such as `ECONNRESET` or `EPIPE` while keeping deadlines, aborts, and HTTP 500/502/504 errors non-retryable. [Recap recovery](/operations/recap-recovery/)
+
 - Feed sync applies publisher date corrections to saved articles. Items with missing or invalid dates keep their place in publication-date order on later syncs. [RSS and newsletters](/sources/rss-and-newsletters/)
 
 - Long [recap episodes](/delivery/podcast-feed/) use less memory during assembly and upload. If generation stops before saving, the recap now shows an error and offers another attempt when the generation lock expires.
