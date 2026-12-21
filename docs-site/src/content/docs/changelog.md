@@ -5,6 +5,8 @@ description: "Selected public-facing changes to client connectivity, local setup
 
 ## December 2026
 
+- Followed-story research normalises citations before validation: raw URLs matching selected evidence across scheme, host case, default ports, trailing slashes, fragments, tracking parameters, library reader paths, or unambiguous unresolved grounding redirects map to the stored canonical evidence URL, while unmatched links, unknown `evidence:` IDs, unsafe schemes, bare `www.` mentions, and unmatched bare URLs downgrade to plain text. Final validation still requires every remaining link to match selected evidence, rejects raw HTML, and fails completed reports left with no valid citation. Story failure handling also classifies provider HTTP `429` responses as `quota` rather than `credentials` even when provider text mentions billing or plan details. [Story citations](/decisions/story-citations/) · [Followed stories](/processing/followed-stories/)
+
 - Long-running Gemini recap calls now use streaming SSE responses (`streamGenerateContent?alt=sse`) to keep sockets active during extended reasoning and generation, and scheduled recaps allow bounded retries (up to three attempts per slot, reusing completed steps) after transient network drops such as `ECONNRESET` or `EPIPE` while keeping deadlines, aborts, and HTTP 500/502/504 errors non-retryable. [Recap recovery](/operations/recap-recovery/)
 
 - Feed sync applies publisher date corrections to saved articles. Items with missing or invalid dates keep their place in publication-date order on later syncs. [RSS and newsletters](/sources/rss-and-newsletters/)

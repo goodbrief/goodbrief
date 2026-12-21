@@ -36,7 +36,7 @@ export const libraryResources: readonly LibraryResource[] = [
   { kind:"story_chat", description:"Saved story conversation; assistant text is not verified fact", scopes:["stories:read"],
     from:`story_chat_messages r ${storyParent}`, fields:"r.story_id,r.role,r.content,r.created_at", title:"s.name", parents:{story_id:"r.story_id"} },
   { kind:"story_run",description:"Full retained research report, evidence, coverage and safe run status, including quiet checks",scopes:["stories:read"],
-    from:`story_runs r ${storyParent}`,fields:"r.story_id,r.status,r.trigger,r.attempt,r.result,r.article_id,r.error_code,r.retry_at,r.created_at,r.finished_at",title:"s.name",parents:{story_id:"r.story_id"} },
+    from:`story_runs r ${storyParent}`,fields:"r.story_id,r.status,r.trigger,r.attempt,r.result - 'operator_diagnostics' AS result,r.article_id,r.error_code,r.retry_at,r.created_at,r.finished_at",title:"s.name",parents:{story_id:"r.story_id"} },
   { kind:"story_configuration",description:"Versioned monitoring instructions, source policy, schedules and chart configuration",scopes:["stories:read"],
     from:`story_config_history r ${storyParent}`,fields:"r.story_id,r.version,r.configuration,r.created_at",title:"s.name",parents:{story_id:"r.story_id"} },
   { kind:"story_revision", description:"Retained past story summaries and change descriptions", scopes:["stories:read"],

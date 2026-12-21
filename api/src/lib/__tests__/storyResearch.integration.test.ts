@@ -5,7 +5,7 @@ import { useBaselineDatabase } from "../../test/baselineDatabase.js";
 const state=vi.hoisted(()=>({pool:null as Pool | null,llm:vi.fn(),prefs:vi.fn(async () => ({} as {time_zone?:string}))}));
 vi.mock('../db.js',()=>({getPool:()=>state.pool,query:(s:string,p:unknown[])=>state.pool.query(s,p),
   queryRows:async(s:string,p:unknown[])=>(await state.pool.query(s,p)).rows,queryOne:async(s:string,p:unknown[])=>(await state.pool.query(s,p)).rows[0]||null}));
-vi.mock('../llm.js',()=>({callLLM:state.llm}));
+vi.mock('../llm.js',async(importOriginal)=>({...(await importOriginal<typeof import('../llm.js')>()),callLLM:state.llm}));
 vi.mock('../gemini.js',()=>({getUserPrefs:state.prefs}));
 vi.mock('../aiModels.js',()=>({getModelPreference:()=> 'gemini-test'}));
 vi.mock('../sourceHealth.js',()=>({automaticWorkAllowed:async()=>true}));
@@ -13,6 +13,7 @@ vi.mock('../errorLogger.js',()=>({logError:vi.fn()}));
 vi.mock('../processingFailures.js',()=>({reportProcessingFailure:vi.fn().mockResolvedValue(undefined),resolveProcessingFailure:vi.fn().mockResolvedValue(undefined),processingFailureReason:()=> 'Research incomplete'}));
 vi.mock('../storyMetrics.js',()=>({syncStoryMetrics:vi.fn()}));
 vi.mock('../storyDispatch.js',()=>({dispatchStoryRun:vi.fn().mockResolvedValue(undefined)}));
+import {LLMRateLimitError} from '../llm.js';
 import {saveStory,listStoryRuns} from '../storyService.js';
 import {proposeStoryChange,proposeStoryDraft} from '../storyChatControl.js';
 import {queueStoryRun,executeStoryRun,validateResearchResult,dispatchStoryResearch,libraryEvidence} from '../storyResearch.js';
@@ -592,5 +593,34 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     await executeStoryRun('alice',r.id);
     expect(state.llm.mock.calls).toHaveLength(calls);
     expect((await listStoryRuns('alice',s.id)).runs[0].status).toBe('published');
+  });
+  it('classifies Gemini HTTP 429 with billing text as quota rather than suspending on credentials',async()=>{
+    state.llm.mockRejectedValue(new LLMRateLimitError('gemini','You exceeded your current quota, please check your plan and billing details.'));
+    const s=await saveStory('alice',{name:'Quota 429 story',auto_enrich_schedule:'daily',research_config:{sources:'library'}});
+    const r=await queueStoryRun('alice',s.id,'quota-429','scheduled');
+    await executeStoryRun('alice',r.id);
+    const run=(await state.pool.query('SELECT status,error_code,retry_at FROM story_runs WHERE id=$1',[r.id])).rows[0];
+    expect(run.status).toBe('error');
+    expect(run.error_code).toBe('provider_429');
+    expect(run.retry_at).toBeTruthy();
+    const health=(await state.pool.query("SELECT state,reason FROM source_health_work WHERE user_id='alice' AND work_key=$1",[`story:${s.id}`])).rows[0];
+    expect(health).toEqual({state:'retrying',reason:'quota'});
+  });
+  it('stores sanitized operator_diagnostics in story_runs.result without exposing it via listStoryRuns',async()=>{
+    responses(false);const original=state.llm.getMockImplementation()!;
+    state.llm.mockImplementation(async(req:LLMRequest)=>{
+      const answer=await original(req);
+      if(req.responseSchema?.properties.material)answer.text=JSON.stringify({...JSON.parse(answer.text),report:'Only [Unmatched](https://user:pw@unverified.example/p?token=SECRET).'});
+      return answer;
+    });
+    const s=await saveStory('alice',{name:'Operator diag story',research_config:{sources:'library'}});
+    const r=await queueStoryRun('alice',s.id,'operator-diag');
+    await executeStoryRun('alice',r.id);
+    const raw=(await state.pool.query('SELECT result FROM story_runs WHERE id=$1',[r.id])).rows[0].result;
+    expect(raw.operator_diagnostics.offending_links).toEqual(['https://unverified.example/p']);
+    expect(JSON.stringify(raw.operator_diagnostics)).not.toContain('SECRET');
+    const apiRun=(await listStoryRuns('alice',s.id)).runs[0];
+    expect(apiRun.result).not.toHaveProperty('operator_diagnostics');
+    expect(JSON.stringify(apiRun)).not.toContain('unverified.example');
   });
 });
