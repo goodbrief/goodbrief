@@ -72,7 +72,7 @@ export interface StoryRun {
     stage?: string;
     calls?: number;
     searches?: number;
-    coverage?: { library_candidates?: number; research_time_limited?: boolean; charts_incomplete?: boolean };
+    coverage?: { research_partial?: boolean; library_candidates?: number; research_time_limited?: boolean; charts_incomplete?: boolean };
     diagnostics?: { provider?: string; model?: string; keyId?: string; httpStatus?: number; transportCode?: string };
     trackers?: { datasets?: { datasetKey: string; name: string; status: string; reason: string }[] };
   };

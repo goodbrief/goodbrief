@@ -18,6 +18,7 @@ import {saveStory,listStoryRuns} from '../storyService.js';
 import {proposeStoryChange,proposeStoryDraft} from '../storyChatControl.js';
 import {queueStoryRun,executeStoryRun,validateResearchResult,dispatchStoryResearch,libraryEvidence} from '../storyResearch.js';
 import {storyPolicy} from '../storyPolicy.js';
+import {readerOrigin} from '../publicOrigins.js';
 import {dispatchStoryRun} from '../storyDispatch.js';
 import {reportProcessingFailure} from '../processingFailures.js';
 import {syncStoryMetrics} from '../storyMetrics.js';
@@ -32,13 +33,13 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
   });
   afterEach(() => vi.unstubAllEnvs());
   beforeEach(()=>{state.llm.mockReset();vi.mocked(syncStoryMetrics).mockReset();vi.mocked(dispatchStoryRun).mockClear();vi.mocked(reportProcessingFailure).mockClear();});
-  function responses(material=true,complete=true){
+  function responses(material=true,complete=true,reportOverrides:Record<string,unknown>={}){
     state.llm.mockImplementation(async(req:LLMRequest)=>{
       if(req.responseSchema===undefined) return {text:'Verified external evidence',sources:[{url:'https://official.example/report',title:'Official report'}]};
       if(req.responseSchema.properties.queries)return {text:JSON.stringify({subjects:['Tesla'],queries:['Tesla'],question:'Is there approval?'})};
       if(!req.responseSchema.properties.material)return {text:JSON.stringify({question:''})};
       const source=(await state.pool.query("SELECT id FROM articles WHERE user_id='alice' AND url='https://example.test/tesla'")).rows[0];
-      return {text:JSON.stringify({title:'Approval update',report:`A [verified finding](https://app.goodbrief.co/?article=${source.id}).`,understanding:'Approval recorded; activation unknown.',material,complete,reason:'A new regulatory decision',evidence_ids:['L1']})};
+      return {text:JSON.stringify({title:'Approval update',report:`A [verified finding](${readerOrigin()}/?article=${source.id}).`,understanding:'Approval recorded; activation unknown.',material,complete,reason:'A new regulatory decision',evidence_ids:['L1'],...reportOverrides})};
     });
   }
   it('publishes a verified narrative with explicit chart gaps, without pretending charts succeeded',async()=>{
@@ -213,13 +214,60 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     const next=await queueStoryRun('alice',s.id,'report');await executeStoryRun('alice',next.id);
     expect((await listStoryRuns('alice',s.id)).runs[0].status).toBe('published');
   });
-  it('configuration changes cancel queued runs, and incomplete checks never become quiet',async()=>{
+  it('configuration changes cancel queued runs',async()=>{
     responses();const s=await saveStory('alice',{name:'Tesla'});
     const old=await queueStoryRun('alice',s.id,'old');await saveStory('alice',{description:'New constraints'},s.id);
     await executeStoryRun('alice',old.id);expect(state.llm).not.toHaveBeenCalled();
     expect((await listStoryRuns('alice',s.id)).runs[0].status).toBe('cancelled');
-    responses(false,false);const incomplete=await queueStoryRun('alice',s.id,'incomplete');await executeStoryRun('alice',incomplete.id);
-    expect((await listStoryRuns('alice',s.id)).runs[0]).toMatchObject({status:'error',article_id:null});
+  });
+  it.each([
+    {material:false,publication:'material',publish_updates:true,status:'quiet'},
+    {material:false,publication:'always',publish_updates:true,status:'published'},
+    {material:true,publication:'material',publish_updates:false,status:'updated'},
+  ])('records a manual partial check as $status under the saved policy',async({material,publication,publish_updates,status})=>{
+    responses(material,false,{reason:material?'New finding':'No material change'});
+    const s=await saveStory('alice',{name:'Regional tracker',research_config:{sources:'both',publication,publish_updates,max_searches:1}});
+    const run=await queueStoryRun('alice',s.id,'partial');
+    await executeStoryRun('alice',run.id);
+    const saved=(await state.pool.query('SELECT * FROM story_runs WHERE id=$1',[run.id])).rows[0];
+    expect(saved).toMatchObject({status,error_code:null,retry_at:null,result:{complete:false,material,coverage:{research_partial:true}}});
+    expect(saved.result.report).toMatch(/^Partial check\..*could not be verified.*do not confirm that nothing changed/);
+    expect(saved.result.report).toContain('[verified finding](http');
+    expect(saved.result.understanding).toMatch(/^Partial check\./);
+    if(!material)expect(saved.result.reason).toBe('Partial check (verified findings only). No material change');
+    const story=(await state.pool.query('SELECT summary FROM stories WHERE id=$1',[s.id])).rows[0];
+    expect(story.summary).toBe(saved.result.understanding);
+    const health=(await state.pool.query('SELECT state FROM source_health_work WHERE target_id=$1',[s.id])).rows[0];
+    expect(health.state).toBe('healthy');
+    if(status==='published'){
+      const article=(await state.pool.query('SELECT content FROM articles WHERE id=$1',[saved.article_id])).rows[0];
+      expect(article.content).toBe(saved.result.report);
+    }else expect(saved.article_id).toBeNull();
+    expect(dispatchStoryRun).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['blank report',{report:' '},'research_incomplete'],
+    ['blank understanding',{understanding:''},'research_incomplete'],
+    ['no selected evidence',{evidence_ids:[]},'research_incomplete'],
+    ['no inline citation',{report:'[Unsupported](https://unknown.example/notice)'},'research_incomplete'],
+    ['unknown evidence',{evidence_ids:['W99']},'unknown_citation'],
+    ['raw HTML',{understanding:'<em>Unverified</em>'},'disallowed_html'],
+  ] as const)('rejects a partial report with %s',async(_label,overrides,code)=>{
+    responses(false,false,overrides);
+    const s=await saveStory('alice',{name:'Regional tracker'});
+    const run=await queueStoryRun('alice',s.id,'unusable');
+    await executeStoryRun('alice',run.id);
+    expect((await listStoryRuns('alice',s.id)).runs[0]).toMatchObject({status:'error',error_code:code,article_id:null,retry_at:null});
+  });
+  it('preserves reported milestones when a partial update is published',async()=>{
+    responses(true,false,{milestone_ids:['approval']});
+    const s=await saveStory('alice',{name:'Milestone tracker',research_config:{milestones:['proposal','approval']}});
+    await state.pool.query('UPDATE stories SET research_state=$2 WHERE id=$1',[s.id,{reported_milestones:['proposal']}]);
+    const run=await queueStoryRun('alice',s.id,'partial-milestone');
+    await executeStoryRun('alice',run.id);
+    expect((await listStoryRuns('alice',s.id)).runs[0].status).toBe('published');
+    const {research_state}=(await state.pool.query('SELECT research_state FROM stories WHERE id=$1',[s.id])).rows[0];
+    expect(research_state.reported_milestones).toEqual(['proposal']);
   });
   it('chat proposes a validated change without applying it',async()=>{
     const s=await saveStory('alice',{name:'Editable',research_config:{sources:'library'}});
@@ -524,16 +572,42 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     expect(state.llm.mock.calls.filter(([req])=>req.responseSchema?.properties.queries)).toHaveLength(1);
     expect((await state.pool.query('SELECT id FROM articles WHERE url=$1',[`story-update://${run.id}`])).rows).toHaveLength(1);
   });
-  it('does not retry an incomplete library-only report unchanged or enable web search',async()=>{
+  it.each(['duplicate source','no sources','reserve expired'])('records partial coverage after a repair with %s',async outcome=>{
+    responses(false,false,{coverage_question:'Check the pending notice'});
+    const original=state.llm.getMockImplementation()!;
+    const s=await saveStory('alice',{name:'Repair tracker',auto_enrich_schedule:'daily',research_config:{sources:'both',max_searches:1}});
+    const run=await queueStoryRun('alice',s.id,'repair-gaps','scheduled');
+    const lastAttempt=outcome==='reserve expired';
+    if(lastAttempt)await state.pool.query('UPDATE story_runs SET attempt=1 WHERE id=$1',[run.id]);
+    await executeStoryRun('alice',run.id);
+    const get=async()=>(await state.pool.query('SELECT * FROM story_runs WHERE id=$1',[run.id])).rows[0];
+    expect(await get()).toMatchObject({status:'error',attempt:lastAttempt?2:1,error_code:'research_incomplete',
+      checkpoint:{coverage_repair:{searched:false,question:'Check the pending notice'}}});
+    const started=Date.now(),clock=vi.spyOn(Date,'now');
+    // Move into the report reserve after the attempt starts, while loading preferences.
+    if(outcome==='reserve expired')state.prefs.mockImplementationOnce(async()=>{
+      clock.mockReturnValue(started+STORY_RUN_MS-STORY_REPORT_RESERVE_MS+1000);
+      return {};
+    });
+    if(outcome==='no sources')state.llm.mockImplementation(async(req:LLMRequest)=>req.webSearch?{text:'No new sources',sources:[]}:original(req));
+    try {
+      await state.pool.query('UPDATE story_runs SET retry_at=now() WHERE id=$1',[run.id]);
+      await executeStoryRun('alice',run.id);
+      expect(await get()).toMatchObject({status:'quiet',attempt:lastAttempt?3:2,error_code:null,retry_at:null,article_id:null,
+        result:{complete:false,searches:lastAttempt?0:1,coverage:{research_partial:true,research_time_limited:lastAttempt}}});
+      expect(state.llm.mock.calls.filter(([req])=>req.responseSchema?.properties.material)).toHaveLength(2);
+    }finally{clock.mockRestore();}
+  });
+  it('records a scheduled library-only partial report without enabling web search',async()=>{
     responses(false,false);
     const s=await saveStory('alice',{name:'Tesla library-only coverage',auto_enrich_schedule:'daily',research_config:{sources:'library'}});
     const run=await queueStoryRun('alice',s.id,'no-web-repair','scheduled');
     await executeStoryRun('alice',run.id);
     expect((await state.pool.query('SELECT status,error_code,retry_at,checkpoint FROM story_runs WHERE id=$1',[run.id])).rows[0])
-      .toEqual({status:'error',error_code:'research_incomplete',retry_at:null,checkpoint:{}});
+      .toEqual({status:'quiet',error_code:null,retry_at:null,checkpoint:{}});
     expect(state.llm.mock.calls.some(([req])=>req.webSearch)).toBe(false);
     expect(dispatchStoryRun).not.toHaveBeenCalled();
-    expect(reportProcessingFailure).toHaveBeenCalledWith(expect.objectContaining({outcome:'stopped',runId:run.id}));
+    expect(reportProcessingFailure).not.toHaveBeenCalled();
   });
   it('distinguishes truncated search output and retains completed charts after a manual narrative failure',async()=>{
     responses(false);const original=state.llm.getMockImplementation()!;
@@ -579,20 +653,22 @@ describe.skipIf(!url)('Story workspaces PostgreSQL',()=>{
     responses();await executeStoryRun('alice',another.id);
     expect((await state.pool.query('SELECT status,checkpoint FROM story_runs WHERE id=$1',[another.id])).rows[0]).toEqual({status:'cancelled',checkpoint:{}});
   });
-  it('resumes a validated draft without further model calls after a publication failure',async()=>{
-    responses();const s=await saveStory('alice',{name:'Tesla',auto_enrich_schedule:'daily'});
+  it.each([true,false])('resumes a validated draft (complete=%s) without more calls after a publication failure',async complete=>{
+    responses(true,complete);const s=await saveStory('alice',{name:'Tesla',auto_enrich_schedule:'daily'});
     const r=await queueStoryRun('alice',s.id,'publish-retry','scheduled');
     await state.pool.query(`CREATE FUNCTION fail_story_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test publication failure'; END $$;
       CREATE TRIGGER test_publication_failure BEFORE INSERT ON story_summary_history FOR EACH ROW EXECUTE FUNCTION fail_story_publication()`);
     try {await executeStoryRun('alice',r.id);}finally{await state.pool.query('DROP TRIGGER test_publication_failure ON story_summary_history; DROP FUNCTION fail_story_publication()');}
     const saved=(await state.pool.query('SELECT * FROM story_runs WHERE id=$1',[r.id])).rows[0];
-    expect(saved.status).toBe('error');expect(saved.checkpoint.draft.complete).toBe(true);
+    expect(saved.status).toBe('error');expect(saved.checkpoint.draft.complete).toBe(complete);
     expect((await state.pool.query('SELECT id FROM articles WHERE url=$1',[`story-update://${r.id}`])).rows).toHaveLength(0);
     const calls=state.llm.mock.calls.length;
     await state.pool.query("UPDATE story_runs SET retry_at=now()-interval '1 second' WHERE id=$1",[r.id]);
     await executeStoryRun('alice',r.id);
     expect(state.llm.mock.calls).toHaveLength(calls);
     expect((await listStoryRuns('alice',s.id)).runs[0].status).toBe('published');
+    const {result}=(await state.pool.query('SELECT result FROM story_runs WHERE id=$1',[r.id])).rows[0];
+    expect(result.report.split('Partial check.').length-1).toBe(complete?0:1);
   });
   it('classifies Gemini HTTP 429 with billing text as quota rather than suspending on credentials',async()=>{
     state.llm.mockRejectedValue(new LLMRateLimitError('gemini','You exceeded your current quota, please check your plan and billing details.'));
