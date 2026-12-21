@@ -1,22 +1,23 @@
 # Handoff
 
-Branch: `fix/recap-gemini-econnreset-resilience` (base `origin/main` at `0c1599e`, latest fix commit `0acd76f`).
+Branch: `fix/story-citation-normalisation` (base `origin/main` at `a7701b9`, fix commit `0cc6b05`, local only).
 
 ## What changed
 
-- Long-running Gemini calls now stream via `readGeminiSSEStream` so long-running requests do not hit idle socket timeouts, and `readSSEPayloads` cancels uncompleted stream readers on early exit or error.
-- Mid-stream Gemini SSE 429 and 503 errors now map to `LLMRateLimitError` and `LLMTransientError` so they participate in retry and fallback policies.
-- Recap recovery retries allowlisted transient network drops with no HTTP response (such as `ECONNRESET` and `EPIPE`) up to the bounded per-slot attempt cap while keeping `TimeoutError`, `AbortError`, deadlines, HTTP 500/502/504, and crashed pending steps non-retryable.
-- Updated `docs-site/src/content/docs/decisions/uncertain-spend.md` to document the bounded transient network-drop retry exception.
+- Added story citation normalisation in `api/src/lib/storyEvidence.ts` before validation: `evidence:ID` citations, normalised raw URLs, selected library links, grounding redirects, unambiguous publisher URLs for unresolved grounding redirects, titles, angle destinations, reference definitions, footnotes, and autolinks map to canonical evidence URLs; unmatched links, unknown IDs, unsafe schemes, bare `www.` mentions, and leftover `evidence:` text become plain text.
+- Kept `validateResearchResult` rejecting raw HTML, unverified links, and completed reports left with no valid citation.
+- Saved bounded, sanitized `operator_diagnostics` in `story_runs.result` on validation failure, excluded from runs API, `safeDiagnostics`, alerts, and MCP `story_run` reads.
+- Classified provider HTTP 429 errors as `quota` rather than `credentials` in story health recording and `retryableStoryFailure` without changing SQL.
+- Updated `docs-site/src/content/docs/decisions/story-citations.md` and `docs-site/src/content/docs/changelog.md`.
 
 ## Verified state
 
-Targeted unit tests for LLM story/stream policy and recap recovery pass after the code changes; full test, typecheck, build, markdown-link, and privacy-scan verification runs after this handoff commit.
+API and root typechecks, unit tests, lint, builds, Markdown link check, and privacy scan pass locally; DB integration tests skip without a local test database.
 
 ## Decisions and open issues
 
-No open code issues. Keep `TimeoutError` excluded even when wrapped with a transport error cause so caller timeouts never trigger automatic recap retries.
+Left `research_incomplete` coverage-repair behaviour unchanged pending maintainer review.
 
 ## Next step and blockers
 
-Inspect the branch, push `fix/recap-gemini-econnreset-resilience`, and open a pull request to `main`. No blockers.
+Review local commits, push `fix/story-citation-normalisation`, and open a PR for issue #198. No blockers.
