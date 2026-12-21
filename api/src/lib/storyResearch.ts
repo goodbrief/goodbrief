@@ -3,7 +3,7 @@ import type { MetricStory, MetricProgress } from "./metricProgress.js";
 import { randomUUID } from 'node:crypto';
 import {storyLibrarySearch} from './storyLibrarySearch.js';
 import { dispatchStoryRun } from './storyDispatch.js';
-import {directStorySources,storyFailureCode,repairableStoryResponse,retryableStoryFailure,materializeStoryCitations,canonicalEvidenceUrl,storyEvidenceContext as evidenceContext} from './storyEvidence.js';
+import {directStorySources,storyFailureCode,repairableStoryResponse,retryableStoryFailure,normalizeStoryCitations,collectValidationDiagnostics,storyHealthReasonInput,canonicalEvidenceUrl,trimAutolinkUrl,storyEvidenceContext as evidenceContext,type CitationNormalizationStats,type ValidationOperatorDiagnostics} from './storyEvidence.js';
 import {processingErrorDiagnostics} from './processingDiagnostics.js';
 import { getPool, query, queryOne } from './db.js';
 import { queryRows } from './boundedReadDb.js';
@@ -76,12 +76,6 @@ function parsed<T = Record<string, unknown>>(text: string): T {
 }
 function publicUrl(raw: string): string | null {
   try {const u=new URL(raw); return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password ? u.href : null;} catch{return null;}
-}
-function trimAutolinkUrl(raw: string): string {
-  let value = raw.replace(/[.,;:!?'"`]+$/, '');
-  while (value.endsWith(')') && (value.match(/\)/g)?.length || 0) > (value.match(/\(/g)?.length || 0)) value = value.slice(0, -1);
-  while (value.endsWith(']') && (value.match(/\]/g)?.length || 0) > (value.match(/\[/g)?.length || 0)) value = value.slice(0, -1);
-  return value.replace(/[.,;:!?'"`]+$/, '');
 }
 function validateResearchMarkdown(text: string, urls: Set<string>): void {
   if (/evidence\s*:/i.test(text)) throw new Error('Report contains an unverified source link');
@@ -228,6 +222,8 @@ export async function executeStoryRun(userId:string,runId:string) {
   let trackerOutcome:ResearchCheckpoint["metrics"]=null;
   let activeModel='';
   let coverageRepairPlanned=false;
+  let operatorDiagnostics:ValidationOperatorDiagnostics|null=null;
+  let citationNormalization:Partial<CitationNormalizationStats>|undefined;
   const budget=storyExecutionBudget();
   // Private execution state is separate from public/searchable result metadata.
   // Same immutable run/config only; stale evidence is rebuilt after one day.
@@ -378,9 +374,24 @@ export async function executeStoryRun(userId:string,runId:string) {
     let result=checkpoint.draft ? validateResearchResult(checkpoint.draft,evidence) : null;
     for(let repair=0;!result&&repair<2;repair++) {
       const answer=await invoke(reportRequest);
-      try {result=validateResearchResult(materializeStoryCitations(parsed<ResearchResult>(answer.text),evidence),evidence);break;}
+      let draft:ResearchResult|undefined;
+      let droppedLinks:string[]=[];
+      let normStats:Partial<CitationNormalizationStats>|undefined;
+      try {
+        draft=parsed<ResearchResult>(answer.text);
+        const normalized=normalizeStoryCitations(draft,evidence);
+        droppedLinks=normalized.droppedLinks;
+        normStats=normalized.stats;
+        result=validateResearchResult(normalized.result,evidence);
+        citationNormalization=Object.keys(normStats).length?normStats:undefined;
+        operatorDiagnostics=null;
+        break;
+      }
       catch(error) {
-        if(repair||!repairableStoryResponse(error))throw error;
+        if(repair||!repairableStoryResponse(error)){
+          operatorDiagnostics=collectValidationDiagnostics(draft,error,droppedLinks,normStats);
+          throw error;
+        }
         reportRequest.messages=[...reportRequest.messages,{role:'user',content:`The report failed validation (${storyFailureCode(error)}). Regenerate the full JSON report. Select supplied evidence IDs and cite with [descriptive title](evidence:W1) or the actual supplied ID. Use evidence:ID links in both report and understanding, including for a no-change report. Do not generate raw URLs, reference-style links, or HTML tags; the server inserts verified URLs.`}];
       }
     }
@@ -423,7 +434,7 @@ export async function executeStoryRun(userId:string,runId:string) {
       }
       const selected=evidence.filter(e=>result.evidence_ids.includes(e.id));
       for(const e of selected.filter(e=>e.article_id))await tx.query(`INSERT INTO story_articles(story_id,user_id,article_id,notes) VALUES($1,$2,$3,'Research evidence') ON CONFLICT(story_id,article_id) DO NOTHING`,[story.id,userId,e.article_id]);
-      const stored={...run.result,...result,trackers:metricResult,evidence:selected.map(({text,...e})=>({...e,excerpt:text.slice(0,1500)})),calls:calls+metricCalls,searches:searches+metricSearches,tracker_calls:metricCalls,tracker_searches:metricSearches,elapsed_seconds:budget.elapsedSeconds(),coverage:{charts_incomplete:metricResult?.status==='incomplete',research_time_limited:researchTimeLimited,planning_fallbacks:planningFallbacks,library_candidates:evidence.filter(e=>e.article_id).length,library_subjects:subjects,library_queries:terms,history_messages:chat.length},models:{research:model,search:searches+metricSearches?searchModel:null}};
+      const stored={...run.result,...result,trackers:metricResult,evidence:selected.map(({text,...e})=>({...e,excerpt:text.slice(0,1500)})),calls:calls+metricCalls,searches:searches+metricSearches,tracker_calls:metricCalls,tracker_searches:metricSearches,elapsed_seconds:budget.elapsedSeconds(),coverage:{charts_incomplete:metricResult?.status==='incomplete',research_time_limited:researchTimeLimited,planning_fallbacks:planningFallbacks,library_candidates:evidence.filter(e=>e.article_id).length,library_subjects:subjects,library_queries:terms,history_messages:chat.length,...(citationNormalization?{citation_normalization:citationNormalization}:{})},models:{research:model,search:searches+metricSearches?searchModel:null}};
       await tx.query(`UPDATE story_runs SET status=$3,finished_at=now(),lease_until=NULL,retry_at=NULL,error_code=NULL,checkpoint=$6,article_id=$4,result=$5 WHERE id=$1 AND user_id=$2`,[runId,userId,publish?'published':result.material?'updated':'quiet',articleId,JSON.stringify(stored),JSON.stringify(metricResult?.status==='incomplete'?{metric_progress:checkpoint.metric_progress}:{})]);
       await tx.query(`UPDATE stories SET research_state=$3,summary=$4,summary_updated_at=now(),last_enriched_at=now(),updated_at=now() WHERE id=$1 AND user_id=$2`,[story.id,userId,JSON.stringify({reported_milestones:publish?[...new Set([...reported,...(result.milestone_ids||[])])]:reported,understanding:result.understanding,evidence:selected.map(({text,...e})=>e),as_of:new Date().toISOString(),last_published:publish?{at:new Date().toISOString(),article_id:articleId,report:result.report}:fresh.research_state?.last_published||null}),result.understanding]);
       await tx.query(`INSERT INTO story_summary_history(story_id,user_id,summary,change_description) VALUES($1,$2,$3,$4)`,[story.id,userId,result.understanding,result.reason]);
@@ -438,16 +449,17 @@ export async function executeStoryRun(userId:string,runId:string) {
     const reason=repairableStoryResponse(error)?`The model's report could not pass citation/format validation (${code}); no update was published.`:processingFailureReason(error);
     const retryable=code==='research_incomplete'?coverageRepairPlanned:retryableStoryFailure(error);
     const failed=await query(`UPDATE story_runs SET status='error',finished_at=now(),lease_until=NULL,error_code=$3,
-      result=result || jsonb_build_object('reason',$4::text,'stage',$5::text,'calls',$6::int,'searches',$7::int,'elapsed_seconds',$9::int,'model',$10::text,'diagnostics',$11::jsonb,'trackers',$12::jsonb),
+      result=result || jsonb_build_object('reason',$4::text,'stage',$5::text,'calls',$6::int,'searches',$7::int,'elapsed_seconds',$9::int,'model',$10::text,'diagnostics',$11::jsonb,'trackers',$12::jsonb)
+        || CASE WHEN $13::jsonb IS NOT NULL THEN jsonb_build_object('operator_diagnostics',$13::jsonb) ELSE '{}'::jsonb END,
       retry_at=CASE WHEN trigger='scheduled' AND attempt<3 AND $8 THEN now()+interval '2 hours' ELSE NULL END,
       checkpoint=CASE WHEN trigger='scheduled' AND attempt<3 AND $8 THEN checkpoint
         WHEN checkpoint ? 'metric_progress'
         THEN jsonb_build_object('metric_progress',checkpoint->'metric_progress') ELSE '{}'::jsonb END
-      WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now() RETURNING retry_at`,[runId,lease,code,reason,stage,calls+metricCalls,searches+metricSearches,retryable,budget.elapsedSeconds(),diagnostics.model||'',JSON.stringify(diagnostics),JSON.stringify(trackerOutcome)]);
+      WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now() RETURNING retry_at`,[runId,lease,code,reason,stage,calls+metricCalls,searches+metricSearches,retryable,budget.elapsedSeconds(),diagnostics.model||'',JSON.stringify(diagnostics),JSON.stringify(trackerOutcome),operatorDiagnostics?JSON.stringify(operatorDiagnostics):null]);
     if(!failed.rowCount)return; // An expired/cancelled worker cannot alter health or notify.
     const retryAt=failed.rows[0].retry_at;
-    await logError({functionName:'story-research',userId,error,message:'Story research failed; no update published',details:{story_id:story.id,run_id:runId,error_code:code,stage,calls:calls+metricCalls,searches:searches+metricSearches,model:diagnostics.model,attempt:run.attempt,elapsed_seconds:budget.elapsedSeconds(),diagnostics}});
-    await query("SELECT source_health_record($1,$2,'story',$3,false,source_health_reason($4))",[userId,`story:${story.id}`,story.id,String(error)]).catch(()=>undefined);
+    await logError({functionName:'story-research',userId,error,message:'Story research failed; no update published',details:{story_id:story.id,run_id:runId,error_code:code,stage,calls:calls+metricCalls,searches:searches+metricSearches,model:diagnostics.model,attempt:run.attempt,elapsed_seconds:budget.elapsedSeconds(),diagnostics,...(operatorDiagnostics?{operator_diagnostics:operatorDiagnostics}:{})}});
+    await query("SELECT source_health_record($1,$2,'story',$3,false,source_health_reason($4))",[userId,`story:${story.id}`,story.id,storyHealthReasonInput(error)]).catch(()=>undefined);
     if(retryAt)await dispatchStoryRun(runId,run.attempt,retryAt).catch(()=>console.error('Story retry delivery deferred',{runId}));
     if(!retryAt||run.attempt>=2)await reportProcessingFailure({userId,job:`story:${story.id}`,storyId:story.id,nextRetryAt:retryAt,runId,title:story.name,stage:`Story research — ${storyStageLabel(stage)}`,diagnostics,error,automatic:run.trigger==='scheduled',outcome:retryAt?'retrying':'stopped'});
   } finally {budget.dispose();}
