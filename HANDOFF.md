@@ -1,23 +1,23 @@
 # Handoff
 
-Branch: `fix/story-citation-normalisation` (base `origin/main` at `a7701b9`, fix commit `0cc6b05`, local only).
+Branch: `fix/story-citation-normalisation` (base `origin/main` at `a7701b9`), for issue #198. Pushed for review; not merged.
 
 ## What changed
 
-- Added story citation normalisation in `api/src/lib/storyEvidence.ts` before validation: `evidence:ID` citations, normalised raw URLs, selected library links, grounding redirects, unambiguous publisher URLs for unresolved grounding redirects, titles, angle destinations, reference definitions, footnotes, and autolinks map to canonical evidence URLs; unmatched links, unknown IDs, unsafe schemes, bare `www.` mentions, and leftover `evidence:` text become plain text.
-- Kept `validateResearchResult` rejecting raw HTML, unverified links, and completed reports left with no valid citation.
-- Saved bounded, sanitized `operator_diagnostics` in `story_runs.result` on validation failure, excluded from runs API, `safeDiagnostics`, alerts, and MCP `story_run` reads.
-- Classified provider HTTP 429 errors as `quota` rather than `credentials` in story health recording and `retryableStoryFailure` without changing SQL.
-- Updated `docs-site/src/content/docs/decisions/story-citations.md` and `docs-site/src/content/docs/changelog.md`.
+- Story citation normalisation in `api/src/lib/storyEvidence.ts` runs before validation. `evidence:ID` citations, raw URLs matching selected evidence after normalisation, selected library reader links, grounding redirects, unambiguous publisher URLs for unresolved grounding redirects, link titles, angle destinations, reference definitions and autolinks map to the stored canonical evidence URL. Unmatched links, unknown IDs, unsafe schemes, bare `www.` mentions and leftover `evidence:` text become plain text.
+- `validateResearchResult` still rejects raw HTML and unverified links, and fails a completed report left with no valid citation.
+- Bounded, sanitized operator diagnostics are stored in `story_runs.result` on validation failure. They are excluded from the runs API, the idempotent run response, `safeDiagnostics` and MCP `story_run` reads.
+- Provider HTTP 429 errors are recorded as `quota`, not `credentials`, and stay retryable, without SQL changes.
+- Updated the story-citations decision page and the changelog.
 
 ## Verified state
 
-API and root typechecks, unit tests, lint, builds, Markdown link check, and privacy scan pass locally; DB integration tests skip without a local test database.
+API and root typechecks, unit tests, lint, builds, Markdown link check and privacy scan pass locally. PostgreSQL integration tests run in CI.
 
 ## Decisions and open issues
 
-Left `research_incomplete` coverage-repair behaviour unchanged pending maintainer review.
+`research_incomplete` behaviour is unchanged; findings are reported separately for review.
 
 ## Next step and blockers
 
-Review local commits, push `fix/story-citation-normalisation`, and open a PR for issue #198. No blockers.
+Review the pull request and wait for CI. Merging needs the maintainer's approval.

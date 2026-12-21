@@ -146,7 +146,10 @@ export async function queueStoryRun(userId: string, storyId: string, requestId: 
     const existing=(await client.query('SELECT id,status,article_id,created_at,result FROM story_runs WHERE story_id=$1 AND user_id=$2 AND run_key=$3',[storyId,userId,key])).rows[0];
     if(existing){
       if((existing.result?.dataset_key||null)!==(datasetKey||null)||(existing.result?.mode||(existing.result?.dataset_key?'charts':'all'))!==mode)throw new Error('Request ID already used for a different check');
-      await client.query('COMMIT');return existing;
+      await client.query('COMMIT');
+      // Operator-only validation diagnostics stay out of API and MCP responses.
+      if(existing.result&&'operator_diagnostics' in existing.result){const {operator_diagnostics,...rest}=existing.result;return {...existing,result:rest};}
+      return existing;
     }
     if(datasetKey&&!metricDatasets(story.metric_config).some(d=>d.key===datasetKey)||mode==='charts'&&!story.metric_config)throw new Error('Chart not found');
     const active=(await client.query("SELECT id FROM story_runs WHERE story_id=$1 AND user_id=$2 AND (status IN ('queued','running') OR (status='error' AND retry_at IS NOT NULL)) LIMIT 1",[storyId,userId])).rows[0];

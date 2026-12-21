@@ -341,7 +341,11 @@ export function collectValidationDiagnostics(
   const rawSnippet=texts.find(t=>t.trim())||'';
   const snippet=rawSnippet
     ? rawSnippet
+        .replace(/\]\(([^)\n]*)\)/g,(_m,dest:string)=>`](${sanitizeDiagnosticLink(parseInlineDestination(dest)??dest.trim())||'link'})`)
+        .replace(ANGLE_AUTOLINK_RE,(_m,target:string)=>sanitizeDiagnosticLink(target)||'[link]')
         .replace(BARE_URL_RE,m=>sanitizeDiagnosticLink(trimAutolinkUrl(m))||'[url]')
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[email]')
+        .replace(/\bdata:[^\s)\]>]*/gi,'data:[redacted]')
         .replace(/\s+/g,' ')
         .trim()
         .slice(0,240)

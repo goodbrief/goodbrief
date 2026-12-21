@@ -108,6 +108,9 @@ describe('Story evidence and safe diagnostics',()=>{
     expect(diag?.offending_links?.length).toBeLessThanOrEqual(5);
     expect(JSON.stringify(diag)).not.toContain('SECRET');
     expect(JSON.stringify(diag)).not.toContain('secret=123');
+    const snippetDiag=collectValidationDiagnostics({report:'Draft [a](https://e.example/p?token=SECRET6 "t") [b](<https://e.example/q?token=SECRET7>) [d](data:text/plain,SECRET8) person@example.com',understanding:''},new Error('Report contains an unverified source link'),[],{});
+    expect(JSON.stringify(snippetDiag)).not.toContain('SECRET');
+    expect(JSON.stringify(snippetDiag)).not.toContain('person@example.com');
     expect(JSON.stringify(diag)).not.toContain('user:pw');
     expect(sanitizeDiagnosticLink(`https://example.com/${'a'.repeat(300)}?token=1`)?.length).toBeLessThanOrEqual(200);
     expect(sanitizeDiagnosticLink('data:text/html;base64,SGVsbG8=')).toBe('data:text/html');
