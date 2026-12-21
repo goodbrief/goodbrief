@@ -70,6 +70,7 @@ type Evidence = {id:string;title:string;url:string;text:string;article_id?:strin
 const outputSchema = {type:'object',properties:{title:{type:'string'},report:{type:'string'},understanding:{type:'string'},material:{type:'boolean'},complete:{type:'boolean'},reason:{type:'string'},coverage_question:{type:'string'},evidence_ids:{type:'array',items:{type:'string'}},milestone_ids:{type:'array',items:{type:'string'}}},required:['title','report','understanding','material','complete','reason','evidence_ids','milestone_ids']};
 const planSchema = {type:'object',properties:{subjects:{type:'array',items:{type:'string'}},queries:{type:'array',items:{type:'string'}},question:{type:'string'}},required:['subjects','queries','question']};
 const incompleteResearch = 'Research incomplete; required checks could not be verified';
+const partialNotice = 'Partial check. Some requested checks could not be verified. Those gaps do not confirm that nothing changed.';
 const missingCoverage = 'Find fresh, preferably primary evidence for the most important checks in the saved brief that the collected evidence does not verify.';
 function parsed<T = Record<string, unknown>>(text: string): T {
   return JSON.parse(text.trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));
@@ -114,6 +115,11 @@ function validateResearchMarkdown(text: string, urls: Set<string>): void {
     }
   }
 }
+function reportCoverageIssue(result: ResearchResult, evidence: Evidence[]): string | undefined {
+  if (evidence.length && !result.evidence_ids.length) return 'Completed research has no selected evidence';
+  if (!result.report.trim() || !result.understanding.trim()) return 'Empty research response';
+  if (result.evidence_ids.length && !/\]\(https?:\/\//.test(result.report)) return 'Research report needs inline source links';
+}
 export function validateResearchResult(result: ResearchResult, evidence: Evidence[]) {
   if (!result || typeof result.material!=='boolean' || typeof result.complete!=='boolean'
       || ['title','report','understanding','reason'].some(k=>typeof result[k]!=='string')
@@ -122,9 +128,10 @@ export function validateResearchResult(result: ResearchResult, evidence: Evidenc
   const ids=new Set(evidence.map(e=>e.id));
   if (result.evidence_ids.some(id=>!ids.has(id))) throw new Error('Research cited unknown evidence');
   if (result.material && !result.evidence_ids.length) throw new Error('Material update has no evidence');
-  if(result.complete&&evidence.length&&!result.evidence_ids.length)throw new Error('Completed research has no selected evidence');
-  if(result.complete&&(!result.report.trim()||!result.understanding.trim()))throw new Error('Empty research response');
-  if(result.complete&&result.evidence_ids.length&&!/\]\(https?:\/\//.test(result.report))throw new Error('Research report needs inline source links');
+  if(result.complete){
+    const issue=reportCoverageIssue(result,evidence);
+    if(issue)throw new Error(issue);
+  }
   const urls = new Set(evidence.filter(e=>result.evidence_ids.includes(e.id)).map(e=>canonicalEvidenceUrl(e.url)));
   for(const text of [result.report,result.understanding]) validateResearchMarkdown(text, urls);
   return result;
@@ -310,15 +317,13 @@ export async function executeStoryRun(userId:string,runId:string) {
       searches++;
       if(/^(MAX_TOKENS|length)$/i.test(research.finishReason||''))throw new Error('Research generation reached its output limit');
       const sources=await directStorySources((research.sources||[]).filter(s=>publicUrl(s.url)),signal);
-      if(!sources.length)throw new Error('External research returned no cited evidence');
-      let changed=false;
+      if(!sources.length&&!repair)throw new Error('External research returned no cited evidence');
       for(const source of sources.slice(0,8)) {
         const existing=evidence.find(e=>e.url===source.url);
         if(existing){
           const support=repair&&!existing.article_id ? source.supportText?.trim().slice(0,16000) : undefined;
           if(support&&!existing.text.includes(support)){
             existing.text+='\nAdditional provider-attributed support (not a publisher quotation):\n'+support;
-            changed=true;
           }
           continue;
         }
@@ -326,9 +331,7 @@ export async function executeStoryRun(userId:string,runId:string) {
         text:source.supportText!==undefined
           ?'Provider-attributed claims for this source (not publisher quotations):\n'+(source.supportText||'No source-specific support supplied; this URL alone does not verify a claim.')
           :'Shared search synthesis, NOT source-specific proof. Verify attribution before citing this URL; mark unsupported claims unverified:\n'+research.text.slice(0,16000)});
-        changed=true;
       }
-      return changed;
     };
     let question=String(plan.question||story.name).slice(0,2000);
     // A coverage failure is different from a transport failure: rerendering the
@@ -337,11 +340,13 @@ export async function executeStoryRun(userId:string,runId:string) {
     const repair=checkpoint.coverage_repair ?? (run.error_code==='research_incomplete' ? {question:missingCoverage,searched:false} : null);
     if(p.sources!=='library'&&!checkpoint.draft&&repair){
       if(!repair.searched){
-        if(Date.now()>=researchUntil)throw new Error(incompleteResearch);
-        if(!checkpoint.coverage_repair){checkpoint.coverage_repair=repair;await saveCheckpoint();}
-        if(!await collectWebEvidence(repair.question,true))throw new Error(incompleteResearch);
-        checkpoint.coverage_repair={...repair,searched:true};
-        await saveCheckpoint();
+        if(Date.now()>=researchUntil)researchTimeLimited=true;
+        else {
+          if(!checkpoint.coverage_repair){checkpoint.coverage_repair=repair;await saveCheckpoint();}
+          await collectWebEvidence(repair.question,true);
+          checkpoint.coverage_repair={...repair,searched:true};
+          await saveCheckpoint();
+        }
       }
     } else if(p.sources!=='library'&&!checkpoint.draft)for(let round=0;round<p.max_searches;round++) {
       const savedRound=checkpoint.rounds?.[round];
@@ -373,7 +378,7 @@ export async function executeStoryRun(userId:string,runId:string) {
     }
     stage='report';
     const reportRequest={responseSchema:outputSchema,system:appendRecapOutputLanguage(GUARD+' If complete=false, set coverage_question to one specific web research question covering the most important unverified checks within the saved brief. It is an internal research hint, not part of the report.\n'+(prefs.custom_prompts?.story_summary||DEFAULT_FEATURE_PROMPTS.story_summary),prefs.recap_output_language),
-      messages:[{role:'user',content:`Assess and write this story update. Material means it satisfies the saved criteria and is genuinely new versus the historical baseline, not merely newly retrieved. Always produce an honest report, including 'no qualifying change' when appropriate. complete=false if the requested checks could not be performed. Maintain a complete but compact current understanding without erasing fixed baselines or uncertainties. Cite with descriptive Markdown links using evidence IDs, for example [Official approval](evidence:W1). Include each referenced ID in evidence_ids. Use this evidence:ID syntax in both report and understanding. The server supplies the actual URL. Never copy or generate raw URLs. Do not add anonymous references, unsupported links, HTML, or invented numbers. If one_time_milestones is configured, milestone_ids must name only newly verified events from that list; never re-alert an ID in current_understanding.reported_milestones. Otherwise return an empty milestone_ids array. State the bounded coverage, not exhaustive certainty. Keep the full requested standing tracker and topic roster; explicitly mark unverified or not-rechecked rows instead of dropping them. Every completed report with available evidence, including a no-change report, must select evidence IDs and cite supporting evidence with inline evidence:ID links. State what the bounded search found, not a universal claim that nothing happened. Respect the user's output language and preferred report structure; no artificial word limit.\nRESEARCH TIME LIMIT REACHED: ${researchTimeLimited}. State uncovered checks explicitly.\nBRIEF\n${brief}\nEVIDENCE\n${evidenceContext(evidence,200000)}`}]} as Partial<LLMRequest> & Pick<LLMRequest,'messages'>;
+      messages:[{role:'user',content:`Assess and write this story update. Material means it satisfies the saved criteria and is genuinely new versus the historical baseline, not merely newly retrieved. Always produce an honest report, including 'no qualifying change' when appropriate. Maintain a complete but compact current understanding without erasing fixed baselines or uncertainties. Cite with descriptive Markdown links using evidence IDs, for example [Official approval](evidence:W1). Include each referenced ID in evidence_ids. Use this evidence:ID syntax in both report and understanding. The server supplies the actual URL. Never copy or generate raw URLs. Do not add anonymous references, unsupported links, HTML, or invented numbers. If one_time_milestones is configured, milestone_ids must name only newly verified events from that list; never re-alert an ID in current_understanding.reported_milestones. Otherwise return an empty milestone_ids array. State the bounded coverage, not exhaustive certainty. After bounded searches, write the full report, including the standing tracker and topic roster. Mark each unverified or not-rechecked row explicitly, never claim no change for it, and return complete=false if any requested checks remain unverified. Every completed report with available evidence, including a no-change report, must select evidence IDs and cite supporting evidence with inline evidence:ID links. State what the bounded search found, not a universal claim that nothing happened. Respect the user's output language and preferred report structure; no artificial word limit.\nRESEARCH TIME LIMIT REACHED: ${researchTimeLimited}. State uncovered checks explicitly.\nBRIEF\n${brief}\nEVIDENCE\n${evidenceContext(evidence,200000)}`}]} as Partial<LLMRequest> & Pick<LLMRequest,'messages'>;
     let result=checkpoint.draft ? validateResearchResult(checkpoint.draft,evidence) : null;
     for(let repair=0;!result&&repair<2;repair++) {
       const answer=await invoke(reportRequest);
@@ -398,14 +403,16 @@ export async function executeStoryRun(userId:string,runId:string) {
         reportRequest.messages=[...reportRequest.messages,{role:'user',content:`The report failed validation (${storyFailureCode(error)}). Regenerate the full JSON report. Select supplied evidence IDs and cite with [descriptive title](evidence:W1) or the actual supplied ID. Use evidence:ID links in both report and understanding, including for a no-change report. Do not generate raw URLs, reference-style links, or HTML tags; the server inserts verified URLs.`}];
       }
     }
-    if(!result.complete){
-      if(run.trigger==='scheduled'&&run.attempt<3&&p.sources!=='library'){
+    const partial=!result.complete;
+    if(partial){
+      if(run.trigger==='scheduled'&&run.attempt<3&&p.sources!=='library'&&!checkpoint.coverage_repair?.searched){
         const hint=typeof result.coverage_question==='string'?result.coverage_question.trim().slice(0,2000):'';
         checkpoint.coverage_repair={question:hint||missingCoverage,searched:false};
         await saveCheckpoint();
         coverageRepairPlanned=true;
+        throw new Error(incompleteResearch);
       }
-      throw new Error(incompleteResearch);
+      if(reportCoverageIssue(result,evidence))throw new Error(incompleteResearch);
     }
     delete result.coverage_question;
     const reported:string[]=story.research_state?.reported_milestones||[];
@@ -415,8 +422,17 @@ export async function executeStoryRun(userId:string,runId:string) {
       if(result.material&&!fresh.length){result.material=false;result.reason='No new verified milestone; previously published events suppressed';}
     }
     const publish=p.publish_updates&&(p.milestones.length?result.material:(result.material||p.publication==='always'));
-    // Retain the complete validated draft if publication/database work fails.
+    // Checkpoint before adding the notice so publication retries apply it once.
     checkpoint.draft=result;await saveCheckpoint();
+    if (partial) {
+      result = {
+        ...result,
+        report: partialNotice + '\n\n' + result.report,
+        understanding: partialNotice + '\n\n' + result.understanding,
+        reason: result.material ? result.reason : 'Partial check (verified findings only). ' + result.reason,
+        milestone_ids: [],
+      };
+    }
     stage='publication';
     const tx=await getPool().connect();
     try {
@@ -437,7 +453,7 @@ export async function executeStoryRun(userId:string,runId:string) {
       }
       const selected=evidence.filter(e=>result.evidence_ids.includes(e.id));
       for(const e of selected.filter(e=>e.article_id))await tx.query(`INSERT INTO story_articles(story_id,user_id,article_id,notes) VALUES($1,$2,$3,'Research evidence') ON CONFLICT(story_id,article_id) DO NOTHING`,[story.id,userId,e.article_id]);
-      const stored={...run.result,...result,trackers:metricResult,evidence:selected.map(({text,...e})=>({...e,excerpt:text.slice(0,1500)})),calls:calls+metricCalls,searches:searches+metricSearches,tracker_calls:metricCalls,tracker_searches:metricSearches,elapsed_seconds:budget.elapsedSeconds(),coverage:{charts_incomplete:metricResult?.status==='incomplete',research_time_limited:researchTimeLimited,planning_fallbacks:planningFallbacks,library_candidates:evidence.filter(e=>e.article_id).length,library_subjects:subjects,library_queries:terms,history_messages:chat.length,...(citationNormalization?{citation_normalization:citationNormalization}:{})},models:{research:model,search:searches+metricSearches?searchModel:null}};
+      const stored={...run.result,...result,trackers:metricResult,evidence:selected.map(({text,...e})=>({...e,excerpt:text.slice(0,1500)})),calls:calls+metricCalls,searches:searches+metricSearches,tracker_calls:metricCalls,tracker_searches:metricSearches,elapsed_seconds:budget.elapsedSeconds(),coverage:{research_partial:partial,charts_incomplete:metricResult?.status==='incomplete',research_time_limited:researchTimeLimited,planning_fallbacks:planningFallbacks,library_candidates:evidence.filter(e=>e.article_id).length,library_subjects:subjects,library_queries:terms,history_messages:chat.length,...(citationNormalization?{citation_normalization:citationNormalization}:{})},models:{research:model,search:searches+metricSearches?searchModel:null}};
       await tx.query(`UPDATE story_runs SET status=$3,finished_at=now(),lease_until=NULL,retry_at=NULL,error_code=NULL,checkpoint=$6,article_id=$4,result=$5 WHERE id=$1 AND user_id=$2`,[runId,userId,publish?'published':result.material?'updated':'quiet',articleId,JSON.stringify(stored),JSON.stringify(metricResult?.status==='incomplete'?{metric_progress:checkpoint.metric_progress}:{})]);
       await tx.query(`UPDATE stories SET research_state=$3,summary=$4,summary_updated_at=now(),last_enriched_at=now(),updated_at=now() WHERE id=$1 AND user_id=$2`,[story.id,userId,JSON.stringify({reported_milestones:publish?[...new Set([...reported,...(result.milestone_ids||[])])]:reported,understanding:result.understanding,evidence:selected.map(({text,...e})=>e),as_of:new Date().toISOString(),last_published:publish?{at:new Date().toISOString(),article_id:articleId,report:result.report}:fresh.research_state?.last_published||null}),result.understanding]);
       await tx.query(`INSERT INTO story_summary_history(story_id,user_id,summary,change_description) VALUES($1,$2,$3,$4)`,[story.id,userId,result.understanding,result.reason]);
